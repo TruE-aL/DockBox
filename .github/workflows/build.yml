@@ -1,0 +1,104 @@
+name: Build sasaBox
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - 'images/**'
+      - 'skill/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Python 3.10 (Chaquopy build Python)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install required SDK/NDK
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n1)"
+          [ -n "$SDKMANAGER" ] || { echo "::error::找不到 sdkmanager"; exit 1; }
+
+          sdkmanager() { "$SDKMANAGER" "$@"; }
+
+          ALL="$(sdkmanager --list 2>/dev/null)" || true
+          PLATFORM="$(echo "$ALL" | grep -oE 'platforms;android-3[0-9](\.[0-9]+)?' | sort -V | tail -n1 || true)"
+          NDK="$(echo "$ALL" | grep -oE 'ndk;27\.2\.12479018' | sort -V | tail -n1 || true)"
+          BUILD_TOOLS="$(echo "$ALL" | grep -oE 'build-tools;3[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n1 || true)"
+
+          echo "PLATFORM=$PLATFORM"
+          echo "NDK=$NDK"
+          echo "BUILD_TOOLS=$BUILD_TOOLS"
+
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
+
+          ARGS=()
+          [ -n "$PLATFORM" ] && ARGS+=("$PLATFORM")
+          [ -n "$NDK" ] && ARGS+=("$NDK")
+          [ -n "$BUILD_TOOLS" ] && ARGS+=("$BUILD_TOOLS")
+          if [ ${#ARGS[@]} -gt 0 ]; then
+            sdkmanager "${ARGS[@]}"
+          fi
+
+          python3 -c "import sys; print('build python:', sys.version)"
+
+      - name: chmod gradlew
+        run: chmod +x gradlew
+
+      - name: Show gradle version
+        run: ./gradlew --version
+
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Collect APK
+        run: |
+          set -euo pipefail
+          echo "=== all apk ==="
+          find app/build/outputs/apk -name '*.apk' -type f -exec ls -lh {} \;
+          mkdir -p out
+          find app/build/outputs/apk -name '*.apk' -type f -exec cp {} out/ \;
+          ls -lh out/
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sasaBox-debug
+          path: out/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-reports
+          path: |
+            app/build/reports/**
+            build/reports/**
+          if-no-files-found: ignore
+          retention-days: 7
