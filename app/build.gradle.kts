@@ -85,6 +85,9 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
 
+    // 主题：与 AVBox 相同的 Material You 取色实现
+    implementation(libs.materialkolor)
+
     // Compose BOM：统一管理 compose 各库版本
     implementation(platform(libs.androidx.compose.bom))
 

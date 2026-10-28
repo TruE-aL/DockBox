@@ -394,7 +394,6 @@ private fun PluginDashboard(
             Text(
                 text = "已安装插件",
                 style = MaterialTheme.typography.titleLarge,
-                fontFamily = FontFamily.Serif,
             )
         }
         if (manifests.isEmpty()) {
@@ -462,7 +461,6 @@ private fun HostModule(
             Text(
                 text = "内容源",
                 style = MaterialTheme.typography.titleLarge,
-                fontFamily = FontFamily.Serif,
             )
         }
         if (sources.isEmpty()) {
@@ -602,7 +600,6 @@ private fun HeroCard(
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
-                fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Bold,
             )
             Text(body, style = MaterialTheme.typography.bodyMedium)

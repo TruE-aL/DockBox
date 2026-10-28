@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      窗口背景色。Compose 首帧之前系统会先画这个颜色，
-      改成纸张色可以避免启动时闪一下纯白或纯黑。
+      首帧窗口背景。动态取色要等 Compose 起来后才能算，
+      这里用 Material 3 的中性底色，避免启动闪白/闪紫。
       深色模式由 values-night 覆盖。
     -->
-    <color name="dockbox_window_background">#F5F0E6</color>
+    <color name="dockbox_window_background">#FEF7FF</color>
 </resources>
