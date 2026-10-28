@@ -3,8 +3,10 @@ package com.sasa.box.plugin
 import android.content.Context
 import android.util.Log
 import com.sasa.box.kernel.SasaKernel
+import com.sasa.box.kernel.loader.DexPluginLoader
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginHttp
+import com.sasa.box.kernel.plugin.SasaPlugin
 import com.sasa.box.kernel.source.SourceFactory
 import com.sasa.box.plugin.video.VideoHostPlugin
 import okhttp3.OkHttpClient
@@ -151,19 +153,82 @@ private class OkHttpPluginHttp(
 }
 
 /**
+ * 把 APK 内置的插件从 assets 释放到可写目录。
+ *
+ * 为什么必须释放而不是直接加载 assets 里的文件：
+ * DexClassLoader 需要一个**真实文件路径**，assets 里的东西不是文件。
+ * 而且 Android 要求 dex 所在位置不可写，所以释放后要 chmod 成只读。
+ *
+ * 每次启动都覆盖，这样升级 APK 后内置插件版本也自动跟着升。
+ */
+internal object BuiltinPluginExtractor {
+
+    fun extract(context: Context, pluginRoot: File): Int {
+        val assetNames = runCatching {
+            context.assets.list("plugins") ?: emptyArray()
+        }.getOrElse {
+            Log.w("SasaBox/Builtin", "读取 assets/plugins 失败：${it.message}")
+            return 0
+        }
+
+        if (assetNames.isEmpty()) return 0
+        pluginRoot.mkdirs()
+
+        var count = 0
+        assetNames.forEach { id ->
+            val target = File(pluginRoot, id)
+            runCatching {
+                // 清掉旧版本
+                if (target.exists()) {
+                    target.walkTopDown().forEach { runCatching { it.setWritable(true) } }
+                    target.deleteRecursively()
+                }
+                target.mkdirs()
+
+                listOf("plugin.json", "plugin.apk", "classes.dex").forEach { name ->
+                    copyAsset(context, "plugins/$id/$name", File(target, name))
+                }
+                // 只读化，满足 DexClassLoader 要求
+                target.listFiles()?.forEach { runCatching { it.setReadOnly() } }
+                count++
+                Log.i("SasaBox/Builtin", "已释放内置插件：$id")
+            }.onFailure {
+                Log.w("SasaBox/Builtin", "释放内置插件 $id 失败：${it.message}")
+            }
+        }
+        return count
+    }
+
+    private fun copyAsset(context: Context, assetPath: String, dest: File) {
+        val input = runCatching { context.assets.open(assetPath) }.getOrNull() ?: return
+        input.use { ins ->
+            dest.outputStream().use { out -> ins.copyTo(out) }
+        }
+    }
+}
+
+/**
  * 插件系统启动器。在 Application.onCreate 里调用一次。
  *
  * 职责：
  * 1. 建内核
  * 2. 注册编译期内置的主插件
- * 3. 扫描已下载的 DEX 插件（后续实现）
+ * 3. 释放 APK 内置插件 + 扫描已下载的 DEX 插件
  */
 object PluginBootstrap {
 
     @Volatile
     private var kernel: SasaKernel? = null
 
+    /** 外部 DEX 插件加载器，供插件管理页使用 */
+    @Volatile
+    var installedLoader: DexPluginLoader? = null
+        private set
+
     fun kernel(): SasaKernel? = kernel
+
+    /** 插件根目录，卸载/安装都基于它 */
+    fun pluginRoot(context: Context): File = File(context.filesDir, "plugins")
 
     fun init(appContext: Context): SasaKernel {
         kernel?.let { return it }
@@ -175,7 +240,6 @@ object PluginBootstrap {
             val realKernel = SasaKernel(ctx)
             // 打破 context 与 kernel 的循环引用
             ctx.attach(realKernel)
-
             val builtin = listOf(
                 VideoHostPlugin(appContext, ctx),
             )
@@ -185,6 +249,42 @@ object PluginBootstrap {
             }.onFailure {
                 Log.e("SasaBox/Plugin", "内置插件安装失败", it)
             }
+
+            // 装载外部 DEX 插件
+            runCatching {
+                val root = pluginRoot(appContext)
+
+                // 先把 APK 内置插件释放出来（会覆盖旧版本）
+                val extracted = BuiltinPluginExtractor.extract(appContext, root)
+                Log.i("SasaBox/DexLoader", "已释放内置插件 $extracted 个")
+
+                val dexLoader = DexPluginLoader(
+                    pluginRoot = root,
+                    optRoot = File(appContext.codeCacheDir, "dexopt"),
+                    hostClassLoader = appContext.classLoader,
+                    kernelVersion = realKernel.kernelVersion,
+                    logger = { Log.i("SasaBox/DexLoader", it) },
+                )
+                installedLoader = dexLoader
+
+                val scanned = dexLoader.scan()
+                Log.i("SasaBox/DexLoader", "扫描到 ${scanned.size} 个外部插件")
+
+                val (ok, fail) = dexLoader.loadAll(scanned)
+                fail.forEach { (id, msg) ->
+                    Log.w("SasaBox/DexLoader", "装载失败 $id：$msg")
+                }
+
+                // 把装载成功的插件送进内核
+                val plugins = ok.mapNotNull { it.instance as? SasaPlugin }
+                if (plugins.isNotEmpty()) {
+                    realKernel.installAll(plugins)
+                    Log.i("SasaBox/DexLoader", "外部插件已安装：${plugins.map { it.manifest.id }}")
+                }
+            }.onFailure {
+                Log.e("SasaBox/DexLoader", "外部插件装载流程异常", it)
+            }
+
 
             kernel = realKernel
             Log.i("SasaBox/Plugin", "内核已启动，插件=${realKernel.installed().map { it.id }}")

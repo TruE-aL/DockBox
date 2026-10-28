@@ -192,3 +192,70 @@ dependencies {
 configurations.configureEach {
     exclude(group = "io.antmedia", module = "rtmp-client")
 }
+
+// ────────────────────────────────────────────────────────────────
+// 把测试插件 APK 打进主 APK 的 assets，供首次启动释放到插件目录
+//
+// 用 APK 而不是 jar/dex 的原因：APK 里天然有 classes.dex，
+// DexClassLoader 可直接加载，无需额外 d8 转换。
+// 这也正是 Mihon 源插件的形态。
+// ────────────────────────────────────────────────────────────────
+
+val testPluginId = "addon.video.testfilter"
+
+val copyTestPluginAssets by tasks.registering(Copy::class) {
+    dependsOn(":plugin-test-filter:assembleDebug")
+
+    val apkDir = rootProject.layout.projectDirectory.dir("plugin-test-filter/build/outputs/apk/debug")
+    from(apkDir) {
+        include("*.apk")
+        rename { "plugin.apk" }
+    }
+
+    into(layout.buildDirectory.dir("generated/testPluginAssets/plugins/$testPluginId"))
+}
+
+/** 生成 plugin.json 清单 */
+val genTestPluginManifest by tasks.registering {
+    val outDir = layout.buildDirectory.dir("generated/testPluginAssets/plugins/$testPluginId")
+    outputs.dir(outDir)
+    doLast {
+        val dir = outDir.get().asFile
+        dir.mkdirs()
+        File(dir, "plugin.json").writeText(
+            """
+            {
+              "id": "$testPluginId",
+              "name": "测试去广告",
+              "version": "1.0.0",
+              "kind": "ADDON",
+              "parentId": "host.video",
+              "extensionPointId": "content.filter",
+              "description": "验证 DEX 插件跨 classloader 装载链路",
+              "author": "sasaBox",
+              "engine": "dex",
+              "entryClass": "com.sasa.box.plugin.testfilter.TestFilterPlugin",
+              "minKernel": "1.0.0"
+            }
+            """.trimIndent(),
+            Charsets.UTF_8,
+        )
+    }
+}
+
+val buildTestPluginAssets by tasks.registering {
+    dependsOn(copyTestPluginAssets, genTestPluginManifest)
+}
+
+androidComponents {
+    onVariants { variant ->
+        val name = variant.name.replaceFirstChar { it.uppercase() }
+        tasks.named("merge${name}Assets").configure {
+            dependsOn(buildTestPluginAssets)
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            buildTestPluginAssets,
+            { layout.buildDirectory.dir("generated/testPluginAssets") },
+        )
+    }
+}
