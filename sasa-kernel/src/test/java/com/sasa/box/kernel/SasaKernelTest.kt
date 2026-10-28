@@ -210,18 +210,30 @@ class SasaKernelTest {
 
     @Test
     fun `extension point contract must exist and be an interface`() {
-        val kernel = kernel()
-        val missing = kernel.installAll(
+        // 每个场景单独一个内核：预检失败的插件不会污染下一个场景。
+        val unserializable = kernel()
+        val missing = unserializable.installAll(
             listOf(
-                host("host.comic", points = listOf(point("translate", Translator::class.java, name = "com.example.MissingContract"))),
+                host(
+                    "host.comic",
+                    points = listOf(
+                        point("translate", Translator::class.java, name = "com.example.MissingContract"),
+                    ),
+                ),
                 addon("addon.comic.translate", "host.comic", "translate", impl = TranslatorImpl()),
             ),
         )
         assertTrue(missing.failures.any { it.reason.contains("无法从宿主 classloader 解析") })
 
-        val notInterface = kernel.installAll(
+        val notAnInterface = kernel()
+        val notInterface = notAnInterface.installAll(
             listOf(
-                host("host.comic", points = listOf(point("translate", Translator::class.java, name = String::class.java.name))),
+                host(
+                    "host.comic",
+                    points = listOf(
+                        point("translate", Translator::class.java, name = String::class.java.name),
+                    ),
+                ),
                 addon("addon.comic.translate", "host.comic", "translate", impl = TranslatorImpl()),
             ),
         )
