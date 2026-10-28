@@ -54,7 +54,7 @@ dependencyResolutionManagement {
 
         // 方式 A：GitHub Packages（推荐）
         maven {
-            url = uri("https://maven.pkg.github.com/TruE-aL/sasaBox")
+            url = uri("https://maven.pkg.github.com/TruE-aL/DockBox")
             credentials {
                 username = System.getenv("GITHUB_ACTOR")
                 password = System.getenv("GITHUB_TOKEN")
@@ -102,7 +102,7 @@ dependencies {
     // ★ 关键：内核从远程仓库拿，不是 project(":sasa-kernel")
     compileOnly("com.sasa.box:sasa-kernel:0.1.0")
     // 或 JitPack：
-    // compileOnly("com.github.TruE-aL.sasaBox:sasa-kernel:0.1.0")
+    // compileOnly("com.github.TruE-aL.DockBox:sasa-kernel:0.1.0")
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
@@ -131,7 +131,7 @@ dependencies {
   "updatedAt": "2026-10-28T00:00:00Z",
   "kernel": {
     "version": "0.1.0",
-    "downloadUrl": "https://github.com/TruE-aL/sasaBox/releases/latest"
+    "downloadUrl": "https://github.com/TruE-aL/DockBox/releases/latest"
   },
   "plugins": [
     {
@@ -141,7 +141,7 @@ dependencies {
       "contentType": "COMIC",
       "version": "1.0.0",
       "engine": "dex",
-      "url": "https://github.com/TruE-aL/sasaBox-plugins/releases/download/v1.0.0/host.comic-1.0.0.apk",
+      "url": "https://github.com/TruE-aL/DockBox-plugins/releases/download/v1.0.0/host.comic-1.0.0.apk",
       "size": 1843200,
       "sha256": "…",
       "minKernel": "0.1.0",

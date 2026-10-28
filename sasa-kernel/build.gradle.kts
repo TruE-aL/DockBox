@@ -13,7 +13,7 @@ plugins {
  * 1. GitHub Packages（推荐，主仓库 Actions 自动发）
  *    implementation("com.sasa.box:sasa-kernel:0.1.0")
  * 2. JitPack（零配置，从 git tag 自动构建）
- *    implementation("com.github.TruE-aL.sasaBox:sasa-kernel:0.1.0")
+ *    implementation("com.github.TruE-aL.DockBox:sasa-kernel:0.1.0")
  */
 android {
     namespace = "com.sasa.box.kernel"
@@ -80,7 +80,7 @@ afterEvaluate {
                 pom {
                     name.set("sasaBox Kernel")
                     description.set("sasaBox 插件内核：插件树、扩展点、DEX 加载器")
-                    url.set("https://github.com/TruE-aL/sasaBox")
+                    url.set("https://github.com/TruE-aL/DockBox")
                     licenses {
                         license {
                             name.set("AGPL-3.0")
@@ -94,7 +94,7 @@ afterEvaluate {
         repositories {
             maven {
                 name = "GitHubPackages"
-                url = uri("https://maven.pkg.github.com/TruE-aL/sasaBox")
+                url = uri("https://maven.pkg.github.com/TruE-aL/DockBox")
                 credentials {
                     username = System.getenv("GITHUB_ACTOR") ?: (findProperty("gpr.user") as String?)
                     password = System.getenv("GITHUB_TOKEN") ?: (findProperty("gpr.key") as String?)

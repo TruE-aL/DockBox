@@ -28,7 +28,7 @@ dependencyResolutionManagement {
         if (gprUser != null && gprKey != null) {
             maven {
                 name = "SasaBoxKernel"
-                url = uri("https://maven.pkg.github.com/TruE-aL/sasaBox")
+                url = uri("https://maven.pkg.github.com/TruE-aL/DockBox")
                 credentials {
                     username = gprUser
                     password = gprKey
