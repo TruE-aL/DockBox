@@ -7,7 +7,7 @@ plugins {
 }
 
 /**
- * sasaBox 主程序。
+ * DockBox 主程序。
  *
  * 定位：**一个极简的插件宿主**。
  * 自身只包含：
@@ -69,7 +69,7 @@ kotlin {
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
-            output.outputFileName.set("sasaBox_${variant.buildType}.apk")
+            output.outputFileName.set("dockbox_${variant.buildType}.apk")
         }
     }
 }
@@ -131,7 +131,7 @@ val genTestPluginManifest = tasks.register("genTestPluginManifest") {
               "parentId": "host.comic",
               "extensionPointId": "content.filter",
               "description": "验证 DEX 插件跨 classloader 装载链路",
-              "author": "sasaBox",
+              "author": "DockBox",
               "engine": "dex",
               "entryClass": "com.sasa.box.plugin.testfilter.TestFilterPlugin",
               "minKernel": "1.0.0"

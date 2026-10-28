@@ -1,6 +1,6 @@
 package com.sasa.box.kernel.loader
 
-import com.google.gson.GsonBuilder
+import com.sasa.box.kernel.plugin.PluginManifest
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -24,7 +24,7 @@ class PluginInstaller(
     private val logger: (String) -> Unit = {},
 ) {
 
-    private val gson = GsonBuilder().setLenient().create()
+    private val gson = PluginManifest.gson()
 
     /** 安装结果 */
     data class Result(
@@ -39,12 +39,14 @@ class PluginInstaller(
      * @param packageFile 下载好的 zip 或 dex
      * @param expectedSha256 期望的 sha256，为 null 时跳过校验（仅用于本地调试）
      * @param overrideId 覆盖清单里的 id（一般不用）
+     * @param allowOverwrite 是否允许覆盖同 id 的已安装目录
      * @throws InstallError 任何一步失败
      */
     fun install(
         packageFile: File,
         expectedSha256: String? = null,
         overrideId: String? = null,
+        allowOverwrite: Boolean = true,
     ): Result {
         if (!packageFile.isFile) throw InstallError("安装包不存在：${packageFile.absolutePath}")
 
@@ -77,7 +79,7 @@ class PluginInstaller(
             val manifest = runCatching {
                 gson.fromJson(
                     manifestFile.readText(Charsets.UTF_8),
-                    com.sasa.box.kernel.plugin.PluginManifest::class.java,
+                    PluginManifest::class.java,
                 )
             }.getOrNull() ?: throw InstallError("plugin.json 格式错误")
 
@@ -91,6 +93,9 @@ class PluginInstaller(
 
             // 4. 原子替换：先删旧的，再移动新的
             if (target.exists()) {
+                if (!allowOverwrite) {
+                    throw InstallError("插件 ${manifest.id} 已安装；外部导入不会覆盖现有版本")
+                }
                 logger("覆盖安装 ${manifest.id} v${manifest.version}")
                 target.deleteRecursively()
             }

@@ -1,87 +1,227 @@
-<div align="right">
-  <a href="skill/SKILL.md">Project Rules</a>
-</div>
+# DockBox
 
-<div align="center">
-  <img src="images/avbox.svg" width="120" alt="AVBox"/>
-  <br/>
-  <a href="https://t.me/github_AVBox"><img src="https://img.shields.io/badge/Telegram_AVBox_Group-26A5E4?logo=telegram&logoColor=white" alt="Telegram AVBox Group"/></a>
-</div>
+**Android 插件宿主。** 内核不认识任何具体内容类型 —— 视频、漫画、小说、音乐
+全都是插件。装一个插件，多一个内容入口；不装，它就是一个干净的插件控制台。
 
-# 免责声明与用户协议
+> 仓库原名 `sasaBox`，现已更名 `DockBox`。
+> 包名 `com.sasa.box` 保持不变，这是兼容性决定，不是漏改。
 
-> **重要提示**：在下载、安装或使用本软件前，请仔细阅读以下全部内容。您一旦下载、安装或使用本软件，即视为已阅读、理解并同意接受本声明的全部条款。
+---
 
-## 一、软件性质
+## 一句话架构
 
-1. AVBox（AudioVideoBox）是一款开源的视频播放器框架，仅提供播放界面、源配置管理和本地播放能力。
-2. 本软件默认状态下**不预置、不内置、不提供**任何影视内容、直播频道、节目单、订阅服务或第三方解析接口。
-3. 本软件开发者不参与任何内容的制作、上传、存储、分发或运营。
+> 内核只认 `ContentSource` 接口。内容类型（`VIDEO` / `COMIC` / `NOVEL` / `MUSIC` / `LIVE`）
+> 由**主插件（HOST）**声明；给主插件加能力的是**子插件（ADDON）**。任意插件都能
+> 声明自己的扩展点，所以「子插件的子插件」天然成立。
 
-## 二、第三方内容与源配置
+```
+app ──→ plugin-comic ──→ sasa-kernel
+ │                            ↑
+ └────────────────────────────┘
+```
 
-1. 用户可自行添加、导入或使用第三方分享的播放源（以下简称"源"）。相关源的合法性、内容准确性和适用性由提供方和用户自行判断并承担责任。
-2. 用户通过源访问第三方网站时，网络请求由用户设备直接向目标站点发起，本软件仅做本地解析与播放展示，不对第三方内容进行修改、编辑或再分发。
-3. 任何由第三方建立或维护的源分享平台、论坛、交流群组、网站或社区，均属于独立运营的第三方，与本软件开发者无隶属关系。
+| 模块 | 角色 |
+|---|---|
+| `sasa-kernel` | 插件内核：清单协议、插件树、扩展点、DEX 加载器。不依赖 app，可独立发布 AAR |
+| `app` | 宿主：单 Activity + Compose，导入 / 安装 / 启停插件，导航由已装 HOST 动态生成 |
+| `plugin-comic` | 漫画主插件（HOST），内置 Mihon 源兼容层 |
+| `plugin-test-filter` | 子插件（ADDON），验证 DEX 跨 classloader 装载 |
 
-## 三、用户行为规范
+---
 
-用户在使用本软件时，应遵守所在国家或地区的法律法规，并承诺不得利用本软件从事以下行为：
+## 插件模型
 
-1. 访问、传播或下载侵犯他人知识产权的内容；
-2. 传播淫秽色情、暴力恐怖、危害国家安全等违法信息；
-3. 破解、绕过任何正版内容的技术保护措施或付费机制；
-4. 对本软件进行逆向工程、恶意修改后用于违法用途；
-5. 其他违反法律法规或侵害他人合法权益的行为。
+### 角色与层级
 
-## 四、知识产权
+```kotlin
+enum class PluginKind { HOST, ADDON }
+```
 
-1. 本软件代码以 **GNU Affero General Public License v3.0（AGPL-3.0）** 开源，源代码及许可证详见仓库根目录 `LICENSE` 文件。
-2. 本软件基于以下上游项目开发，相关权利归原作者所有：
-   - [TVBoxOS](https://github.com/q215613905/TVBoxOS)
-   - [FongMi/TV](https://github.com/FongMi/TV)
-3. 基于本软件进行二次开发或分发时，必须遵守 AGPL-3.0 许可证条款，保留原始版权声明和出处链接，并以相同许可证公开衍生作品的源代码。
-4. 本软件名称、Logo 及相关标识的权利归项目开发者所有，未经授权不得用于商业宣传或误导性使用。
+`PluginKind` **只决定是不是 UI 顶层入口**，跟层级无关。层级完全由清单里的两个字段表达：
 
-## 五、免责条款
+```kotlin
+val parentId: String?         // 父插件 id；null = 根插件
+val extensionPointId: String? // 挂在父插件的哪个扩展点上
+```
 
-1. 本软件按"现状"提供，开发者不就软件的适用性、稳定性、无错误或无中断提供任何明示或暗示的担保。
-2. 因用户自行配置第三方源或访问第三方网站而产生的任何法律纠纷、数据安全风险或经济损失，由用户及相关第三方自行承担，开发者不承担责任。
-3. 开发者不对用户使用本软件产生的任何直接或间接损失承担责任，但法律另有强制性规定的除外。
-4. 本软件内置的 EPG（电子节目指南）数据仅用于频道名称匹配，相关台标图片来源于公开网络，其权利归原权利人所有；如权利人认为侵权，请按下方通知机制联系删除。
+```
+host.comic                              HOST   提供漫画入口
+ ├─ addon.comic.translate              ADDON  挂 translate，自己又声明 backend
+ │    └─ addon.translate.baidu         ADDON  挂 backend
+ └─ addon.comic.filter                 ADDON  挂 content.filter
+host.video                              HOST
+```
 
-## 六、通知与删除（权利人投诉）
+### 父插件如何识别子插件
 
-1. 如果您是某项内容的权利人，认为用户通过本软件访问的内容侵犯了您的合法权益，请通过以下方式联系开发者：
-   - 提交 GitHub Issue（标注 `[版权投诉]`）
-   - 或通过项目主页公布的联系方式
-2. 投诉时请提供：权利人身份证明、侵权内容链接或源地址、权属证明、联系方式及真实性承诺。
-3. 开发者收到有效投诉后，将在合理时间内进行核查，并对确认侵权的内置配置或相关内容采取删除、禁用等必要措施。
+插件之间**不共享实例、不跨 classloader 强转**。父插件通过 `PluginContext` 查询：
 
-## 七、隐私与数据
+| 方法 | 用途 |
+|---|---|
+| `childrenOf(pluginId)` | 拿到挂在**自己**身上的直接子插件 id |
+| `manifestOf(pluginId)` | 读任意已装插件的清单（元信息） |
+| `parentManifestOf(pluginId)` | 子插件读父插件清单 |
+| `extensionsOf(providerId, pointId, cls)` | 取某个扩展点上的**实现对象**（唯一的跨插件调用方式） |
 
-1. 本软件不收集用户的个人身份信息。播放历史、源配置、观看记录等数据仅存储在用户本地设备，不上传至任何服务器。
-2. 本软件不包含任何用户统计、埋点或广告追踪 SDK。
-3. 用户通过第三方源访问的网站可能自行收集数据，相关隐私政策由该第三方负责，与本软件无关。
+内核在安装时做完整校验，任何一条不通过就只拒绝对应插件，其他插件照常安装：
 
-## 八、其他
+- 父插件必须已安装（或在本批次的安装集合里）
+- 父插件必须真的声明了该 `extensionPointId`
+- 扩展点的 `contract` 必须能在宿主 classloader 里解析、且是**接口**
+- 子插件 `provide()` 的返回值必须实现该契约
+- 同一扩展点的绑定数不能超过 `maxBindings`
+- `dependsOn` 声明的依赖必须存在（与父子关系正交）
+- 安装批次内 id 重复 → 全部拒绝；已安装过的 id → 拒绝并要求先卸载
+- `onInstall()` 抛异常 → 回滚树边与绑定，不留半安装状态
 
-1. 本声明的解释、效力及争议解决适用中华人民共和国法律（不含港澳台地区法律）。
-2. 如本声明部分条款被认定为无效或不可执行，不影响其余条款的效力。
-3. 开发者保留随时修订本声明的权利，修订后的声明自发布之日起生效。
+---
 
-# 截图展示
+## 插件包格式
 
-<table>
-  <tr>
-    <td align="center"><img src="images/1.jpg" width="270"/><br/><sub>首页</sub></td>
-    <td align="center"><img src="images/2.jpg" width="270"/><br/><sub>播放页</sub></td>
-    <td align="center"><img src="images/3.jpg" width="270"/><br/><sub>历史页</sub></td>
-    <td align="center"><img src="images/4.jpg" width="270"/><br/><sub>设置页</sub></td>
-   </tr>
-</table>
+外部导入支持两种文件，用 SAF 选择器导入，内核串行处理、失败自动清理：
 
-<p align="center">
-  <img src="images/5.jpg" alt="首页"/>
-  <br/><sub>宽屏首页</sub>
-</p>
+| 扩展名 | 内容 |
+|---|---|
+| `.sasap` | `plugin.json` + 资源 |
+| `.zip` / `.dex` / `.apk` | 按 `plugin.json` 的 `engine` 解释；`.apk` 直接当作 DEX 容器读 `classes*.dex` |
+
+`plugin.json` 最小示例（子插件）：
+
+```json
+{
+  "id": "addon.comic.filter",
+  "name": "去广告",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "ADDON",
+  "parentId": "host.comic",
+  "extensionPointId": "content.filter",
+  "engine": "dex",
+  "entryClass": "com.example.filter.FilterPlugin",
+  "minKernel": "1.0.0"
+}
+```
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `id` | ✅ | 1–128 位字母数字点下划线连字符，全局唯一 |
+| `name` / `version` | ✅ | 展示名与插件自身版本 |
+| `apiVersion` | — | 清单协议版本，默认 `1`；超出内核支持范围直接拒绝 |
+| `kind` | ✅ | `HOST` / `ADDON` |
+| `contentType` | HOST 必填 | `VIDEO` `COMIC` `NOVEL` `MUSIC` `LIVE` |
+| `parentId` | ADDON 必填 | 父插件 id |
+| `extensionPointId` | ADDON 必填 | 父插件声明的扩展点名 |
+| `extensionPoints` | — | 本插件声明给下层挂载的扩展点，可多层嵌套 |
+| `dependsOn` | — | 纯依赖，与父子关系正交 |
+| `minKernel` | — | 最低内核版本，默认 `1.0.0` |
+| `engine` | — | `dex` / `builtin` / `js`，默认 `dex` |
+| `entryClass` | dex 必填 | 全限定类名，反射实例化 |
+
+扩展点声明：
+
+```json
+{
+  "id": "content.filter",
+  "name": "内容过滤",
+  "contract": "com.sasa.box.kernel.extension.StandardExtensions$ContentFilter",
+  "maxBindings": 8,
+  "optional": true
+}
+```
+
+### 外部导入的安全边界
+
+- 导入即视为用户明确授权：插件运行在宿主进程内，等价于安装了一个 APK 的代码。
+- **不同 id 的插件不能互相覆盖**，同名 id 必须先在控制台卸载。
+- 导入过程串行化，任一步失败会清理已释放的文件，不会留下半个插件目录。
+- 插件只能通过 `PluginContext` 拿能力（私有目录、HTTP、配置、扩展点查询），拿不到其他插件实例。
+- 当前导入是**单插件安装**：HOST 可以直接导入；子插件必须在父插件装好之后再导入。
+
+---
+
+## 构建
+
+### 本地改代码 → 容器里构建（推荐）
+
+Android 构建吃内存和 aarch64 工具链，所以流程是「**轻的地方改，重的地方编**」：
+
+```bash
+# 1. 在 Termux / ZeroTermux 侧改代码（不构建）
+git add -A && git commit -m "feat: ..." && git push origin main
+
+# 2. 进 Operit Ubuntu 容器拉取并构建 / 跑测试
+ssh operit 'cd /root/work/avbox && git pull --ff-only && ./gradlew   :sasa-kernel:testDebugUnitTest :plugin-comic:testDebugUnitTest :app:assembleDebug   --no-daemon -Pandroid.aapt2FromMavenOverride=/root/Android/build-tools/36.0.0/aapt2'
+```
+
+> 容器里的 `-Pandroid.aapt2FromMavenOverride` 是**本机专属路径**，不要写进
+> `gradle.properties`；CI 是 x86-64，不需要它，Maven 自带的 aapt2 就能跑。
+
+### 云端 CI
+
+推送到 `main` 自动构建，产物见 Actions 的 `DockBox-debug`；
+commit message 里写 `[release]`（或手动触发勾选 release）会更新 tag `nightly` 的 Release：
+
+```
+https://github.com/TruE-aL/DockBox/releases/tag/nightly
+```
+
+### Termux 原生构建
+
+`./build-local.sh check` 先自检；够了再 `./build-local.sh [debug|release|clean]`，
+实测冷构建约 4 分钟，产物会复制到 `/sdcard/Download/DockBox/`。
+
+---
+
+## 测试
+
+```bash
+# 内核：清单反序列化、父子拓扑、契约校验、maxBindings、失败回滚
+./gradlew :sasa-kernel:testDebugUnitTest
+
+# 漫画插件的 Mihon 适配层（含 content.filter 调用链）
+./gradlew :plugin-comic:testDebugUnitTest
+```
+
+`app/src/test/` 下还留着 AVBox 时代的遗留测试，引用的类已删除，
+所以**不要跑 `./gradlew test`**，按上面的模块粒度跑。
+
+---
+
+## 目录结构
+
+```
+DockBox/
+├── sasa-kernel/          内核（可独立发布 AAR）
+│   └── src/main/java/com/sasa/box/kernel/
+│       ├── model/            类型中立的内容模型
+│       ├── source/           ContentSource + SourceFactory
+│       ├── plugin/           PluginManifest / 生命周期 / 树形模型
+│       ├── extension/        标准扩展点（含 ContentFilter）
+│       ├── loader/           DexPluginLoader / PluginInstaller
+│       └── SasaKernel.kt     注册中心：拓扑安装、扩展点查询、级联卸载
+├── app/                  宿主：Compose UI + PluginBootstrap（SAF 导入）
+├── plugin-comic/         漫画主插件 + eu.kanade.tachiyomi.* 兼容层
+├── plugin-test-filter/   示例子插件（APK 形态的 DEX 插件）
+├── docs/PluginRepo.md    分仓库 / 插件市场方案
+├── build-local.sh        Termux 原生构建脚本
+└── .github/workflows/    build.yml / publish-kernel.yml
+```
+
+---
+
+## 路线图
+
+- ✅ 内核：插件树、扩展点、契约校验、失败回滚
+- ✅ DEX 插件真机装载（Android 15 / SDK 35）
+- ✅ 内容过滤扩展点接入 Mihon 取图链路
+- ✅ App 内 SAF 导入 `.sasap` / `.zip`
+- ⬜ 真实 Mihon 源 APK 兼容性验证
+- ⬜ 批量导入（父插件 + 子插件一个包）
+- ⬜ 影视主插件（CatVod 协议）
+- ⬜ 小说（Legado 规则）/ 音乐（洛雪 ES module）
+
+---
+
+## 许可证
+
+AGPL-3.0，见 `LICENSE`。

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================
-# sasaBox / DockBox 本地构建脚本（ARM aarch64 专用）
+# DockBox 本地构建脚本（ARM aarch64 专用）
 #
 # 自动适配两种环境：
 #   1. proot Ubuntu/Debian（如 Operit 沙箱、Termux proot-distro）
@@ -195,9 +195,9 @@ done
 
 # Termux 下自动复制到共享存储，方便直接点开安装
 if [ "$ENV_KIND" = "termux" ] && [ -d /sdcard/Download ]; then
-  mkdir -p /sdcard/Download/sasaBox
+  mkdir -p /sdcard/Download/DockBox
   find app/build/outputs/apk -name '*.apk' -type f 2>/dev/null | while read -r f; do
-    cp "$f" "/sdcard/Download/sasaBox/$(basename "$f")" && \
-      ok "已复制到 /sdcard/Download/sasaBox/$(basename "$f")"
+    cp "$f" "/sdcard/Download/DockBox/$(basename "$f")" && \
+      ok "已复制到 /sdcard/Download/DockBox/$(basename "$f")"
   done
 fi

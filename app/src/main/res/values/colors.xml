@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      窗口背景色。Compose 首帧之前系统会先画这个颜色，
+      改成纸张色可以避免启动时闪一下纯白或纯黑。
+      深色模式由 values-night 覆盖。
+    -->
+    <color name="dockbox_window_background">#F5F0E6</color>
+</resources>

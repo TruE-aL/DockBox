@@ -36,7 +36,7 @@ class ComicHostPlugin(
         kind = PluginKind.HOST,
         contentType = ContentType.COMIC,
         description = "漫画阅读。支持 Mihon 源 APK 直接导入，也支持 Legado 漫画源。",
-        author = "sasaBox",
+        author = "DockBox",
         engine = "builtin",
         extensionPoints = StandardExtensions.ALL,
     )
@@ -134,7 +134,7 @@ class MihonSourceLoader(
 
             val key = "${apkFile.name}:${instance.id}"
             loaded[key] = cl to instance
-            out += MihonSourceAdapter(instance)
+            out += MihonSourceAdapter(instance, pluginContext = context)
             context.log("mihon", "已加载源：${instance.name}（${instance.lang}）")
         }
 
@@ -142,7 +142,7 @@ class MihonSourceLoader(
     }
 
     fun loadedSources(): List<ContentSource> =
-        loaded.values.map { MihonSourceAdapter(it.second) }
+        loaded.values.map { MihonSourceAdapter(it.second, pluginContext = context) }
 
     fun closeAll() {
         loaded.clear()

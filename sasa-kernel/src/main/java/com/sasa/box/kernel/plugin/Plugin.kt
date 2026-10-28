@@ -1,7 +1,17 @@
 package com.sasa.box.kernel.plugin
 
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonDeserializationContext
+import com.google.gson.JsonDeserializer
+import com.google.gson.JsonElement
+import com.google.gson.JsonParseException
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.source.SourceFactory
+import java.lang.reflect.Type
+
+/** 当前宿主支持的插件清单协议版本。 */
+const val PLUGIN_API_VERSION = 1
 
 /**
  * 插件角色。注意：这只区分「顶层入口」，不限制嵌套层级。
@@ -33,6 +43,9 @@ data class PluginManifest(
     val id: String,
     val name: String,
     val version: String,
+
+    /** 清单协议版本，与插件自身 version 无关。 */
+    val apiVersion: Int = PLUGIN_API_VERSION,
     val kind: PluginKind,
 
     /** 主插件必填：本插件服务的内容类型 */
@@ -75,34 +88,189 @@ data class PluginManifest(
     /** 运行时类型：dex / js / builtin / 资源包 */
     val engine: String = "dex",
 ) {
+    companion object {
+        private val ID_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+
+        /**
+         * Gson 通过 Unsafe 构造 Kotlin data class，会绕过构造器默认值。
+         * 因此可选项必须在反序列化后显式归一化，否则插件省略的字段会是 null。
+         */
+        fun gson(): Gson = GsonBuilder()
+            .setLenient()
+            .registerTypeAdapter(PluginManifest::class.java, PluginManifestDeserializer)
+            .create()
+    }
+
     /** 是否为顶层插件 */
     val isRoot: Boolean get() = parentId == null
 
-    /** 校验清单自身是否自洽 */
+
+    /** 校验清单自身是否自洽。跨插件关系由 [com.sasa.box.kernel.SasaKernel] 校验。 */
     fun validate(): List<String> {
         val errors = mutableListOf<String>()
-        if (id.isBlank()) errors += "id 不能为空"
+        if (!ID_PATTERN.matches(id)) {
+            errors += "id 必须是 1-128 位字母、数字、点、下划线或连字符，且以字母或数字开头"
+        }
+        if (name.isBlank()) errors += "name 不能为空"
         if (version.isBlank()) errors += "version 不能为空"
+        if (apiVersion !in 1..PLUGIN_API_VERSION) {
+            errors += "apiVersion=$apiVersion 不受支持，当前支持 1..$PLUGIN_API_VERSION"
+        }
+        if (engine.isBlank()) errors += "engine 不能为空"
 
-        if (kind == PluginKind.HOST && contentType == null) {
-            errors += "主插件必须声明 contentType"
+        when (kind) {
+            PluginKind.HOST -> {
+                if (contentType == null) errors += "主插件必须声明 contentType"
+                if (parentId != null) errors += "HOST 必须是根插件，不能声明 parentId"
+            }
+            PluginKind.ADDON -> {
+                if (parentId == null) errors += "ADDON 必须声明 parentId"
+            }
         }
+
         if (parentId == null && extensionPointId != null) {
-            errors += "顶层插件不应声明 extensionPointId"
+            errors += "根插件不应声明 extensionPointId"
         }
-        if (parentId != null && extensionPointId == null) {
+        if (parentId != null && extensionPointId.isNullOrBlank()) {
             errors += "子插件必须声明 extensionPointId（挂到父插件的哪个扩展点）"
         }
         if (parentId == id) {
             errors += "parentId 不能指向自己"
         }
-        if (extensionPoints.map { it.id }.distinct().size != extensionPoints.size) {
+        if (parentId != null && parentId.isNotBlank() && !ID_PATTERN.matches(parentId)) {
+            errors += "parentId 格式非法：$parentId"
+        }
+        if (dependsOn.any { it.isBlank() }) {
+            errors += "dependsOn 不能包含空 id"
+        }
+        if (dependsOn.any { !ID_PATTERN.matches(it) }) {
+            errors += "dependsOn 包含格式非法的插件 id"
+        }
+        if (dependsOn.any { it == id }) {
+            errors += "dependsOn 不能依赖自己"
+        }
+        if (dependsOn.distinct().size != dependsOn.size) {
+            errors += "dependsOn 有重复项"
+        }
+        if (minKernel.isBlank()) errors += "minKernel 不能为空"
+
+        val pointIds = extensionPoints.map { it.id }
+        if (pointIds.distinct().size != pointIds.size) {
             errors += "extensionPoints 的 id 有重复"
         }
+        extensionPoints.forEach { point ->
+            if (!ID_PATTERN.matches(point.id)) {
+                errors += "扩展点 id 非法：${point.id}"
+            }
+            if (point.name.isBlank()) errors += "扩展点 ${point.id} 的 name 不能为空"
+            if (point.contract.isBlank()) errors += "扩展点 ${point.id} 的 contract 不能为空"
+            if (point.maxBindings <= 0) {
+                errors += "扩展点 ${point.id} 的 maxBindings 必须大于 0"
+            }
+        }
+
         if (engine == "dex" && entryClass.isNullOrBlank()) {
             errors += "dex 插件必须声明 entryClass"
         }
         return errors
+    }
+}
+
+private object PluginManifestDeserializer : JsonDeserializer<PluginManifest> {
+    override fun deserialize(
+        json: JsonElement,
+        typeOfT: Type,
+        context: JsonDeserializationContext,
+    ): PluginManifest {
+        if (!json.isJsonObject) throw JsonParseException("plugin.json 必须是 JSON 对象")
+        val obj = json.asJsonObject
+
+        fun requiredString(name: String): String =
+            obj.get(name)?.takeUnless { it.isJsonNull }?.asString
+                ?: throw JsonParseException("plugin.json 缺少必填字段：$name")
+
+        fun optionalString(name: String): String? =
+            obj.get(name)?.takeUnless { it.isJsonNull }?.asString
+
+        fun optionalInt(name: String, default: Int): Int {
+            val element = obj.get(name)?.takeUnless { it.isJsonNull } ?: return default
+            return runCatching { element.asInt }.getOrElse {
+                throw JsonParseException("plugin.json 的 $name 必须是整数")
+            }
+        }
+
+        fun optionalArray(name: String) =
+            obj.get(name)?.takeUnless { it.isJsonNull }?.let { element ->
+                if (!element.isJsonArray) {
+                    throw JsonParseException("plugin.json 的 $name 必须是数组")
+                }
+                element.asJsonArray
+            }
+
+        fun stringList(name: String): List<String> =
+            optionalArray(name)
+                ?.mapNotNull { it.takeUnless(JsonElement::isJsonNull)?.asString }
+                ?: emptyList()
+
+        fun extensionPoints(): List<ExtensionPointDecl> =
+            optionalArray("extensionPoints")
+                ?.mapNotNull { element ->
+                    element.takeUnless(JsonElement::isJsonNull)?.let {
+                        if (!it.isJsonObject) {
+                            throw JsonParseException("extensionPoints 的每一项必须是对象")
+                        }
+                        it.asJsonObject
+                    }?.let { point ->
+                        val id = point.get("id")?.takeUnless { it.isJsonNull }?.asString
+                            ?: throw JsonParseException("extensionPoints 项缺少 id")
+                        val name = point.get("name")?.takeUnless { it.isJsonNull }?.asString
+                            ?: id
+                        val contract = point.get("contract")?.takeUnless { it.isJsonNull }?.asString
+                            ?: ""
+                        ExtensionPointDecl(
+                            id = id,
+                            name = name,
+                            description = point.get("description")?.takeUnless { it.isJsonNull }?.asString,
+                            contract = contract,
+                            maxBindings = point.get("maxBindings")
+                                ?.takeUnless { it.isJsonNull }
+                                ?.let { runCatching { it.asInt }.getOrElse { Int.MIN_VALUE } }
+                                ?: Int.MAX_VALUE,
+                            optional = point.get("optional")?.takeUnless { it.isJsonNull }?.asBoolean
+                                ?: true,
+                        )
+                    }
+                }
+                ?: emptyList()
+
+        val kind = runCatching {
+            PluginKind.valueOf(requiredString("kind").uppercase())
+        }.getOrElse {
+            throw JsonParseException("plugin.json 的 kind 无效：${obj.get("kind")}")
+        }
+
+        return PluginManifest(
+            id = requiredString("id"),
+            name = requiredString("name"),
+            version = requiredString("version"),
+            apiVersion = optionalInt("apiVersion", PLUGIN_API_VERSION),
+            kind = kind,
+            contentType = optionalString("contentType")?.let {
+                runCatching { ContentType.valueOf(it.uppercase()) }.getOrElse {
+                    throw JsonParseException("plugin.json 的 contentType 无效：$it")
+                }
+            },
+            extensionPoints = extensionPoints(),
+            parentId = optionalString("parentId"),
+            extensionPointId = optionalString("extensionPointId"),
+            dependsOn = stringList("dependsOn"),
+            minKernel = optionalString("minKernel") ?: "1.0.0",
+            author = optionalString("author"),
+            description = optionalString("description"),
+            icon = optionalString("icon"),
+            entryClass = optionalString("entryClass"),
+            engine = optionalString("engine") ?: "dex",
+        )
     }
 }
 
@@ -216,6 +384,23 @@ interface PluginContext {
      * 这是插件间纵向调用的唯一方式——不允许直接持有其他插件的实例。
      */
     fun <T : Any> extensionsOf(pluginId: String, pointId: String, cls: Class<T>): List<T>
+
+    /**
+     * 查询某插件的直接子插件 id。父插件据此识别并调用挂载在自己身上的子插件。
+     */
+    fun childrenOf(pluginId: String): List<String>
+
+    /**
+     * 查询某插件的父插件清单。子插件只能读取清单，不能拿到父插件实例，
+     * 以免跨 classloader 强转失败。
+     */
+    fun parentManifestOf(pluginId: String): PluginManifest?
+
+    /**
+     * 按 id 查询任意已安装插件的清单。
+     * 父插件可配合 [childrenOf] 读取直接子插件的元信息，但仍拿不到实例。
+     */
+    fun manifestOf(pluginId: String): PluginManifest?
 }
 
 /**

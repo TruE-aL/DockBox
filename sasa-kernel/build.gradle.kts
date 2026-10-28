@@ -5,7 +5,7 @@ plugins {
 }
 
 /**
- * sasaBox 内核。
+ * DockBox 内核。
  *
  * 这是**唯一**需要跨仓库分发的模块：插件仓库要依赖它才能编译。
  *
@@ -56,6 +56,8 @@ dependencies {
     api(libs.kotlinx.coroutines.android)
     api(libs.gson)
     api(libs.okhttp)
+
+    testImplementation(libs.junit)
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -78,8 +80,8 @@ afterEvaluate {
                 version = sasaVersion
 
                 pom {
-                    name.set("sasaBox Kernel")
-                    description.set("sasaBox 插件内核：插件树、扩展点、DEX 加载器")
+                    name.set("DockBox Kernel")
+                    description.set("DockBox 插件内核：插件树、扩展点、DEX 加载器")
                     url.set("https://github.com/TruE-aL/DockBox")
                     licenses {
                         license {

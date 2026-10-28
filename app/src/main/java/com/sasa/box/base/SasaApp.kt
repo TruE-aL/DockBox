@@ -5,7 +5,7 @@ import android.util.Log
 import com.sasa.box.plugin.PluginBootstrap
 
 /**
- * sasaBox Application。
+ * DockBox Application。
  *
  * 只做一件事：在后台线程初始化插件内核。
  * 相比 AVBox 的 App（KV / BootGuard / HttpClients / EPG / ControlManager /
@@ -20,7 +20,7 @@ class SasaApp : Application() {
 
         Thread({
             runCatching { PluginBootstrap.init(this) }
-                .onFailure { Log.e("SasaBox/App", "内核初始化失败", it) }
+                .onFailure { Log.e("DockBox/App", "内核初始化失败", it) }
         }, "sasa-kernel-boot").start()
     }
 

@@ -7,7 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import com.sasa.box.ui.theme.SasaBoxTheme
 
 /**
- * sasaBox 唯一入口。
+ * DockBox 唯一入口。
  *
  * 只保留一个 Activity：所有模块内容都在 Compose 内部切换。
  * 这是从 AVBox 的 11 个 Activity 简化为单 Activity 的关键决策 ——

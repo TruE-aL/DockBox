@@ -1,5 +1,6 @@
 package com.sasa.box.plugin.comic
 
+import com.sasa.box.kernel.extension.StandardExtensions
 import com.sasa.box.kernel.model.Capability
 import com.sasa.box.kernel.model.Chapter
 import com.sasa.box.kernel.model.ContentPayload
@@ -7,6 +8,7 @@ import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.model.MediaDetail
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.model.PagedResult
+import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.kernel.source.SourceMeta
 import eu.kanade.tachiyomi.source.Source
@@ -31,6 +33,8 @@ class MihonSourceAdapter(
     private val source: Source,
     /** 该源所属的漫画模块 id，用于扩展点查询 */
     private val hostId: String = "host.comic",
+    /** 用于查询 host.comic/content.filter 上的子插件；为 null 时跳过过滤 */
+    private val pluginContext: PluginContext? = null,
 ) : ContentSource {
 
     override val id: String = "mihon:${source.id}"
@@ -155,11 +159,34 @@ class MihonSourceAdapter(
             }.getOrNull() ?: emptyMap()
 
             ContentPayload.Images(
-                urls = pages.map { it.imageUrl ?: it.url },
+                urls = filterImages(pages.map { it.imageUrl ?: it.url }),
                 headers = headers,
                 needProxy = headers.isNotEmpty(),
             )
         }.getOrElse { ContentPayload.Images(emptyList()) }
+
+    /**
+     * 依次执行 host.comic/content.filter 上已绑定的子插件。
+     * 单个插件失败只记录日志并保留当前结果，不影响取图主链路。
+     */
+    private suspend fun filterImages(urls: List<String>): List<String> {
+        val context = pluginContext ?: return urls
+        val filters = context.extensionsOf(
+            hostId,
+            StandardExtensions.CONTENT_FILTER.id,
+            StandardExtensions.ContentFilter::class.java,
+        )
+        if (filters.isEmpty()) return urls
+
+        var result = urls
+        filters.forEach { filter ->
+            result = runCatching { filter.filterImages(result) }
+                .onFailure { context.log(hostId, "内容过滤 ${filter.displayName} 失败：${it.message}") }
+                .getOrDefault(result)
+        }
+        context.log(hostId, "内容过滤完成：${urls.size} -> ${result.size} 张图片")
+        return result
+    }
 
     override fun close() {
         // Mihon Source 没有 close 方法，网络资源由共享 client 管理

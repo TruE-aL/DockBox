@@ -1,14 +1,23 @@
 package com.sasa.box.plugin
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Log
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.loader.DexPluginLoader
+import com.sasa.box.kernel.loader.PluginInstaller
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginHttp
+import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.plugin.SasaPlugin
 import com.sasa.box.kernel.source.SourceFactory
 import com.sasa.box.plugin.comic.ComicHostPlugin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -64,7 +73,7 @@ class AndroidPluginContext(
     }
 
     override fun log(pluginId: String, message: String) {
-        Log.i("SasaBox/Plugin", "[$pluginId] $message")
+        Log.i("DockBox/Plugin", "[$pluginId] $message")
     }
 
     override fun http(): PluginHttp = http
@@ -83,6 +92,15 @@ class AndroidPluginContext(
 
     override fun <T : Any> extensionsOf(pluginId: String, pointId: String, cls: Class<T>): List<T> =
         kernelRef?.extensionsOf(pluginId, pointId, cls) ?: emptyList()
+
+    override fun childrenOf(pluginId: String): List<String> =
+        kernelRef?.childrenOf(pluginId) ?: emptyList()
+
+    override fun parentManifestOf(pluginId: String): PluginManifest? =
+        kernelRef?.parentManifestOf(pluginId)
+
+    override fun manifestOf(pluginId: String): PluginManifest? =
+        kernelRef?.manifestOf(pluginId)
 
     private fun sanitize(id: String): String =
         id.replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -163,7 +181,7 @@ internal object BuiltinPluginExtractor {
         val assetNames = runCatching {
             context.assets.list("plugins") ?: emptyArray()
         }.getOrElse {
-            Log.w("SasaBox/Builtin", "读取 assets/plugins 失败：${it.message}")
+            Log.w("DockBox/Builtin", "读取 assets/plugins 失败：${it.message}")
             return 0
         }
 
@@ -185,9 +203,9 @@ internal object BuiltinPluginExtractor {
                 }
                 target.listFiles()?.forEach { runCatching { it.setReadOnly() } }
                 count++
-                Log.i("SasaBox/Builtin", "已释放内置插件：$id")
+                Log.i("DockBox/Builtin", "已释放内置插件：$id")
             }.onFailure {
-                Log.w("SasaBox/Builtin", "释放内置插件 $id 失败：${it.message}")
+                Log.w("DockBox/Builtin", "释放内置插件 $id 失败：${it.message}")
             }
         }
         return count
@@ -203,8 +221,30 @@ internal object BuiltinPluginExtractor {
 
 /**
  * 插件系统启动器。在 Application.onCreate 里调用一次。
+ *
+ * 初始化、外部导入和插件装载共用同一把锁，避免后台启动线程与 UI 同时改内核。
  */
 object PluginBootstrap {
+
+    sealed interface State {
+        data object Initializing : State
+        data class Ready(
+            val kernel: SasaKernel,
+            val revision: Long,
+            val warnings: List<String>,
+        ) : State
+        data class Failed(val message: String) : State
+    }
+
+    data class ImportOutcome(
+        val success: Boolean,
+        val message: String,
+        val pluginId: String? = null,
+    )
+
+    private val operationLock = Any()
+    private val mutableState = MutableStateFlow<State>(State.Initializing)
+    val state: StateFlow<State> = mutableState.asStateFlow()
 
     @Volatile
     private var kernel: SasaKernel? = null
@@ -213,19 +253,24 @@ object PluginBootstrap {
     var installedLoader: DexPluginLoader? = null
         private set
 
+    @Volatile
+    private var revision = 0L
+
+    @Volatile
+    private var startupWarnings: List<String> = emptyList()
+
     fun kernel(): SasaKernel? = kernel
 
     fun pluginRoot(context: Context): File = File(context.filesDir, "plugins")
 
-    fun init(appContext: Context): SasaKernel {
-        kernel?.let { return it }
+    fun init(appContext: Context): SasaKernel = synchronized(operationLock) {
+        kernel?.let { return@synchronized it }
 
-        synchronized(this) {
-            kernel?.let { return it }
-
+        try {
             val ctx = AndroidPluginContext(appContext)
-            val realKernel = SasaKernel(ctx)
+            val realKernel = SasaKernel(ctx, appContext.classLoader)
             ctx.attach(realKernel)
+            val warnings = mutableListOf<String>()
 
             // 编译进 APK 的主插件
             val builtin = listOf(
@@ -234,43 +279,168 @@ object PluginBootstrap {
                     sourceRoot = File(appContext.filesDir, "mihon-sources").absolutePath,
                 ),
             )
-
-            runCatching { realKernel.installAll(builtin) }
-                .onFailure { Log.e("SasaBox/Plugin", "内置插件安装失败", it) }
+            realKernel.installAll(builtin).failures.forEach {
+                warnings += "内置插件 ${it.pluginId}：${it.reason}"
+                Log.e("DockBox/Plugin", "内置插件 ${it.pluginId} 安装失败：${it.reason}")
+            }
 
             // 装载外部 DEX 插件
             runCatching {
                 val root = pluginRoot(appContext)
                 val extracted = BuiltinPluginExtractor.extract(appContext, root)
-                Log.i("SasaBox/DexLoader", "已释放内置插件 $extracted 个")
+                Log.i("DockBox/DexLoader", "已释放内置插件 $extracted 个")
 
                 val dexLoader = DexPluginLoader(
                     pluginRoot = root,
                     optRoot = File(appContext.codeCacheDir, "dexopt"),
                     hostClassLoader = appContext.classLoader,
                     kernelVersion = realKernel.kernelVersion,
-                    logger = { Log.i("SasaBox/DexLoader", it) },
+                    logger = { Log.i("DockBox/DexLoader", it) },
                 )
                 installedLoader = dexLoader
 
                 val scanned = dexLoader.scan()
-                Log.i("SasaBox/DexLoader", "扫描到 ${scanned.size} 个外部插件")
+                Log.i("DockBox/DexLoader", "扫描到 ${scanned.size} 个外部插件")
 
                 val (ok, fail) = dexLoader.loadAll(scanned)
-                fail.forEach { (id, msg) -> Log.w("SasaBox/DexLoader", "装载失败 $id：$msg") }
+                fail.forEach { (id, msg) ->
+                    warnings += "插件 $id 装载失败：$msg"
+                    Log.w("DockBox/DexLoader", "装载失败 $id：$msg")
+                }
 
                 val plugins = ok.mapNotNull { it.instance as? SasaPlugin }
                 if (plugins.isNotEmpty()) {
-                    realKernel.installAll(plugins)
-                    Log.i("SasaBox/DexLoader", "外部插件已安装：${plugins.map { it.manifest.id }}")
+                    val report = realKernel.installAll(plugins)
+                    report.failures.forEach {
+                        warnings += "插件 ${it.pluginId} 安装失败：${it.reason}"
+                    }
+                    Log.i("DockBox/DexLoader", "外部插件已安装：${report.installed}")
                 }
             }.onFailure {
-                Log.e("SasaBox/DexLoader", "外部插件装载流程异常", it)
+                warnings += "外部插件装载流程异常：${it.message ?: it.javaClass.simpleName}"
+                Log.e("DockBox/DexLoader", "外部插件装载流程异常", it)
             }
 
             kernel = realKernel
-            Log.i("SasaBox/Plugin", "内核已启动，插件=${realKernel.installed().map { it.id }}")
-            return realKernel
+            startupWarnings = warnings.toList()
+            revision += 1
+            mutableState.value = State.Ready(realKernel, revision, startupWarnings)
+            Log.i("DockBox/Plugin", "内核已启动，插件=${realKernel.installed().map { it.id }}")
+            realKernel
+        } catch (e: Throwable) {
+            val message = e.message ?: e.javaClass.simpleName
+            mutableState.value = State.Failed(message)
+            throw e
         }
     }
+
+    /**
+     * 从 SAF 导入一个插件包。支持 `.sasap` / `.zip`，包根目录必须有 plugin.json。
+     * 导入与装载都在 IO 线程执行，并与初始化/其他导入串行化。
+     */
+    suspend fun importPackage(context: Context, uri: Uri): ImportOutcome =
+        withContext(Dispatchers.IO) {
+            synchronized(operationLock) {
+                val ready = mutableState.value as? State.Ready
+                    ?: return@synchronized ImportOutcome(
+                        false,
+                        "内核尚未就绪，请稍后再试",
+                    )
+                val dexLoader = installedLoader
+                    ?: return@synchronized ImportOutcome(false, "DEX 加载器尚未就绪")
+
+                val displayName = queryDisplayName(context, uri) ?: uri.lastPathSegment
+                if (displayName.isNullOrBlank()) {
+                    return@synchronized ImportOutcome(false, "无法确定所选文件名")
+                }
+                val extension = displayName.substringAfterLast('.', "").lowercase()
+                if (extension !in setOf("sasap", "zip")) {
+                    return@synchronized ImportOutcome(
+                        false,
+                        "只支持 .sasap 或 .zip 插件包（包内需包含 plugin.json）",
+                    )
+                }
+
+                val importDir = File(context.cacheDir, "plugin-imports").apply { mkdirs() }
+                val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val packageFile = File(importDir, "${System.currentTimeMillis()}-$safeName")
+
+                var installed: PluginInstaller.Result? = null
+                var loadedPlugin: SasaPlugin? = null
+                var committed = false
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        packageFile.outputStream().use { output -> input.copyTo(output) }
+                    } ?: return@synchronized ImportOutcome(false, "无法读取所选文件")
+
+                    val installer = installerFor(context)
+                    val installedResult = installer.install(packageFile, allowOverwrite = false)
+                    installed = installedResult
+                    val scanResult = dexLoader.scan()
+                        .firstOrNull {
+                            File(it.dir).canonicalPath == File(installedResult.dir).canonicalPath
+                        }
+                        ?: throw IllegalStateException("安装后无法扫描到插件目录")
+
+                    loadedPlugin = dexLoader.load(scanResult).instance as? SasaPlugin
+                        ?: throw IllegalStateException("入口类未实现 SasaPlugin")
+                    val plugin = loadedPlugin
+                    val report = ready.kernel.installAll(listOf(plugin))
+                    if (!report.isSuccess || installedResult.pluginId !in report.installed) {
+                        throw IllegalStateException(
+                            report.failures.firstOrNull()?.reason ?: "内核拒绝安装",
+                        )
+                    }
+
+                    committed = true
+                    revision += 1
+                    mutableState.value = State.Ready(ready.kernel, revision, startupWarnings)
+                    Log.i(
+                        "DockBox/Import",
+                        "已导入 ${installedResult.pluginId} v${installedResult.version}",
+                    )
+                    ImportOutcome(
+                        true,
+                        "已导入 ${loadedPlugin.manifest.name} v${loadedPlugin.manifest.version}",
+                        installedResult.pluginId,
+                    )
+                } catch (e: Throwable) {
+                    ImportOutcome(false, e.message ?: e.javaClass.simpleName)
+                } finally {
+                    if (!committed) {
+                        val pluginId = installed?.pluginId ?: loadedPlugin?.manifest?.id
+                        if (pluginId != null) {
+                            ready.kernel.uninstall(pluginId)
+                            dexLoader.unload(pluginId)
+                            runCatching { installerFor(context).uninstall(pluginId) }
+                        }
+                    }
+                    packageFile.delete()
+                }
+            }
+        }
+
+    private fun installerFor(context: Context): PluginInstaller = PluginInstaller(
+        pluginRoot = pluginRoot(context),
+        logger = { Log.i("DockBox/Import", it) },
+    )
+
+    private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching {
+        val fromProvider = context.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) cursor.getString(index) else null
+            } else {
+                null
+            }
+        }
+        val fromUri = uri.lastPathSegment
+        listOf(fromProvider, fromUri).firstOrNull { !it.isNullOrBlank() }
+    }.getOrNull()
 }

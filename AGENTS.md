@@ -3,7 +3,7 @@
 > 本文件面向所有接手本仓库的 AI agent 与人类开发者。
 > 读它只需要 10 分钟，但能省掉你半天踩坑。
 >
-> **最后更新**：2026-10-28（提交 `c921b01`）
+> **最后更新**：2026-10-28（DockBox 品牌化 + 内核单测 + 双环境开发流程）
 
 ---
 
@@ -14,8 +14,9 @@
 | 这是什么 | **sasaBox / DockBox** —— Android 手机端「多内容类型 + 插件化」超级应用 |
 | 技术栈 | Kotlin + Jetpack Compose + Gradle 9.8.2 + AGP 9.4.1 + Kotlin 2.4.21 |
 | 仓库地址 | `https://github.com/TruE-aL/DockBox`（**注意：仓库已从 `sasaBox` 改名为 `DockBox`**） |
-| 本地代码路径 | `/root/work/avbox`（Linux proot 环境） |
-| 当前状态 | 内核 + UI 骨架已跑通，**真机验证尚未完成**（见 §7） |
+| 编辑代码路径 | Termux / ZeroTermux 侧的工作副本（轻，只改代码不构建） |
+| 构建代码路径 | `/root/work/avbox`（Operit Ubuntu 容器，Android SDK + aarch64 aapt2 在那） |
+| 当前状态 | 内核 + UI + DEX 插件真机链路已跑通；Mihon 源 APK 兼容性尚未验证（见 §7） |
 | 最要紧的事 | 别把 AVBox 的旧代码当参考，它已被删除，只在 `backup-avbox-full` 分支 |
 
 ### 一句话架构
@@ -48,6 +49,8 @@
 │           └── network/NetworkHelper.kt
 │
 ├── plugin-test-filter/   子插件（ADDON），用于验证 DEX 跨 classloader 装载
+│
+├── sasa-kernel/src/test/ 内核单测（SasaKernelTest.kt，18 个用例）
 │
 ├── app/                  ⭐ 宿主：单 Activity + Compose
 │   └── src/main/java/com/sasa/box/
@@ -167,6 +170,21 @@ open class SChapter { /* ... */ }
 4. **优化目录按插件隔离** —— 避免 oat 文件争抢
 5. **清单自检 + `minKernel` 双重拦截** —— 单插件失败不影响其他
 
+### 2.7 插件清单反序列化：统一走 `PluginManifest.gson()`
+
+`PluginManifest` 的 `extensionPoints`、`dependsOn` 等字段是 Kotlin 非空集合，
+默认值是构造器参数。Gson 通过 `Unsafe` 创建对象时会**绕过构造器默认值**，
+JSON 里省略这些字段时它们会变成 `null`，随后触发：
+
+```text
+Parameter specified as non-null is null:
+CollectionsKt.collectionSizeOrDefault
+```
+
+因此 `DexPluginLoader` 和 `PluginInstaller` 都必须使用
+`PluginManifest.gson()`，不能各自 `GsonBuilder().create()`。
+给清单新增可选字段时，也要同步更新 `PluginManifestDeserializer`。
+
 ---
 
 ## 3. 关键 API 速查
@@ -232,6 +250,24 @@ kernel.sourcesOf(ContentType.VIDEO)
 
 ## 4. 构建
 
+### 4.0 标准开发流程：本地改，容器编，GitHub 传
+
+**Android 构建吃内存和 aarch64 工具链，不要在 Termux 侧构建。** 固定流程：
+
+1. **本地（Termux / ZeroTermux）**：只改代码，`git add -A && git commit && git push origin main`。
+   本地不跑 Gradle（要跑也就跑 `:sasa-kernel:testDebugUnitTest` 这种纯 JVM 的）。
+2. **容器（Operit Ubuntu，`/root/work/avbox`）**：`git pull --ff-only` 拉最新代码，
+   在容器里构建 + 跑测试（见 §4.2）。
+3. **GitHub**：既是两地同步通道，也是云端 CI 的触发点（见 §4.1）。
+
+容器内定位就是「Android SDK + aapt2 + 构建/测试环境」，不是唯一的代码作者；
+两边都以 `origin/main` 为准，避免手工互相拷文件导致 diff 分散。
+
+用到的工具：
+
+- Termux → 容器：`operit-container` skill 的 helper（`status` / `run` / `put` / `get` / `tmux-*`）。
+- 容器 → Termux：反向拉代码走 `git pull`；传单个文件用 helper 的 `get`。
+
 ### 4.1 云端（推荐）
 
 推送到 `main` 即自动构建。
@@ -243,7 +279,7 @@ gh run watch <run-id>
 ```
 
 产物：
-- **Artifact**：Actions 页面 → `sasaBox-debug`
+- **Artifact**：Actions 页面 → `DockBox-debug`
 - **Release**：commit message 里写 `[release]`，或手动触发时勾选 `release`，会更新 tag `nightly` 的 Release
 
 固定下载链接（手机浏览器直接点）：
@@ -251,19 +287,53 @@ gh run watch <run-id>
 https://github.com/TruE-aL/DockBox/releases/tag/nightly
 ```
 
-### 4.2 本地（ARM 设备 / proot / Termux）
+### 4.2 容器 / 本地 ARM 构建
 
 **必须先看 §5 的坑，否则 100% 失败。**
 
+容器里（推荐，直接跑，不用脚本）：
+
 ```bash
-cd /root/work/avbox
+cd /root/work/avbox && git pull --ff-only
+./gradlew :sasa-kernel:testDebugUnitTest \
+          :plugin-comic:testDebugUnitTest \
+          :app:assembleDebug \
+          --no-daemon --stacktrace \
+          -Pandroid.aapt2FromMavenOverride=/root/Android/build-tools/36.0.0/aapt2
+```
+
+长时间构建用 tmux，别让 SSH 断线杀掉进程：
+
+```bash
+tmux new-session -d -s dockbox-build 'cd /root/work/avbox && ./gradlew ... > /tmp/dockbox-build.log 2>&1'
+tmux capture-pane -p -t dockbox-build
+```
+
+容器没有 `rg`，用 `grep -rn`。
+
+Termux 侧要跑就用脚本：
+
+```bash
 ./build-local.sh check     # 环境自检
 ./build-local.sh           # debug
 ./build-local.sh release   # release
 ./build-local.sh clean     # 清理重建
 ```
 
-实测：**冷构建 4m10s，增量 35s**，产物 21MB。
+实测：**冷构建约 4m，增量 35s–1m10s**，产物约 21–22MB。
+APK 输出名统一为 `dockbox_<buildType>.apk`。
+
+### 4.3 测试粒度（重要）
+
+只跑这两个模块的定向单测，**不要跑 `./gradlew test`**：
+
+```bash
+./gradlew :sasa-kernel:testDebugUnitTest    # 清单反序列化、父子拓扑、契约、回滚
+./gradlew :plugin-comic:testDebugUnitTest   # Mihon 适配层 + content.filter 调用链
+```
+
+`app/src/test/` 下有 ~193 个 AVBox 遗留测试，引用的 `com.github.avbox.osc.*` 已删除，
+跑全量测试必然编译失败。
 
 ---
 
@@ -376,24 +446,66 @@ CatVod 解析要点：`vod_play_from` / `vod_play_url` 用 `$$$` 分隔线路、
 
 | 项 | 状态 |
 |---|---|
-| `:sasa-kernel` 内核模块 | ✅ 9 个文件，编译通过 |
+| `:sasa-kernel` 内核模块 | ✅ 10 个文件，编译通过 |
+| 内核定向单测 `:sasa-kernel:testDebugUnitTest` | ✅ 18 个用例：清单校验、父子拓扑、嵌套扩展点、`maxBindings`、回滚、环检测 |
+| 两阶段安装（预检 + 提交，失败回滚） | ✅ 单插件失败不污染其他插件 |
+| App 内 SAF 导入 `.sasap` / `.zip` | ✅ 串行化导入 + 拒绝同 id 覆盖 + 失败清理 |
+| DockBox 品牌化 | ✅ 应用名 / APK 名 / CI 产物 / 文档；包名 `com.sasa.box` 保持不变 |
+| Compose 主题（工业纸张 + 锈红） | ✅ 去掉动态取色，衬线标题 + 等宽标签 |
 | 树形插件模型（`parentId` + `extensionPointId`） | ✅ 含拓扑排序、级联卸载 |
 | `DexPluginLoader` + `PluginInstaller` | ✅ 支持 zip/sasap/dex/APK |
 | `plugin-comic` + Mihon 兼容层 | ✅ 编译通过，**未用真实源 APK 验证** |
-| `plugin-test-filter`（APK 形态） | ✅ 产出，**未验证是否装载成功** |
+| `plugin-test-filter`（APK 形态） | ✅ 产出，真机装载成功并挂载到 `host.comic/content.filter` |
+| 真机 DEX 插件链路 | ✅ Android 15 / SDK 35 上验证通过，详见下方 |
 | 清空 AVBox 业务代码 | ✅ 499 个 Kotlin 文件已删，备份在 `backup-avbox-full` |
-| UI 骨架（借鉴 AVBox 设计语言） | ✅ 底部导航由已装 HOST 动态生成 |
+| UI 骨架 | ✅ 底部导航由已装 HOST 动态生成；宽屏 NavigationRail，手机 NavigationBar |
 | 分仓库准备 | ✅ 内核可发 GitHub Packages，见 `docs/PluginRepo.md` |
 | 自动发 Release | ✅ tag `nightly`，已验证 |
 | ARM 本地构建 | ✅ `build-local.sh`，4m10s |
 
+### ✅ 真机验证结果（2026-10-28）
+
+Android 15 / SDK 35 真机冷启动无闪退，日志确认完整链路：
+
+```text
+扫描到 1 个外部插件
+插件已装载：addon.video.testfilter v1.0.0 (ADDON) engine=dex
+已挂载到 host.comic/content.filter
+内核已启动，插件=[host.comic, addon.video.testfilter]
+```
+
+插件文件已释放到 `files/plugins/addon.video.testfilter/`，UI 同时显示
+`host.comic`（HOST）与 `addon.video.testfilter`（ADDON）。
+
+这证明「磁盘插件 → `DexClassLoader` → 内核安装 → 扩展点绑定」已经打通。
+`content.filter` 已接入 `MihonSourceAdapter.content()`，并新增定向单测证明
+`filterImages()` 会被实际调用；真实 Mihon 源运行中的过滤效果仍待验证。
+
+### ✅ 内容过滤单元测试（2026-10-28）
+
+`MihonSourceAdapter.content()` 会查询 `host.comic/content.filter` 上的
+`StandardExtensions.ContentFilter`，并按绑定顺序执行 `filterImages()`。
+单个过滤器抛异常时只记日志，保留当前图片列表，不中断取图主链路。
+
+新增 `plugin-comic/src/test/.../MihonSourceAdapterFilterTest.kt`，用假源与假
+`PluginContext` 覆盖真实适配器路径。运行：
+
+```bash
+./gradlew :plugin-comic:testDebugUnitTest \
+  --no-daemon \
+  -Pandroid.aapt2FromMavenOverride=/root/Android/build-tools/36.0.0/aapt2
+```
+
+结果：`BUILD SUCCESSFUL`。测试断言 `banner` 图片被剔除，并记录
+`内容过滤完成：2 -> 1 张图片`。这只证明代码路径，不等同于真实 Mihon 源验证。
+
 ### ⬜ 未验证 / 待办（按优先级）
 
-1. **🔴 真机验证 DEX 插件链路**（卡了很久）
-   - `host.comic` 是否出现在底部导航？
-   - `addon.video.testfilter` 是否装载成功？
-   - 是否闪退？logcat 看 `SasaBox` 标签
-2. **🔴 用真实 Mihon 源 APK 验证兼容层** —— 现在"够不够用"只是推测
+1. **🔴 用真实 Mihon 源 APK 验证兼容层** —— 现在"够不够用"只是推测
+1.5. **🔴 批量导入（父 + 子插件一个包）** —— `installAll(list)` 已支持拓扑安装，
+   但 SAF 导入仍是单插件；`.sasap` 里放 `plugins[]` 数组即可复用
+2. **🔴 用真实 Mihon 源验证 `content.filter` 的运行效果** —— 内容路径已接入，
+   `:plugin-comic:testDebugUnitTest` 已证明调用与过滤逻辑；尚未在真实源取图时观测
 3. 重建影视主插件 `VideoHostPlugin` + `CatVodSpiderSource`（清空时被删）
 4. 小说模块（Legado 规则引擎）
 5. 音乐模块（洛雪 ES module）
@@ -461,6 +573,7 @@ gh auth login
 | `mergeDebugAssets` | `onVariants` 回调时任务尚未注册，`tasks.named()` 抛 `UnknownTaskException` | 改 `tasks.matching {}.configureEach {}` |
 | `material-icons-extended` | 版本目录里**没有 `version.ref`**，完全依赖 Compose BOM，漏了 BOM 就静默失效 | 加 `implementation(platform(libs.androidx.compose.bom))` |
 | 跨模块可空属性 | 无法 smart cast | 改 `mapNotNull { manifest.contentType ?: return@mapNotNull null }` |
+| Gson + Kotlin 默认值 | JSON 省略集合字段时，`Unsafe` 构造绕过默认值，运行时为 `null` | 统一使用 `PluginManifest.gson()`，并显式归一化可选字段 |
 
 ---
 
@@ -480,4 +593,6 @@ gh auth login
 
 1. **别信"本地编译不可行"的旧结论** —— 那是没找到 aarch64 aapt2。`./build-local.sh check` 一试便知。
 2. **别把 AVBox 旧代码当架构参考** —— 它的分层约束（`skill/SKILL.md` 里那套）跟现在完全不同，现在只有「内核 / 主插件 / 子插件」三层。
-3. **先跑真机验证** —— DEX 链路没验证过，后面所有"下载安装插件"的设计都可能是空中楼阁。这是最该做的一件事。
+3. **改代码别在原地构建** —— Termux 侧只改 + push，容器 `/root/work/avbox` 负责 pull + 构建，
+   两边都以 `origin/main` 为准。
+4. **下一步做真实源验证** —— DEX 装载、扩展点绑定和 `content.filter` 调用均已验证；现在最该验证的是真实 Mihon 源 APK 的二进制兼容性与运行效果。

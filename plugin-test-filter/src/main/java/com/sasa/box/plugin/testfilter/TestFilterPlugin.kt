@@ -10,7 +10,7 @@ import com.sasa.box.kernel.plugin.PluginManifest
  * 测试用去广告子插件。
  *
  * 这是**端到端验证载体**：如果它能被 DexPluginLoader 装载、
- * 能被内核绑定到 host.video 的 content.filter 扩展点、
+ * 能被内核绑定到 host.comic 的 content.filter 扩展点、
  * 并且 filterText/filterImages 真的被调用，就说明整条链路通了：
  *
  * ```
@@ -28,10 +28,10 @@ class TestFilterPlugin : AddonPlugin {
         name = "测试去广告",
         version = "1.0.0",
         kind = PluginKind.ADDON,
-        parentId = "host.video",
+        parentId = "host.comic",
         extensionPointId = "content.filter",
         description = "验证 DEX 插件跨 classloader 装载链路。剔除正文里的广告尾巴。",
-        author = "sasaBox",
+        author = "DockBox",
         engine = "dex",
         entryClass = "com.sasa.box.plugin.testfilter.TestFilterPlugin",
         minKernel = "1.0.0",

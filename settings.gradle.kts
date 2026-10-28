@@ -18,7 +18,7 @@ dependencyResolutionManagement {
         maven("https://maven.aliyun.com/repository/public")
         maven("https://maven.aliyun.com/repository/releases")
 
-        // sasaBox 内核的远程分发源。
+        // DockBox 内核的远程分发源。
         // 分仓库后插件从这里拉 sasa-kernel，而不是 project(":sasa-kernel")。
         // 只在提供了凭据时才注册，避免本地无凭据时构建失败。
         val gprUser = System.getenv("GITHUB_ACTOR")
@@ -27,7 +27,7 @@ dependencyResolutionManagement {
             ?: providers.gradleProperty("gpr.key").orNull
         if (gprUser != null && gprKey != null) {
             maven {
-                name = "SasaBoxKernel"
+                name = "DockBoxKernel"
                 url = uri("https://maven.pkg.github.com/TruE-aL/DockBox")
                 credentials {
                     username = gprUser
@@ -41,7 +41,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "sasaBox"
+rootProject.name = "DockBox"
 
 // 内核：不含任何内容能力，可被多个前端复用
 include(":sasa-kernel")

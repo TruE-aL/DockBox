@@ -62,4 +62,5 @@ dependencies {
     implementation(libs.gson)
     implementation(libs.okhttp)
     implementation(libs.jsoup)
+    testImplementation(libs.junit)
 }

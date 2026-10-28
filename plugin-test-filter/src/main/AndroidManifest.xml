@@ -2,7 +2,7 @@
 <!--
   测试插件的最小清单。
 
-  注意：这个 APK 不会被安装到系统，它只是 sasaBox 读取代码的容器。
+  注意：这个 APK 不会被安装到系统，它只是 DockBox 读取代码的容器。
   所以没有 Activity、没有权限、没有任何入口。
   真正被加载的是里面的 classes.dex。
 -->
@@ -10,6 +10,6 @@
 
     <application
         android:hasCode="true"
-        android:label="sasaBox 测试插件" />
+        android:label="DockBox 测试插件" />
 
 </manifest>

@@ -1,8 +1,8 @@
 package com.sasa.box.kernel.loader
 
 import com.google.gson.Gson
-import com.google.gson.GsonBuilder
 import com.sasa.box.kernel.SasaKernel
+import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.plugin.SasaPlugin
 import dalvik.system.DexClassLoader
 import java.io.File
@@ -47,7 +47,7 @@ class DexPluginLoader(
     private val logger: (String) -> Unit = {},
 ) : PluginLoader {
 
-    private val gson: Gson = GsonBuilder().setLenient().create()
+    private val gson: Gson = PluginManifest.gson()
 
     /** pluginId -> 已装载结果 */
     private val loaded = LinkedHashMap<String, LoadedPlugin>()
@@ -81,7 +81,7 @@ class DexPluginLoader(
 
         val manifest = runCatching {
             manifestFile.readText(Charsets.UTF_8)
-                .let { gson.fromJson(it, com.sasa.box.kernel.plugin.PluginManifest::class.java) }
+                .let { gson.fromJson(it, PluginManifest::class.java) }
         }.getOrNull()
 
         if (manifest == null) {
