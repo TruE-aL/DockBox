@@ -9,12 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MusicNote
@@ -58,15 +56,15 @@ fun SasaBoxApp() {
 
     // 导航项 = 已安装的主插件
     val tabs = remember(hosts) {
-        hosts.filter { it.contentType != null }
-            .map { manifest ->
-                TabItem(
-                    id = manifest.id,
-                    title = manifest.name,
-                    icon = iconFor(manifest.contentType!!),
-                    contentType = manifest.contentType,
-                )
-            }
+        hosts.mapNotNull { manifest ->
+            val type = manifest.contentType ?: return@mapNotNull null
+            TabItem(
+                id = manifest.id,
+                title = manifest.name,
+                icon = iconFor(type),
+                contentType = type,
+            )
+        }
     }
 
     // 没有任何模块时的兜底项
