@@ -5,22 +5,34 @@ on:
     branches: [ main ]
     paths-ignore:
       - '**.md'
-      - 'images/**'
-      - 'skill/**'
+      - 'docs/**'
   workflow_dispatch:
+    inputs:
+      release:
+        description: '发布为 Release（打 tag 并创建正式发布）'
+        type: boolean
+        default: false
 
+# 需要写 Release 和 Packages 的权限
 permissions:
-  contents: read
+  contents: write
+  packages: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    name: Build Debug APK
+    name: Build APK
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -28,69 +40,131 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Python 3.10 (Chaquopy build Python)
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.10'
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Install required SDK/NDK
+      - name: Install required SDK
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n1)"
           [ -n "$SDKMANAGER" ] || { echo "::error::找不到 sdkmanager"; exit 1; }
-
           sdkmanager() { "$SDKMANAGER" "$@"; }
-
           ALL="$(sdkmanager --list 2>/dev/null)" || true
           PLATFORM="$(echo "$ALL" | grep -oE 'platforms;android-3[0-9](\.[0-9]+)?' | sort -V | tail -n1 || true)"
-          NDK="$(echo "$ALL" | grep -oE 'ndk;27\.2\.12479018' | sort -V | tail -n1 || true)"
           BUILD_TOOLS="$(echo "$ALL" | grep -oE 'build-tools;3[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n1 || true)"
-
           echo "PLATFORM=$PLATFORM"
-          echo "NDK=$NDK"
           echo "BUILD_TOOLS=$BUILD_TOOLS"
-
           yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
-
           ARGS=()
           [ -n "$PLATFORM" ] && ARGS+=("$PLATFORM")
-          [ -n "$NDK" ] && ARGS+=("$NDK")
           [ -n "$BUILD_TOOLS" ] && ARGS+=("$BUILD_TOOLS")
           if [ ${#ARGS[@]} -gt 0 ]; then
             sdkmanager "${ARGS[@]}"
           fi
 
-          python3 -c "import sys; print('build python:', sys.version)"
-
       - name: chmod gradlew
         run: chmod +x gradlew
-
-      - name: Show gradle version
-        run: ./gradlew --version
 
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Collect APK
+        id: collect
         run: |
           set -euo pipefail
-          echo "=== all apk ==="
           find app/build/outputs/apk -name '*.apk' -type f -exec ls -lh {} \;
           mkdir -p out
           find app/build/outputs/apk -name '*.apk' -type f -exec cp {} out/ \;
+
+          # 统一命名：sasaBox_<短sha>_debug.apk
+          SHA="$(git rev-parse --short HEAD)"
+          DATE="$(date +%Y%m%d)"
+          for f in out/*.apk; do
+            mv "$f" "out/sasaBox_${DATE}_${SHA}_debug.apk"
+          done
           ls -lh out/
 
-      - name: Upload APK
+          # 输出给后续步骤用
+          APK="$(ls out/*.apk | head -1)"
+          echo "apk_path=$APK" >> $GITHUB_OUTPUT
+          echo "apk_name=$(basename "$APK")" >> $GITHUB_OUTPUT
+          echo "sha=$SHA" >> $GITHUB_OUTPUT
+          echo "date=$DATE" >> $GITHUB_OUTPUT
+          echo "size=$(du -h "$APK" | cut -f1)" >> $GITHUB_OUTPUT
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: sasaBox-debug
           path: out/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      # ──────────────────────────────────────────────────────
+      # 自动发布到 Release
+      #
+      # 触发条件（满足任一）：
+      #   1. 手动触发并勾选 release=true
+      #   2. push 的 commit message 含 [release]
+      # 每次都更新同一个 tag `nightly`，避免刷出无数 tag。
+      # ──────────────────────────────────────────────────────
+      - name: Decide whether to release
+        id: decide
+        run: |
+          SHOULD="false"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.release }}" = "true" ]; then
+            SHOULD="true"
+          fi
+          if echo "${{ github.event.head_commit.message || '' }}" | grep -qi '\[release\]'; then
+            SHOULD="true"
+          fi
+          echo "should=$SHOULD" >> $GITHUB_OUTPUT
+          echo "是否发布 Release: $SHOULD"
+
+      - name: Generate release notes
+        if: steps.decide.outputs.should == 'true'
+        id: notes
+        run: |
+          {
+            echo "## sasaBox 构建 \`${{ steps.collect.outputs.sha }}\`"
+            echo ""
+            echo "**构建时间**：${{ steps.collect.outputs.date }}"
+            echo "**APK 大小**：${{ steps.collect.outputs.size }}"
+            echo ""
+            echo "### 本次提交"
+            echo ""
+            git log -1 --pretty=format:'- %s%n%n%b' | head -40
+            echo ""
+            echo "### 已安装插件"
+            echo ""
+            echo "| 插件 | 类型 | 说明 |"
+            echo "|---|---|---|"
+            echo "| \`host.comic\` | HOST | 漫画模块，支持 Mihon 源 APK 直接导入 |"
+            echo "| \`addon.video.testfilter\` | ADDON | DEX 加载链路验证 |"
+            echo ""
+            echo "### 安装说明"
+            echo ""
+            echo "1. 下载下方 APK"
+            echo "2. 允许「安装未知来源应用」"
+            echo "3. 安装后打开，底部导航由已装插件动态生成"
+            echo ""
+            echo "> 这是自动构建的 debug 包，未签名正式发布。"
+          } > release_notes.md
+          cat release_notes.md
+
+      - name: Publish Release
+        if: steps.decide.outputs.should == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: "sasaBox nightly (${{ steps.collect.outputs.date }})"
+          body_path: release_notes.md
+          files: out/*.apk
+          prerelease: true
+          make_latest: true
+          # tag 已存在时强制更新，让 nightly 始终指向最新构建
+          fail_on_unmatched_files: true
 
       - name: Upload build reports on failure
         if: failure()
