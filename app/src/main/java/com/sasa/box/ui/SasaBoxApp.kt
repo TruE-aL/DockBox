@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -155,7 +157,10 @@ fun SasaBoxApp() {
 
     // 上下翻页结束后，把侧边栏选中项同步过去
     LaunchedEffect(pagerState.settledPage) {
-        destinations.getOrNull(pagerState.settledPage)?.let { selectedId = it.id }
+        destinations.getOrNull(pagerState.settledPage)?.let {
+            selectedId = it.id
+            android.util.Log.i("DockBox/Nav", "页面切换：${it.title}")
+        }
     }
 
     val openImport = {
@@ -240,6 +245,11 @@ fun SasaBoxApp() {
                 state = pagerState,
                 modifier = Modifier.fillMaxSize().padding(padding),
                 beyondViewportPageCount = 1,
+                // 一次手势最多翻一页，避免快速一划直接跳过中间页面
+                flingBehavior = PagerDefaults.flingBehavior(
+                    state = pagerState,
+                    pagerSnapDistance = PagerSnapDistance.atMost(1),
+                ),
             ) { page ->
                 val destination = destinations.getOrNull(page) ?: return@VerticalPager
                 val offset = (
