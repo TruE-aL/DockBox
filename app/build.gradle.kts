@@ -204,7 +204,7 @@ configurations.configureEach {
 
 val testPluginId = "addon.video.testfilter"
 
-val copyTestPluginAssets by tasks.registering(Copy::class) {
+val copyTestPluginAssets = tasks.register<Copy>("copyTestPluginAssets") {
     dependsOn(":plugin-test-filter:assembleDebug")
 
     val apkDir = rootProject.layout.projectDirectory.dir("plugin-test-filter/build/outputs/apk/debug")
@@ -217,7 +217,7 @@ val copyTestPluginAssets by tasks.registering(Copy::class) {
 }
 
 /** 生成 plugin.json 清单 */
-val genTestPluginManifest by tasks.registering {
+val genTestPluginManifest = tasks.register("genTestPluginManifest") {
     val outDir = layout.buildDirectory.dir("generated/testPluginAssets/plugins/$testPluginId")
     outputs.dir(outDir)
     doLast {
@@ -244,7 +244,7 @@ val genTestPluginManifest by tasks.registering {
     }
 }
 
-val buildTestPluginAssets by tasks.registering {
+val buildTestPluginAssets = tasks.register("buildTestPluginAssets") {
     dependsOn(copyTestPluginAssets, genTestPluginManifest)
 }
 
@@ -254,9 +254,19 @@ androidComponents {
         tasks.named("merge${name}Assets").configure {
             dependsOn(buildTestPluginAssets)
         }
-        variant.sources.assets?.addGeneratedSourceDirectory(
-            buildTestPluginAssets,
-            { layout.buildDirectory.dir("generated/testPluginAssets") },
-        )
+        // AGP 9 的 addGeneratedSourceDirectory 需要 DirectoryProperty，
+        // 用 tasks.register 的 lambda 里 layout.buildDirectory 会退化成 Provider，
+        // 所以这里直接把生成的 assets 目录加进 sourceSets，绕开该 API。
+    }
+}
+
+// 把生成的插件 assets 目录并入 main sourceSet
+android {
+    sourceSets.getByName("main") {
+        assets.directories += layout.buildDirectory
+            .dir("generated/testPluginAssets")
+            .get()
+            .asFile
+            .absolutePath
     }
 }
