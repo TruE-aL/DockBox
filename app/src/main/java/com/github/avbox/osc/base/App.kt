@@ -78,6 +78,13 @@ class App : Application() {
             FileUtils.ensureNoMediaMarker()
             Probe.trace("boot:cleanPlayerCache") { FileUtils.cleanPlayerCache() }
         }, "exo-cache-boot").start()
+        // sasaBox 插件内核：异步初始化，不阻塞启动
+        Thread({
+            Probe.trace("boot:sasaKernel") {
+                runCatching { com.sasa.box.plugin.PluginBootstrap.init(this) }
+                    .onFailure { AppLog.e("sasaKernel init failed", it) }
+            }
+        }, "sasa-kernel-boot").start()
         bootMark("onCreateDone")
     }
 

@@ -4,7 +4,7 @@ import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.plugin.AddonPlugin
 import com.sasa.box.kernel.plugin.ExtensionPointDecl
 import com.sasa.box.kernel.plugin.HostPlugin
-import com.sasa.box.kernel.plugin.PluginKind
+import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.plugin.SasaPlugin
 import com.sasa.box.kernel.source.ContentSource
@@ -13,269 +13,323 @@ import com.sasa.box.kernel.source.SourceFactory
 /**
  * 内核总注册中心。
  *
- * 职责：
- * 1. 管理主插件（HostPlugin）与子插件（AddonPlugin）的生命周期
- * 2. 校验扩展点绑定是否合法
- * 3. 按内容类型路由源工厂
- * 4. 提供扩展点实现的查询入口
+ * 结构是一棵树：任意插件都可以声明扩展点被下层挂载，
+ * 所以「子插件的子插件」与「主插件挂子插件」走同一套逻辑。
  *
- * 线程安全：所有公开方法都在 [lock] 保护下操作内部表。
+ * ```
+ * host.video
+ *  ├─ addon.video.danmaku
+ *  └─ addon.video.parse           (声明 backend 扩展点)
+ *       ├─ addon.parse.xx          (挂到 backend)
+ *       └─ addon.parse.yy
+ * host.comic
+ *  └─ addon.comic.translate       (声明 backend 扩展点)
+ *       └─ addon.translate.baidu
+ * ```
  */
-class SasaKernel {
+class SasaKernel(
+    private val context: PluginContext,
+) {
 
     private val lock = Any()
 
     /** 已安装插件：id -> 实例 */
     private val plugins = LinkedHashMap<String, SasaPlugin>()
 
-    /** 主插件：id -> 实例 */
-    private val hosts = LinkedHashMap<String, HostPlugin>()
+    /** 扩展点绑定：providerPluginId -> pointId -> 绑定的实现列表 */
+    private val bindings = HashMap<String, MutableMap<String, MutableList<Bound>>>()
 
-    /** 子插件：hostId -> pointId -> 实现列表（按装配顺序） */
-    private val bindings = HashMap<String, MutableMap<String, MutableList<BoundExtension>>>()
+    /** 插件子节点：parentId -> 子插件 id 集合（保持插入顺序） */
+    private val children = LinkedHashMap<String, MutableSet<String>>()
 
     /** 源工厂：engine -> factory */
     private val factories = LinkedHashMap<String, SourceFactory>()
 
-    /** 当前已创建的源：id -> 源 */
+    /** 已创建的源：id -> 源 */
     private val sources = LinkedHashMap<String, ContentSource>()
 
     /** 内核版本，供插件校验 minKernel */
     var kernelVersion: String = "1.0.0"
         private set
 
+    /** 对外暴露的上下文，插件通过它回调内核 */
+    val pluginContext: PluginContext get() = context
+
     // ────────────────────────────────────────────────
-    // 插件安装
+    // 安装
     // ────────────────────────────────────────────────
 
     /**
-     * 安装插件。按依赖顺序自行调度，调用方只需传入全部插件即可。
+     * 安装一批插件。自动处理父子顺序与依赖顺序。
      *
-     * @throws IllegalStateException 依赖缺失或版本不满足时抛出
+     * 排序规则：
+     * 1. [PluginManifest.dependsOn] 必须先装
+     * 2. [PluginManifest.parentId] 必须比子插件先装
+     *
+     * @throws IllegalStateException 无法排序（依赖缺失 / 成环）或清单非法时
      */
     fun installAll(all: List<SasaPlugin>) {
+        // 先做清单自检，避免带病插件进内核
+        all.forEach { plugin ->
+            val errors = plugin.manifest.validate()
+            if (errors.isNotEmpty()) {
+                throw IllegalStateException(
+                    "插件 ${plugin.manifest.id} 清单非法：${errors.joinToString("；")}",
+                )
+            }
+        }
+
         val pending = all.toMutableList()
-        val installedIds = plugins.keys.toMutableSet()
-        var progress = true
+        val done = plugins.keys.toMutableSet()
+        var progressed = true
 
-        while (pending.isNotEmpty() && progress) {
-            progress = false
-            val iterator = pending.iterator()
-            while (iterator.hasNext()) {
-                val plugin = iterator.next()
-                val manifest = plugin.manifest
+        while (pending.isNotEmpty() && progressed) {
+            progressed = false
+            val it = pending.iterator()
+            while (it.hasNext()) {
+                val plugin = it.next()
+                val m = plugin.manifest
 
-                // 依赖是否齐备
-                val missing = manifest.dependsOn.filterNot { it in installedIds }
-                if (missing.isNotEmpty()) continue
-
+                // 依赖齐备
+                if (m.dependsOn.any { it !in done }) continue
+                // 父插件齐备
+                if (m.parentId != null && m.parentId !in done) continue
                 // 内核版本
-                if (compareVersion(manifest.minKernel, kernelVersion) > 0) {
+                if (compareVersion(m.minKernel, kernelVersion) > 0) {
                     throw IllegalStateException(
-                        "插件 ${manifest.id} 需要内核 >= ${manifest.minKernel}，当前 $kernelVersion",
+                        "插件 ${m.id} 需要内核 >= ${m.minKernel}，当前 $kernelVersion",
                     )
                 }
 
-                // 子插件必须能找到宿主
-                if (manifest.kind == PluginKind.ADDON) {
-                    val hostId = manifest.hostId
-                        ?: throw IllegalStateException("子插件 ${manifest.id} 未声明 hostId")
-                    if (hostId !in installedIds) continue
-                }
-
                 installSingle(plugin)
-                installedIds += manifest.id
-                iterator.remove()
-                progress = true
+                done += m.id
+                it.remove()
+                progressed = true
             }
         }
 
         if (pending.isNotEmpty()) {
-            val names = pending.joinToString { it.manifest.id }
-            throw IllegalStateException("以下插件依赖无法满足或存在循环依赖：$names")
+            throw IllegalStateException(
+                "以下插件依赖/父子关系无法满足或存在环：" +
+                    pending.joinToString { it.manifest.id },
+            )
         }
+
+        bindAll()
     }
 
     private fun installSingle(plugin: SasaPlugin) {
-        val manifest = plugin.manifest
+        val m = plugin.manifest
         synchronized(lock) {
-            if (plugins.containsKey(manifest.id)) return
-            plugins[manifest.id] = plugin
-
-            when (plugin) {
-                is HostPlugin -> hosts[manifest.id] = plugin
-                is AddonPlugin -> {
-                    // 子插件绑定在 onInstall 之后由 bindAddon 完成
-                }
+            if (plugins.containsKey(m.id)) return
+            plugins[m.id] = plugin
+            m.parentId?.let { parent ->
+                children.getOrPut(parent) { LinkedHashSet() } += m.id
             }
         }
+        runCatching { plugin.onInstall(context) }
+            .onFailure { context.log(m.id, "onInstall 失败：${it.message}") }
     }
 
     /**
-     * 完成子插件与宿主扩展点的绑定。
-     * 必须在所有插件 onInstall 之后调用（因为宿主可能晚于子插件安装）。
+     * 把每个插件的「挂载关系」实际连起来。
+     * 在全部插件 onInstall 之后执行，因此支持任意深度嵌套。
      */
-    fun bindAddons() {
+    private fun bindAll() {
         synchronized(lock) {
-            plugins.values.filterIsInstance<AddonPlugin>().forEach { addon ->
-                val manifest = addon.manifest
-                val hostId = manifest.hostId ?: return@forEach
-                val pointId = manifest.extensionPointId ?: return@forEach
-                val host = hosts[hostId] ?: return@forEach
+            plugins.values.forEach { plugin ->
+                val m = plugin.manifest
+                val parentId = m.parentId ?: return@forEach
+                val pointId = m.extensionPointId ?: return@forEach
 
-                val point = host.manifest.extensionPoints.firstOrNull { it.id == pointId }
-                    ?: throw IllegalStateException(
-                        "宿主 $hostId 未声明扩展点 $pointId（子插件 ${manifest.id}）",
-                    )
+                val parent = plugins[parentId]
+                if (parent == null) {
+                    context.log(m.id, "父插件 $parentId 不存在，跳过绑定")
+                    return@forEach
+                }
 
-                val current = bindings
-                    .getOrPut(hostId) { HashMap() }
+                val point = parent.manifest.extensionPoints.firstOrNull { it.id == pointId }
+                if (point == null) {
+                    context.log(m.id, "父插件 $parentId 未声明扩展点 $pointId，跳过绑定")
+                    return@forEach
+                }
+
+                // 契约实现必须存在：ADDON 用 provide()，HOST 不支持被挂载
+                val impl = (plugin as? AddonPlugin)?.provide()
+                if (impl == null) {
+                    context.log(m.id, "非 ADDON 插件不能挂到扩展点，跳过")
+                    return@forEach
+                }
+
+                // 契约类型校验：优先用对象自身来判断，避免依赖类加载器一致性
+                val list = bindings
+                    .getOrPut(parentId) { HashMap() }
                     .getOrPut(pointId) { mutableListOf() }
 
-                if (current.size >= point.maxBindings) {
-                    throw IllegalStateException(
-                        "扩展点 $hostId/$pointId 已达上限 ${point.maxBindings}",
-                    )
+                if (list.size >= point.maxBindings) {
+                    context.log(m.id, "扩展点 $parentId/$pointId 已达上限 ${point.maxBindings}")
+                    return@forEach
                 }
 
-                current += BoundExtension(
-                    pluginId = manifest.id,
+                list += Bound(
+                    pluginId = m.id,
                     contract = point.contract,
-                    impl = addon.provide(),
-                    priority = current.size,
+                    impl = impl,
+                    order = list.size,
                 )
+                context.log(m.id, "已挂载到 $parentId/$pointId")
             }
         }
     }
 
     // ────────────────────────────────────────────────
-    // 扩展点查询
+    // 扩展点查询（插件纵向调用）
     // ────────────────────────────────────────────────
 
     /**
-     * 取某个主插件某扩展点上的所有实现。
-     * 类型不匹配的实现会被跳过并记录，不会崩溃。
+     * 取某个插件某扩展点上的所有实现。
+     * 类型不匹配的实现会被静默跳过，不会导致宿主崩溃。
      */
-    @Suppress("UNCHECKED_CAST")
-    fun <T : Any> extensionsOf(hostId: String, pointId: String, cls: Class<T>): List<T> {
-        val list = synchronized(lock) {
-            bindings[hostId]?.get(pointId)?.toList() ?: emptyList()
+    fun <T : Any> extensionsOf(providerId: String, pointId: String, cls: Class<T>): List<T> {
+        val snapshot = synchronized(lock) {
+            bindings[providerId]?.get(pointId)?.sortedBy { it.order }?.toList() ?: emptyList()
         }
-        return list.mapNotNull { bound ->
-            val impl = bound.impl
-            if (cls.isInstance(impl)) impl as T else null
+        return snapshot.mapNotNull { b ->
+            if (cls.isInstance(b.impl)) cls.cast(b.impl) else null
         }
     }
 
-    /** 取某个主插件某扩展点的首个实现 */
-    fun <T : Any> firstExtensionOf(hostId: String, pointId: String, cls: Class<T>): T? =
-        extensionsOf(hostId, pointId, cls).firstOrNull()
+    fun <T : Any> firstExtensionOf(providerId: String, pointId: String, cls: Class<T>): T? =
+        extensionsOf(providerId, pointId, cls).firstOrNull()
 
-    /** 列出某主插件可用的扩展点声明 */
-    fun extensionPointsOf(hostId: String): List<ExtensionPointDecl> =
-        hosts[hostId]?.manifest?.extensionPoints ?: emptyList()
+    /** 某插件声明的扩展点 */
+    fun extensionPointsOf(pluginId: String): List<ExtensionPointDecl> =
+        synchronized(lock) { plugins[pluginId]?.manifest?.extensionPoints } ?: emptyList()
 
-    /** 列出某主插件已绑定的子插件 id */
-    fun addonsOf(hostId: String): List<String> = synchronized(lock) {
-        bindings[hostId]?.values?.flatten()?.map { it.pluginId }?.distinct() ?: emptyList()
+    /** 所有插件的扩展点总表，便于插件市场展示 */
+    fun allExtensionPoints(): Map<String, List<ExtensionPointDecl>> = synchronized(lock) {
+        plugins.values.associate { it.manifest.id to it.manifest.extensionPoints }
+    }
+
+    /** 某插件直接子插件 */
+    fun childrenOf(pluginId: String): List<String> = synchronized(lock) {
+        children[pluginId]?.toList() ?: emptyList()
+    }
+
+    /** 整棵子树的 id（含自身），用于卸载级联 */
+    fun subtreeOf(pluginId: String): List<String> {
+        val result = mutableListOf<String>()
+        fun walk(id: String) {
+            result += id
+            synchronized(lock) { children[id]?.toList() ?: emptyList() }.forEach { walk(it) }
+        }
+        walk(pluginId)
+        return result
     }
 
     // ────────────────────────────────────────────────
     // 源管理
     // ────────────────────────────────────────────────
 
-    /** 注册源工厂（主插件在 onInstall 中调用） */
     fun registerSourceFactory(factory: SourceFactory) {
-        synchronized(lock) {
-            factories[factory.engine] = factory
-        }
+        synchronized(lock) { factories[factory.engine] = factory }
     }
 
-    /** 按引擎取工厂 */
     fun sourceFactory(engine: String): SourceFactory? = synchronized(lock) { factories[engine] }
 
-    /** 所有已注册引擎 */
     fun engines(): List<String> = synchronized(lock) { factories.keys.toList() }
 
-    /** 注册一个已经构造好的源 */
     fun registerSource(source: ContentSource) {
         synchronized(lock) { sources[source.id] = source }
     }
 
-    /** 按内容类型取源 */
     fun sourcesOf(type: ContentType): List<ContentSource> = synchronized(lock) {
         sources.values.filter { it.contentType == type }
     }
 
-    /** 取单个源 */
     fun source(id: String): ContentSource? = synchronized(lock) { sources[id] }
 
-    /** 移除源 */
     fun removeSource(id: String) {
-        synchronized(lock) {
-            sources.remove(id)?.close()
-        }
+        val old = synchronized(lock) { sources.remove(id) }
+        runCatching { old?.close() }
     }
 
     // ────────────────────────────────────────────────
-    // 插件查询与卸载
+    // 查询与卸载
     // ────────────────────────────────────────────────
 
-    /** 所有已安装插件清单 */
-    fun installed(): List<PluginManifest> = synchronized(lock) {
-        plugins.values.map { it.manifest }
-    }
+    fun installed(): List<PluginManifest> =
+        synchronized(lock) { plugins.values.map { it.manifest } }
 
-    /** 按类型取插件 */
+    fun manifest(pluginId: String): PluginManifest? =
+        synchronized(lock) { plugins[pluginId]?.manifest }
+
+    fun plugin(pluginId: String): SasaPlugin? = synchronized(lock) { plugins[pluginId] }
+
+    /** 按内容类型取主插件 */
     fun hostsOf(type: ContentType): List<HostPlugin> = synchronized(lock) {
-        hosts.values.filter { it.manifest.contentType == type }
+        plugins.values.filterIsInstance<HostPlugin>()
+            .filter { it.manifest.contentType == type }
+    }
+
+    /** 顶层插件（无父插件） */
+    fun roots(): List<PluginManifest> = synchronized(lock) {
+        plugins.values.map { it.manifest }.filter { it.isRoot }
     }
 
     /**
-     * 卸载插件。会先解绑它作为子插件的所有绑定，
-     * 若它是宿主则连同其子插件一起卸载。
+     * 卸载插件。会级联卸掉整棵子树（子插件、孙插件…）。
      */
     fun uninstall(pluginId: String): Boolean {
         val target = synchronized(lock) { plugins[pluginId] } ?: return false
 
-        // 卸掉挂在它下面的子插件
-        if (target is HostPlugin) {
-            val addonIds = addonsOf(pluginId)
-            addonIds.forEach { uninstall(it) }
-            synchronized(lock) {
-                bindings.remove(pluginId)
-                hosts.remove(pluginId)
-            }
+        // 先反序卸载子树（叶子先走）
+        val subtree = subtreeOf(pluginId).drop(1).reversed()
+        subtree.forEach { id ->
+            val p = synchronized(lock) { plugins[id] }
+            uninstallOne(id, p)
         }
+        uninstallOne(pluginId, target)
+        return true
+    }
 
-        // 移掉它自己作为子插件的绑定
+    private fun uninstallOne(pluginId: String, plugin: SasaPlugin?) {
         synchronized(lock) {
+            // 清掉它作为提供方的绑定
+            bindings.remove(pluginId)
+            // 清掉它作为挂载方的绑定
             bindings.values.forEach { byPoint ->
-                byPoint.values.forEach { list ->
-                    list.removeAll { it.pluginId == pluginId }
-                }
+                byPoint.values.forEach { list -> list.removeAll { it.pluginId == pluginId } }
             }
+            // 清掉树上的边
+            children.remove(pluginId)
+            children.values.forEach { it.remove(pluginId) }
             plugins.remove(pluginId)
         }
+        runCatching { plugin?.onUninstall() }
+            .onFailure { context.log(pluginId, "onUninstall 失败：${it.message}") }
+    }
 
-        runCatching { target.onUninstall() }
-        return true
+    /** 启用/停用走通用逻辑，供 UI 调用 */
+    fun setEnabled(pluginId: String, enabled: Boolean) {
+        val p = synchronized(lock) { plugins[pluginId] } ?: return
+        runCatching { if (enabled) p.onEnable() else p.onDisable() }
+            .onFailure { context.log(pluginId, "切换启用状态失败：${it.message}") }
     }
 
     // ────────────────────────────────────────────────
 
-    private data class BoundExtension(
+    private data class Bound(
         val pluginId: String,
         val contract: String,
         val impl: Any,
-        val priority: Int,
+        val order: Int,
     )
 
     companion object {
         /** 简易版本比较：1.2.10 > 1.2.9 */
         fun compareVersion(a: String, b: String): Int {
-            fun parts(s: String) = s.split('.', '-', '+')
-                .mapNotNull { it.toIntOrNull() }
+            fun parts(s: String) = s.split('.', '-', '+').mapNotNull { it.toIntOrNull() }
             val pa = parts(a)
             val pb = parts(b)
             for (i in 0 until maxOf(pa.size, pb.size)) {

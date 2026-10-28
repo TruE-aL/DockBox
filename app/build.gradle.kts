@@ -150,6 +150,7 @@ dependencies {
     implementation(libs.media3.effect)
     implementation(project(":quickjs"))
     implementation(project(":pyramid"))
+    implementation(project(":sasa-kernel"))
 
     implementation(libs.xx.permissions)
     implementation(libs.jsoup)
