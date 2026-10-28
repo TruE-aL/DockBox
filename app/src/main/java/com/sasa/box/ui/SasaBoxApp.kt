@@ -1,29 +1,36 @@
 package com.sasa.box.ui
 
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -31,22 +38,27 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,24 +68,31 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sasa.box.BuildConfig
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
+import com.sasa.box.ui.theme.UiSettings
 import kotlinx.coroutines.launch
 
 /**
  * DockBox 主界面。
  *
- * 导航由已安装的 HOST 插件动态生成，末尾固定保留插件控制台。
- * 宽屏使用 NavigationRail，手机使用底部 NavigationBar。
+ * 导航结构：
+ * - 左侧抽屉（右滑打开，点遮罩/左滑关闭）：通用 / 插件 / 聚合 / 各 HOST 插件
+ * - 底栏只属于当前 HOST 插件：发现 / 搜索 / 内容源 / 设置
+ * - 通用、插件、聚合页没有底栏
+ *
+ * 抽屉顺序可以编辑并持久化，插件卸载后对应条目自动消失，重新安装后回到末尾。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,8 +105,13 @@ fun SasaBoxApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
 
-    var selectedTabId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedId by rememberSaveable { mutableStateOf(GENERAL_ID) }
+    var editingOrder by rememberSaveable { mutableStateOf(false) }
+    var orderIds by remember { mutableStateOf(loadSidebarOrder(context)) }
+    var hostSubTab by rememberSaveable { mutableStateOf(0) }
+
     var pendingImport by remember { mutableStateOf<Uri?>(null) }
     var importing by remember { mutableStateOf(false) }
     var pendingUninstall by remember { mutableStateOf<PluginManifest?>(null) }
@@ -99,35 +123,54 @@ fun SasaBoxApp() {
         if (uri != null) pendingImport = uri
     }
 
-    val tabs = remember(manifests) {
-        manifests.mapNotNull { manifest ->
-            val type = manifest.contentType ?: return@mapNotNull null
-            if (manifest.kind != PluginKind.HOST) return@mapNotNull null
-            DockTab(
-                id = manifest.id,
-                title = manifest.name,
-                icon = iconFor(type),
-                contentType = type,
-            )
-        } + DockTab(
-            id = DOCK_TAB_ID,
-            title = "插件",
-            icon = Icons.Default.Settings,
-            contentType = null,
-        )
+    val destinations = remember(manifests, orderIds) {
+        buildDestinations(manifests, orderIds)
     }
-    val current = tabs.firstOrNull { it.id == selectedTabId } ?: tabs.first()
+    val current = destinations.firstOrNull { it.id == selectedId } ?: destinations.first()
 
     val openImport = {
         if (ready != null && !importing) importLauncher.launch(arrayOf("*/*"))
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 760.dp
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = true,
+        drawerContent = {
+            ModalDrawerSheet {
+                SidebarContent(
+                    destinations = destinations,
+                    currentId = current.id,
+                    editing = editingOrder,
+                    ready = ready,
+                    onSelect = { dest ->
+                        selectedId = dest.id
+                        hostSubTab = 0
+                        editingOrder = false
+                        scope.launch { drawerState.close() }
+                    },
+                    onToggleEditing = { editingOrder = !editingOrder },
+                    onMove = { from, to ->
+                        val ids = destinations.map { it.id }.toMutableList()
+                        if (from in ids.indices && to in ids.indices) {
+                            val item = ids.removeAt(from)
+                            ids.add(to, item)
+                            orderIds = ids
+                            saveSidebarOrder(context, ids)
+                        }
+                    },
+                )
+            }
+        },
+    ) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(Icons.Default.Menu, contentDescription = "打开侧边栏")
+                        }
+                    },
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -141,7 +184,7 @@ fun SasaBoxApp() {
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Light,
                             )
-                            Spacer(Modifier.size(12.dp))
+                            Spacer(Modifier.width(12.dp))
                             Text(
                                 text = current.title,
                                 style = MaterialTheme.typography.labelMedium,
@@ -161,50 +204,38 @@ fun SasaBoxApp() {
                 )
             },
             bottomBar = {
-                if (!wide) {
-                    NavigationBar {
-                        tabs.forEach { tab ->
-                            NavigationBarItem(
-                                selected = tab.id == current.id,
-                                onClick = { selectedTabId = tab.id },
-                                icon = { Icon(tab.icon, contentDescription = tab.title) },
-                                label = { Text(tab.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            )
-                        }
-                    }
+                if (current.kind == DestinationKind.HOST) {
+                    HostBottomBar(
+                        contentType = current.contentType,
+                        selected = hostSubTab,
+                        onSelect = { hostSubTab = it },
+                    )
                 }
             },
         ) { padding ->
-            Row(Modifier.fillMaxSize().padding(padding)) {
-                if (wide) {
-                    NavigationRail {
-                        tabs.forEach { tab ->
-                            NavigationRailItem(
-                                selected = tab.id == current.id,
-                                onClick = { selectedTabId = tab.id },
-                                icon = { Icon(tab.icon, contentDescription = tab.title) },
-                                label = { Text(tab.title) },
-                            )
-                        }
-                    }
-                }
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    when {
-                        ready == null -> BootStatus(state)
-                        current.contentType == null -> PluginDashboard(
-                            ready = ready,
-                            manifests = manifests,
-                            importing = importing,
-                            onImport = openImport,
-                            onUninstall = { pendingUninstall = it },
-                        )
-                        else -> HostModule(
-                            kernel = ready.kernel,
-                            tab = current,
-                            revision = ready.revision,
-                            warnings = ready.warnings,
-                        )
-                    }
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                when {
+                    ready == null -> BootStatus(state)
+                    current.kind == DestinationKind.HOST -> HostModule(
+                        kernel = ready.kernel,
+                        destination = current,
+                        subTab = hostSubTab,
+                        revision = ready.revision,
+                        warnings = ready.warnings,
+                        onUninstall = { pendingUninstall = it },
+                    )
+                    current.kind == DestinationKind.GENERAL -> GeneralPanel(
+                        manifests = manifests,
+                        kernelVersion = ready.kernel.kernelVersion,
+                    )
+                    current.kind == DestinationKind.AGGREGATE -> AggregatePanel(manifests)
+                    else -> PluginDashboard(
+                        ready = ready,
+                        manifests = manifests,
+                        importing = importing,
+                        onImport = openImport,
+                        onUninstall = { pendingUninstall = it },
+                    )
                 }
             }
         }
@@ -301,33 +332,236 @@ fun SasaBoxApp() {
     }
 }
 
+// ────────────────────────────────────────────────
+// 侧边栏
+// ────────────────────────────────────────────────
+
 @Composable
-private fun BootStatus(state: PluginBootstrap.State) {
-    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        when (state) {
-            PluginBootstrap.State.Initializing -> Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                CircularProgressIndicator()
-                Text("正在装载 DockBox 内核…")
-            }
-            is PluginBootstrap.State.Failed -> Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(36.dp))
-                Text("内核启动失败", style = MaterialTheme.typography.titleLarge)
+private fun SidebarContent(
+    destinations: List<Destination>,
+    currentId: String,
+    editing: Boolean,
+    ready: PluginBootstrap.State.Ready?,
+    onSelect: (Destination) -> Unit,
+    onToggleEditing: () -> Unit,
+    onMove: (from: Int, to: Int) -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    state.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
+                    text = "DOCKBOX",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = if (editing) "调整顺序：↑ ↓" else "插件宿主",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            is PluginBootstrap.State.Ready -> Unit
+            IconButton(onClick = onToggleEditing) {
+                Icon(
+                    imageVector = if (editing) Icons.Default.Done else Icons.Default.Edit,
+                    contentDescription = if (editing) "完成排序" else "调整侧边栏顺序",
+                )
+            }
         }
+
+        Spacer(Modifier.height(12.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(Modifier.height(8.dp))
+
+        LazyColumn(Modifier.weight(1f)) {
+            items(destinations.size) { index ->
+                val dest = destinations[index]
+                SidebarRow(
+                    destination = dest,
+                    selected = dest.id == currentId,
+                    editing = editing,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < destinations.lastIndex,
+                    onSelect = { onSelect(dest) },
+                    onMoveUp = { onMove(index, index - 1) },
+                    onMoveDown = { onMove(index, index + 1) },
+                )
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text(
+            text = "v${BuildConfig.VERSION_NAME} · 内核 ${ready?.kernel?.kernelVersion ?: "-"} · " +
+                "${destinations.count { it.kind == DestinationKind.HOST }} 个主插件",
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
+
+@Composable
+private fun SidebarRow(
+    destination: Destination,
+    selected: Boolean,
+    editing: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onSelect: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+) {
+    if (editing) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(destination.icon, contentDescription = null)
+                Spacer(Modifier.width(16.dp))
+                Text(
+                    text = destination.title,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = "上移")
+                }
+                IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = "下移")
+                }
+            }
+        }
+    } else {
+        NavigationDrawerItem(
+            label = { Text(destination.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            selected = selected,
+            onClick = onSelect,
+            icon = { Icon(destination.icon, contentDescription = null) },
+            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+        )
+    }
+}
+
+// ────────────────────────────────────────────────
+// 通用
+// ────────────────────────────────────────────────
+
+@Composable
+private fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String) {
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            HeroCard(
+                title = "通用",
+                body = "DockBox 的总配置。外观、存储与内核信息都集中在这里，不跟具体插件绑定。",
+                count = manifests.size,
+            )
+        }
+        item { SectionTitle("外观") }
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+            ) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    SettingSwitch(
+                        title = "动态取色",
+                        subtitle = "跟随壁纸生成 Material You 配色（Android 12+）",
+                        checked = UiSettings.dynamicColor,
+                        onCheckedChange = UiSettings::setDynamicColor,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingSwitch(
+                        title = "纯黑模式",
+                        subtitle = "深色模式下用纯黑背景，OLED 省电",
+                        checked = UiSettings.pureBlack,
+                        onCheckedChange = UiSettings::setPureBlack,
+                    )
+                }
+            }
+        }
+        item { SectionTitle("关于") }
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetaRow("DockBox", "v${BuildConfig.VERSION_NAME}")
+                    MetaRow("内核", kernelVersion)
+                    MetaRow("已装插件", "${manifests.size} 个")
+                    MetaRow("包名", BuildConfig.APPLICATION_ID)
+                }
+            }
+        }
+        item { HintCard("侧边栏顺序可在抽屉右上角的铅笔按钮里调整，长按不生效。") }
+    }
+}
+
+@Composable
+private fun SettingSwitch(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+// ────────────────────────────────────────────────
+// 聚合（占位）
+// ────────────────────────────────────────────────
+
+@Composable
+private fun AggregatePanel(manifests: List<PluginManifest>) {
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            HeroCard(
+                title = "聚合",
+                body = "把各主插件的内容聚合成一个入口。它本身也是一个插件，等 HOST 插件提供统一检索能力后接入。",
+                count = manifests.count { it.kind == PluginKind.HOST },
+                countLabel = "个可聚合主插件",
+            )
+        }
+        item { HintCard("聚合功能尚未实现：先完成 HOST 插件的发现/搜索接口，再在这里做跨插件聚合。") }
+    }
+}
+
+// ────────────────────────────────────────────────
+// 插件控制台
+// ────────────────────────────────────────────────
 
 @Composable
 private fun PluginDashboard(
@@ -337,6 +571,8 @@ private fun PluginDashboard(
     onImport: () -> Unit,
     onUninstall: (PluginManifest) -> Unit,
 ) {
+    val tree = remember(manifests) { buildTreeRows(manifests) }
+
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -390,12 +626,33 @@ private fun PluginDashboard(
                 }
             }
         }
+        item { SectionTitle("插件依赖树") }
         item {
-            Text(
-                text = "已安装插件",
-                style = MaterialTheme.typography.titleLarge,
-            )
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+            ) {
+                if (tree.isEmpty()) {
+                    Box(
+                        Modifier.fillMaxWidth().padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "还没有安装插件",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    Column(Modifier.padding(vertical = 12.dp, horizontal = 12.dp)) {
+                        tree.forEach { row -> TreeRowView(row) }
+                    }
+                }
+            }
         }
+        item { SectionTitle("已安装插件") }
         if (manifests.isEmpty()) {
             item { HintCard("还没有安装任何插件") }
         } else {
@@ -414,55 +671,195 @@ private fun PluginDashboard(
     }
 }
 
+private data class TreeRow(
+    val manifest: PluginManifest,
+    val depth: Int,
+    val prefix: String,
+)
+
+private fun buildTreeRows(manifests: List<PluginManifest>): List<TreeRow> {
+    if (manifests.isEmpty()) return emptyList()
+    val ids = manifests.map { it.id }.toSet()
+    val byParent = manifests.groupBy { it.parentId }
+    val roots = manifests
+        .filter { it.parentId == null || it.parentId !in ids }
+        .sortedBy { it.id }
+
+    val rows = mutableListOf<TreeRow>()
+
+    fun walk(parent: PluginManifest, ancestorLast: List<Boolean>) {
+        val children = byParent[parent.id].orEmpty().sortedBy { it.id }
+        children.forEachIndexed { index, child ->
+            val last = index == children.lastIndex
+            val prefix = buildString {
+                ancestorLast.forEach { wasLast -> append(if (wasLast) "   " else "│  ") }
+                append(if (last) "└─ " else "├─ ")
+            }
+            rows += TreeRow(child, ancestorLast.size + 1, prefix)
+            walk(child, ancestorLast + last)
+        }
+    }
+
+    roots.forEachIndexed { index, root ->
+        rows += TreeRow(root, 0, "")
+        walk(root, listOf(index == roots.lastIndex))
+    }
+    return rows
+}
+
+@Composable
+private fun TreeRowView(row: TreeRow) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = row.prefix,
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = row.manifest.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = row.manifest.id +
+                    (row.manifest.extensionPointId?.let { " · $it" } ?: ""),
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        PluginKindBadge(row.manifest.kind)
+    }
+}
+
+// ────────────────────────────────────────────────
+// HOST 插件
+// ────────────────────────────────────────────────
+
+private data class HostSubTabDef(val title: String, val icon: ImageVector)
+
+private fun hostSubTabs(type: ContentType): List<HostSubTabDef> {
+    val sourceLabel = when (type) {
+        ContentType.VIDEO, ContentType.LIVE -> "影视源"
+        ContentType.COMIC -> "漫画源"
+        ContentType.NOVEL -> "书源"
+        ContentType.MUSIC -> "音源"
+    }
+    return listOf(
+        HostSubTabDef("发现", Icons.Default.Explore),
+        HostSubTabDef("搜索", Icons.Default.Search),
+        HostSubTabDef(sourceLabel, Icons.Default.MenuBook),
+        HostSubTabDef("设置", Icons.Default.Settings),
+    )
+}
+
+@Composable
+private fun HostBottomBar(
+    contentType: ContentType?,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val tabs = hostSubTabs(contentType ?: ContentType.COMIC)
+    NavigationBar {
+        tabs.forEachIndexed { index, tab ->
+            NavigationBarItem(
+                selected = index == selected,
+                onClick = { onSelect(index) },
+                icon = { Icon(tab.icon, contentDescription = tab.title) },
+                label = { Text(tab.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
+    }
+}
+
 @Composable
 private fun HostModule(
     kernel: SasaKernel,
-    tab: DockTab,
+    destination: Destination,
+    subTab: Int,
     revision: Long,
     warnings: List<String>,
+    onUninstall: (PluginManifest) -> Unit,
 ) {
-    val contentType = tab.contentType ?: return
+    val contentType = destination.contentType ?: return
     val sources = remember(kernel, contentType, revision) {
         kernel.sourcesOf(contentType)
     }
-    val host = remember(kernel, tab.id, revision) {
-        kernel.manifest(tab.id)
+    val host = remember(kernel, destination.hostId, revision) {
+        destination.hostId?.let { kernel.manifest(it) }
     }
 
+    when (subTab) {
+        0 -> HostDiscoverTab(host, destination, sources.size)
+        1 -> HostSearchTab(destination)
+        2 -> HostSourcesTab(host, destination, sources)
+        else -> HostSettingsTab(
+            kernel = kernel,
+            host = host,
+            destination = destination,
+            warnings = warnings.filter { it.contains(destination.hostId.orEmpty()) },
+            onUninstall = onUninstall,
+        )
+    }
+}
+
+@Composable
+private fun HostDiscoverTab(
+    host: PluginManifest?,
+    destination: Destination,
+    sourceCount: Int,
+) {
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
             HeroCard(
-                title = host?.name ?: tab.title,
+                title = host?.name ?: destination.title,
                 body = host?.description ?: "这个模块还没有提供描述。",
-                count = sources.size,
+                count = sourceCount,
                 countLabel = "个内容源",
             )
         }
-        val hostWarnings = warnings.filter { it.contains(tab.id) }
-        if (hostWarnings.isNotEmpty()) {
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                    ),
-                    shape = RoundedCornerShape(18.dp),
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("模块警告", fontWeight = FontWeight.SemiBold)
-                        hostWarnings.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    }
-                }
-            }
-        }
+        item { SectionTitle("发现") }
+        item { HintCard("发现页由 HOST 插件提供。当前还没有内容源，先在「${sourceLabel(destination.contentType)}」里导入源。") }
+    }
+}
+
+@Composable
+private fun HostSearchTab(destination: Destination) {
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         item {
-            Text(
-                text = "内容源",
-                style = MaterialTheme.typography.titleLarge,
+            HeroCard(
+                title = "搜索",
+                body = "在 ${destination.title} 的内容源里按关键词搜索。",
+                count = 0,
+                countLabel = "个结果",
             )
         }
+        item { HintCard("搜索接口还没接入：等 HOST 插件实现 SourceFactory 的 SEARCH 能力后，这里会显示结果。") }
+    }
+}
+
+@Composable
+private fun HostSourcesTab(
+    host: PluginManifest?,
+    destination: Destination,
+    sources: List<com.sasa.box.kernel.source.ContentSource>,
+) {
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { SectionTitle(sourceLabel(destination.contentType)) }
         if (sources.isEmpty()) {
             item { HintCard("这个模块还没有导入源。后续源导入会由 HOST 插件提供。") }
         } else {
@@ -484,7 +881,106 @@ private fun HostModule(
                 }
             }
         }
+        host?.let { manifest ->
+            item {
+                Text(
+                    text = "由 ${manifest.id} 提供",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
+}
+
+@Composable
+private fun HostSettingsTab(
+    kernel: SasaKernel,
+    host: PluginManifest?,
+    destination: Destination,
+    warnings: List<String>,
+    onUninstall: (PluginManifest) -> Unit,
+) {
+    val children = remember(kernel, destination.hostId) {
+        destination.hostId?.let { kernel.childrenOf(it) }.orEmpty()
+    }
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { SectionTitle("插件信息") }
+        item {
+            if (host == null) {
+                HintCard("找不到插件清单")
+            } else {
+                PluginCard(
+                    manifest = host,
+                    warnings = warnings,
+                    onUninstall = if (host.engine == "dex") {
+                        { onUninstall(host) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+        item { SectionTitle("挂载的子插件") }
+        if (children.isEmpty()) {
+            item { HintCard("没有子插件挂在这个主插件上") }
+        } else {
+            items(children) { id ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    Text(
+                        text = id,
+                        modifier = Modifier.padding(16.dp),
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ────────────────────────────────────────────────
+// 通用组件
+// ────────────────────────────────────────────────
+
+@Composable
+private fun BootStatus(state: PluginBootstrap.State) {
+    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        when (state) {
+            PluginBootstrap.State.Initializing -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                CircularProgressIndicator()
+                Text("正在装载 DockBox 内核…")
+            }
+            is PluginBootstrap.State.Failed -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(36.dp))
+                Text("内核启动失败", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    state.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            is PluginBootstrap.State.Ready -> Unit
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text = text, style = MaterialTheme.typography.titleLarge)
 }
 
 @Composable
@@ -630,17 +1126,80 @@ private fun HintCard(text: String) {
     }
 }
 
+// ────────────────────────────────────────────────
+// 目的地模型
+// ────────────────────────────────────────────────
+
+private enum class DestinationKind { GENERAL, PLUGINS, AGGREGATE, HOST }
+
+private data class Destination(
+    val id: String,
+    val title: String,
+    val icon: ImageVector,
+    val kind: DestinationKind,
+    val hostId: String? = null,
+    val contentType: ContentType? = null,
+)
+
+private fun buildDestinations(
+    manifests: List<PluginManifest>,
+    orderIds: List<String>,
+): List<Destination> {
+    val fixed = listOf(
+        Destination(GENERAL_ID, "通用", Icons.Default.Settings, DestinationKind.GENERAL),
+        Destination(PLUGINS_ID, "插件", Icons.Default.Add, DestinationKind.PLUGINS),
+        Destination(AGGREGATE_ID, "聚合", Icons.Default.Explore, DestinationKind.AGGREGATE),
+    )
+    val hosts = manifests
+        .filter { it.kind == PluginKind.HOST && it.contentType != null }
+        .sortedBy { it.id }
+        .map { manifest ->
+            Destination(
+                id = manifest.id,
+                title = manifest.name,
+                icon = iconFor(manifest.contentType ?: ContentType.COMIC),
+                kind = DestinationKind.HOST,
+                hostId = manifest.id,
+                contentType = manifest.contentType,
+            )
+        }
+
+    val all = fixed + hosts
+    val byId = all.associateBy { it.id }
+    val ordered = orderIds.mapNotNull { byId[it] }
+    return ordered + all.filter { it.id !in orderIds }
+}
+
+private fun sourceLabel(type: ContentType?): String = when (type) {
+    ContentType.VIDEO, ContentType.LIVE -> "影视源"
+    ContentType.COMIC -> "漫画源"
+    ContentType.NOVEL -> "书源"
+    ContentType.MUSIC -> "音源"
+    null -> "内容源"
+}
+
 private fun iconFor(type: ContentType): ImageVector = when (type) {
     ContentType.VIDEO, ContentType.LIVE -> Icons.Default.Movie
     ContentType.COMIC, ContentType.NOVEL -> Icons.Default.MenuBook
     ContentType.MUSIC -> Icons.Default.MusicNote
 }
 
-private data class DockTab(
-    val id: String,
-    val title: String,
-    val icon: ImageVector,
-    val contentType: ContentType?,
-)
+private fun loadSidebarOrder(context: Context): List<String> =
+    context.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
+        .getString(KEY_SIDEBAR_ORDER, null)
+        ?.split(',')
+        ?.filter { it.isNotBlank() }
+        .orEmpty()
 
-private const val DOCK_TAB_ID = "__dock"
+private fun saveSidebarOrder(context: Context, ids: List<String>) {
+    context.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(KEY_SIDEBAR_ORDER, ids.joinToString(","))
+        .apply()
+}
+
+private const val UI_PREFS = "dockbox_ui"
+private const val KEY_SIDEBAR_ORDER = "sidebar_order"
+private const val GENERAL_ID = "__general"
+private const val PLUGINS_ID = "__plugins"
+private const val AGGREGATE_ID = "__aggregate"

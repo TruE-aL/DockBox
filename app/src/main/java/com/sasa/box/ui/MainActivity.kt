@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.sasa.box.ui.theme.SasaBoxTheme
+import com.sasa.box.ui.theme.UiSettings
 
 /**
  * DockBox 唯一入口。
@@ -18,9 +19,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        UiSettings.attach(this)
 
         setContent {
-            SasaBoxTheme {
+            SasaBoxTheme(
+                dynamicColor = UiSettings.dynamicColor,
+                pureBlack = UiSettings.pureBlack,
+            ) {
                 SasaBoxApp()
             }
         }
