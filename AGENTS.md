@@ -1,66 +1,483 @@
 # AGENTS.md
 
-本文件是**架构硬约束速查 + 交付前检查清单**，给所有在本仓库工作的 agent 与新人。
-完整规范、决策理由与历史在 `skill/SKILL.md` 与 `skill/avbox-*-spec.md`；**冲突时以 `skill/` 为准**，
-本文件只负责两件事：哪些做法会破坏结构、改完怎么验。
+> 本文件面向所有接手本仓库的 AI agent 与人类开发者。
+> 读它只需要 10 分钟，但能省掉你半天踩坑。
+>
+> **最后更新**：2026-10-28（提交 `c921b01`）
 
-## 架构不变量（不可协商）
+---
 
-本仓库**没有单一线性层序** —— `api`、`player`、`sourcedata` 之间存在多向的合法依赖
-（`api → player.usecase`、`api → server`、`player → sourcedata`、`sourcedata → api`）。
-所以约束只能写成下面的**禁止清单**，别试图画一条"层线"去套。
+## 0. 三十秒速览
 
-1. **`base` 只放 `App`（Application 生命周期），不得依赖 `ui`**。
-2. **`player.core` 是内核底座**：不得依赖 `player` 的任何兄弟包，也不得依赖 `api` / `server` /
-   `ui` / `data`；确需共用能力时只允许更底层的 `util` / `bean`。
-3. **`server` 只做协议与端口**：不得 import `api` / `base` / `player` / `sourcedata` / `catvod`；
-   需要宿主能力一律走端口（`ServerQueryPorts` / `PlaybackPorts` / `ControlManager.onProxyPortReady`）。
-4. **`data` 在依赖图底部**：只依赖 `bean` / `io` / `util` / `event`，不得依赖
-   `api` / `base` / `server` / `player` / `sourcedata`。
-5. **Composable 只渲染**：不得 import `api` / `base` / `data` / `sourcedata` / `net`
-   （`*ViewModel` 与 `AppBootstrap` 除外）—— 数据由 ViewModel 暴露为 state。
-   门禁只判定 `@Composable` 文件；Activity 与 ViewModel 不在判定域（VM → Repository / ApiConfig
-   是 MVVM 的正常方向），但「不在判定域」不等于「可以随便绕」——新增的 VM 直连网络封装属审查项。
-6. **不得新增包级循环**：现有环只允许缩小，不允许扩大或新增。复核工具与口径见
-   `skill/review/refactor-plan-20261025.md` §0（`pkg_cycles` 只看 import 行；含 FQN 全限定调用的环
-   只能看 `scc_full`，两者结论不一致时以后者为准）。
+| 问题 | 答案 |
+|---|---|
+| 这是什么 | **sasaBox / DockBox** —— Android 手机端「多内容类型 + 插件化」超级应用 |
+| 技术栈 | Kotlin + Jetpack Compose + Gradle 9.8.2 + AGP 9.4.1 + Kotlin 2.4.21 |
+| 仓库地址 | `https://github.com/TruE-aL/DockBox`（**注意：仓库已从 `sasaBox` 改名为 `DockBox`**） |
+| 本地代码路径 | `/root/work/avbox`（Linux proot 环境） |
+| 当前状态 | 内核 + UI 骨架已跑通，**真机验证尚未完成**（见 §7） |
+| 最要紧的事 | 别把 AVBox 的旧代码当参考，它已被删除，只在 `backup-avbox-full` 分支 |
 
-## 单向数据流（UDF）
+### 一句话架构
 
-状态只在 ViewModel / 状态机里产生，UI 只读：
+> **内核不认识任何具体媒体**，只认 `ContentSource` 接口。视频/漫画/小说/音乐全部是**主插件**；给主插件加功能的是**子插件**。层级由 `parentId` 自然形成一棵树，不限层数。
 
-- **`MutableStateFlow` / `mutableStateOf` / `MutableSharedFlow` 必须 `private`**，对外只暴露
-  `StateFlow` / `asSharedFlow()` 只读投影（`private set` 亦可）。`PlayerUiState` / `MusicPlayerState`
-  这类状态容器是项目认可的形态，不受此限。
-- **`ui/` 不得直写别人的状态**：`vm.editTarget.value = ...` 这类跨对象写值禁止；写本文件自有状态不算违规。
-- **`ui/` 不得直接调度**：`scheduler.set*` / `mark*` 一律经 ViewModel 或控制器。
-- **禁用 EventBus**（`EventBus.getDefault().post` / `@Subscribe`）。
-- **禁用全局单槽**：`App.setVodInfo` / `App.getVodInfo` 这种全局可变量不得新增。
-- 不加 `@Suppress("UNUSED_EXPRESSION")` 这类 revision hack；不用 `override var` 表达可变接口属性。
+---
 
-验法：`python .tools/udf_gate.py`（8 条规则，存量已全部归零，新增即 FAIL）。
+## 1. 目录地图
 
-## 交付前必跑
-
-门禁脚本在本地 `.tools/` 目录（已 gitignore，不入库）：
-
-```bash
-.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest   # 判读 BUILD SUCCESSFUL + 用例 0 失败
-python .tools/ui_layer_gate.py      # Composable 穿透；基线只减不增（数字见 .tools/ui_layer_baseline.json）
-python .tools/null_assert_gate.py   # 裸 !!；判定域已归零，新增即 FAIL
-python .tools/udf_gate.py           # 单向数据流 8 条规则
-python .tools/playstate_gate.py     # PlayState 单一真源
-python .tools/i18n_gate.py          # ui 层硬闸门须 0 处
+```
+/root/work/avbox
+├── sasa-kernel/          ⭐ 内核：不依赖 app，可独立发布为 AAR
+│   └── src/main/java/com/sasa/box/kernel/
+│       ├── model/            Media.kt / ContentPayload.kt      内容模型（类型中立）
+│       ├── source/           ContentSource.kt                  统一源接口 + SourceFactory
+│       ├── plugin/           Plugin.kt                         清单、生命周期、树形模型
+│       ├── extension/        StandardExtensions.kt             7 个标准扩展点
+│       ├── loader/           DexPluginLoader.kt                跨 classloader 装载
+│       │                     PluginInstaller.kt                zip/sasap/dex 安装
+│       │                     PluginLoader.kt                   加载器抽象
+│       └── SasaKernel.kt     注册中心（安装/拓扑排序/扩展点查询/卸载）
+│
+├── plugin-comic/         ⭐ 漫画主插件（HOST）
+│   └── src/main/java/
+│       ├── com/sasa/box/plugin/comic/    ComicHostPlugin.kt / MihonSourceAdapter.kt
+│       └── eu/kanade/tachiyomi/          ⚠️ Mihon 兼容层（重建，非引用）
+│           ├── source/Source.kt          Source / CatalogueSource / HttpSource
+│           ├── source/model/Models.kt    SManga / SChapter / Page / Filter 系列
+│           └── network/NetworkHelper.kt
+│
+├── plugin-test-filter/   子插件（ADDON），用于验证 DEX 跨 classloader 装载
+│
+├── app/                  ⭐ 宿主：单 Activity + Compose
+│   └── src/main/java/com/sasa/box/
+│       ├── base/SasaApp.kt               Application，后台线程初始化内核
+│       ├── plugin/PluginBootstrap.kt     释放 assets 插件 + 扫描已下载插件
+│       ├── ui/MainActivity.kt
+│       ├── ui/SasaBoxApp.kt              Scaffold + 底部导航（由已装 HOST 动态生成）
+│       └── ui/theme/                     Color.kt / Theme.kt / Type.kt（借鉴 AVBox）
+│
+├── docs/PluginRepo.md    分仓库方案（内核发布 + 插件独立仓库）
+├── build-local.sh        ⭐ ARM aarch64 本地构建脚本（详见 §5）
+└── .github/workflows/
+    ├── build.yml         CI：构建 + 可选自动发 Release
+    └── publish-kernel.yml 打 tag 时发布内核到 GitHub Packages
 ```
 
-## 红线
+### ⚠️ 三个容易踩的陷阱
 
-- **小修改禁止跑测试**
-- **禁止未经允许提交**（本地 commit 也不行，先问）
-- **禁止未经允许操控用户的设备**
-- **禁止未经允许跑 release 构建**
-- **禁止硬编码本机绝对路径**（盘符、用户主目录、SDK 路径）—— 文档、代码、脚本一律用相对仓库根或环境变量。
-- **改 `com.github.catvod.**` 前必须过 `javap -p -s` 符号守恒**：该包被动态 jar 按字节码访问，
-  改签名会表现为“启动正常、点开某个源才崩”。细则见 `skill/avbox-kotlin-migration-spec.md` §3.2。
-- **裁剪依赖前先读 `skill/avbox-mobile-ui-spec.md` §6.3**：动态加载的爬虫 jar 需要宿主提供。
-  gson / okhttp / zxing，静态引用为 0 也不代表能删。
+1. **`app/src/test/` 下有 192 个 AVBox 遗留测试文件**，引用的 `com.github.avbox.osc.*` 已全部删除。
+   它们**不影响 `assembleDebug`**（因为 `app/build.gradle.kts` 里连 `testImplementation` 都没有），
+   但跑 `./gradlew test` 会全线编译失败。**要跑测试必须先删掉整个 `app/src/test/`。**
+2. **`AGENTS.md` 曾被 AVBox 版覆盖过**，旧版引用 `skill/SKILL.md`（已删除）。若你看到别的文档提到 `skill/`，那是过期的。
+3. **`local.properties` 是本机路径**，不进 git。换机器要重新生成（`build-local.sh` 会自动做）。
+
+---
+
+## 2. 架构不变量（改代码前必读）
+
+### 2.1 依赖方向（不可逆）
+
+```
+app  ──→  plugin-comic  ──→  sasa-kernel
+ │                              ↑
+ └──────────────────────────────┘
+```
+
+- **`sasa-kernel` 绝对不能依赖 `app`**。这是它可独立发布为 AAR 的前提。
+- 插件可以依赖内核，**不能依赖 `app`**（否则分仓库后编译不过）。
+- 插件之间**不能互相依赖**。要协作就走扩展点。
+
+### 2.2 插件的两种依赖声明（极易搞错）
+
+| 插件形态 | 声明方式 | 判据 |
+|---|---|---|
+| 编译期内置（如 `plugin-comic` 由 app 直接引用） | `implementation(project(":sasa-kernel"))` | 不经过 `DexClassLoader` |
+| 运行时动态装载（如 `plugin-test-filter` 的 APK） | `compileOnly(project(":sasa-kernel"))` | **经过 `DexClassLoader`** |
+
+**判据只有一条：是否经 `DexClassLoader` 加载。** 是则必须 `compileOnly`，否则宿主和插件里会出现两份 `SasaPlugin` 类，`is` 判断失败。
+
+### 2.3 树形插件模型
+
+```kotlin
+PluginKind { HOST, ADDON }   // 只区分「是否是 UI 顶层入口」，不限制嵌套层数
+```
+
+层级完全由这两个字段表达：
+
+```kotlin
+val parentId: String?         // 父插件 id，null 表示根
+val extensionPointId: String? // 挂在父插件的哪个扩展点上
+```
+
+`PluginManifest.validate()` 会校验：
+- `HOST` 必须有 `contentType`
+- 有 `parentId` 就必须有 `extensionPointId`
+- `parentId` 不能指向自己
+- `engine == "dex"` 时必须有 `entryClass`
+
+三层示例：
+
+```
+host.comic                      漫画模块（HOST）
+  └─ addon.comic.translate      翻译路由层（ADDON，挂 translate 扩展点）
+       └─ addon.translate.baidu 具体 API 实现（ADDON）
+```
+
+中间层的价值：**宿主只依赖 `Translator` 接口**，中间层负责路由/缓存/降级，叶子只调具体 API。
+
+`SasaKernel.installAll()` 会同时做**依赖拓扑排序**和**父子排序**；`uninstall()` 用 `subtreeOf()` **级联卸载**。
+
+### 2.4 7 个标准扩展点（`StandardExtensions.kt`）
+
+| 常量 | id | 用途 |
+|---|---|---|
+| `TRANSLATE` | `translate` | 翻译 |
+| `IMAGE_ENHANCE` | `image.enhance` | 图片增强/超分 |
+| `CONTENT_FILTER` | `content.filter` | 内容过滤/去广告 |
+| `SEARCH_RANK` | `search.rank` | 搜索结果重排 |
+| `DOWNLOADER` | `downloader` | 下载器 |
+| `PAYLOAD_POST` | `payload.post` | 内容载荷后处理 |
+| `SOURCE_ADAPTER` | `source.adapter` | 源适配 |
+
+新增扩展点时，**必须在主插件里也声明**（任意插件都可声明 `extensionPoints`）。
+
+### 2.5 Mihon 兼容层：三个二进制兼容红线
+
+`plugin-comic` 里重建了 `eu.kanade.tachiyomi.*`，目的是让 **Mihon 源 APK 零修改运行**。三条铁律，违反任意一条都会在运行时炸：
+
+| 红线 | 错误做法 | 后果 |
+|---|---|---|
+| `*Parse` 参数类型 | 用 `Any` 代替 `okhttp3.Response` | `AbstractMethodError` |
+| `SManga` / `SChapter` 继承关系 | `SManga : SChapter()` | 与 Mihon 不一致，字段错位 |
+| `DexClassLoader` 父加载器 | 传 `null` 或不传宿主 | `NoClassDefFoundError`（找不到 `HttpSource`） |
+
+正确写法（`SManga` 与 `SChapter` **平级**）：
+
+```kotlin
+open class SManga { /* ... */ }
+open class SChapter { /* ... */ }
+```
+
+### 2.6 DEX 加载器五条设计（`DexPluginLoader.kt`，注释里也有）
+
+1. **父 classloader 必须传宿主** —— 否则插件里的 `SasaPlugin` 是"另一个类"
+2. **每插件独立 classloader** —— 插件间不能互相引用
+3. **dex 必须 `setReadOnly()`** —— 否则 Android 14+ 加载失败
+4. **优化目录按插件隔离** —— 避免 oat 文件争抢
+5. **清单自检 + `minKernel` 双重拦截** —— 单插件失败不影响其他
+
+---
+
+## 3. 关键 API 速查
+
+### 3.1 `ContentSource`（插件实现的核心接口）
+
+```kotlin
+interface ContentSource {
+    val id: String
+    val name: String
+    val contentType: ContentType
+    val capabilities: Set<Capability>
+    val meta: SourceMeta
+
+    suspend fun home(): List<MediaItem>
+    suspend fun category(page: Int, filter: FilterValue?): PagedResult<MediaItem>
+    suspend fun search(query: String, page: Int): PagedResult<MediaItem>
+    suspend fun detail(itemId: String): MediaDetail?
+    suspend fun chapters(itemId: String): List<Chapter>
+    suspend fun content(itemId: String, chapterId: String): ContentPayload
+    suspend fun filters(): List<Filter>
+    fun close()
+    fun supports(capability: Capability): Boolean
+}
+```
+
+所有方法都有默认实现，**按能力实现即可**（比如漫画源不用管 `category`）。
+
+### 3.2 `ContentPayload`（类型中立的分发核心）
+
+```kotlin
+sealed class ContentPayload {
+    data class Video(...)   // 视频流 + 字幕 + 请求头
+    data class Images(...)  // 图片列表（漫画）
+    data class Text(...)    // 纯文本（小说）
+    data class Audio(...)   // 音频
+    data class Web(...)     // 兜底：交给 WebView
+    data object Empty
+}
+```
+
+### 3.3 `SasaKernel` 主要方法
+
+```kotlin
+kernel.installAll(list)                       // 安装（自动拓扑 + 父子排序）
+kernel.uninstall(pluginId)                    // 级联卸载整棵子树
+kernel.setEnabled(pluginId, enabled)
+kernel.hostsOf(ContentType.COMIC)             // 某类型的 HOST 插件
+kernel.roots()                                // 根插件清单
+kernel.installed()                            // 全部已装清单
+kernel.extensionsOf(providerId, pointId, cls) // 查扩展点实现
+kernel.childrenOf(pluginId) / subtreeOf(id)   // 树查询
+kernel.registerSourceFactory(factory)
+kernel.sourcesOf(ContentType.VIDEO)
+```
+
+### 3.4 枚举取值
+
+- `ContentType`: `VIDEO` `COMIC` `NOVEL` `MUSIC`
+- `Capability`: `LIVE` `HOME` `CATEGORY` `SEARCH` `DETAIL` `CHAPTERS` `CONTENT` `FILTER` `LOGIN` `COMMENT` `SUBSCRIBE`
+
+---
+
+## 4. 构建
+
+### 4.1 云端（推荐）
+
+推送到 `main` 即自动构建。
+
+```bash
+git push origin main
+gh run list --workflow=build.yml --limit 3
+gh run watch <run-id>
+```
+
+产物：
+- **Artifact**：Actions 页面 → `sasaBox-debug`
+- **Release**：commit message 里写 `[release]`，或手动触发时勾选 `release`，会更新 tag `nightly` 的 Release
+
+固定下载链接（手机浏览器直接点）：
+```
+https://github.com/TruE-aL/DockBox/releases/tag/nightly
+```
+
+### 4.2 本地（ARM 设备 / proot / Termux）
+
+**必须先看 §5 的坑，否则 100% 失败。**
+
+```bash
+cd /root/work/avbox
+./build-local.sh check     # 环境自检
+./build-local.sh           # debug
+./build-local.sh release   # release
+./build-local.sh clean     # 清理重建
+```
+
+实测：**冷构建 4m10s，增量 35s**，产物 21MB。
+
+---
+
+## 5. ARM 本地构建：四个坑（已验证）
+
+> 这台机器是 **aarch64**。之前有人误判"本地编译不可行"，实际可以，但要绕开以下四点。
+
+### 坑 1：aapt2 架构不匹配 ⚠️ 最致命
+
+AGP 从 Maven 拉的 `aapt2-9.4.1-15978811-linux` 是 **x86-64**，ARM 上直接报：
+
+```
+Cannot run program ".../aapt2": Exec failed, error: 2 (No such file or directory)
+```
+
+**解法**：
+
+```bash
+-Pandroid.aapt2FromMavenOverride=/root/Android/build-tools/36.0.0/aapt2
+```
+
+**关键细节**：
+- SDK 里 **35.0.0 / 36.0.0 的 aapt2 是 aarch64** ✅
+- **37.0.0 的 aapt2 是 x86-64** ❌ —— 别用
+- **AGP 不校验 aapt2 版本号**。实测用的是小米 ROM 自带的 `2.19-OS3.0.3.0.VLHCNXM`（跟 AGP 期望的 9.4.1 完全不匹配），照样构建成功
+
+### 坑 2：zipalign —— 虚惊一场
+
+Termux 源里没有 zipalign，SDK 里那个是 x86-64。但**构建日志里 `zipalign` 出现 0 次**——AGP 9 已改用 apksigner v2/v3，签名自带对齐。产物 APK 里没有 v1 的 `.RSA/.SF`，确认走 v2/v3。**不用管。**
+
+### 坑 3：d8 / apksigner 不是二进制
+
+这俩是 shell 脚本 + jar（`lib/d8.jar`、`lib/apksigner.jar`），只要有 JDK 就能跑，不需要 aarch64 版本。**不用管。**
+
+### 坑 4：内存
+
+`gradle.properties` 里是 `-Xmx4096m`。Gradle 9 + AGP 9 + Kotlin 2.4 编译峰值约 3GB。
+
+- 本机 11GB 内存 + 12GB swap 才稳过，构建中 `MemAvailable` 一度只剩 300MB
+- **Termux 非 root 开不了 swap**，8GB 内存手机几乎必然被 LMK 杀掉
+
+`build-local.sh` 会按可用内存自动定 Xmx（≥8GB→3072m，≥5.5GB→2560m，否则 2048m + 警告）。
+
+### 环境依赖清单（本机已就绪）
+
+| 项 | 路径/版本 |
+|---|---|
+| JDK 21 | `/usr/lib/jvm/java-21-openjdk-arm64`（21.0.12.1） |
+| Android SDK | `/root/Android`（`sdk.dir` 写入 `local.properties`） |
+| platform | `android-37.0`（`android.jar` 42MB）、`android-36`（27MB） |
+| build-tools | `36.0.0`（aarch64 aapt2）、`35.0.0`（aarch64） |
+| Gradle | wrapper 自带 `9.8.2` |
+
+> **注意**：`android.aapt2FromMavenOverride` 是**本机专属路径**，绝不能写进 `gradle.properties` 提交。
+> CI 是 x86-64，不需要这个参数。`build-local.sh` 用命令行 `-P` 传入，是对的。
+
+---
+
+## 6. 常见任务怎么做
+
+### 6.1 新增一个主插件（模块）
+
+1. 建模块 `plugin-xxx`，`build.gradle.kts` 用 `android.library`
+2. 依赖内核用 `implementation`（内置）或 `compileOnly`（DEX 装载）
+3. 实现 `HostPlugin`：
+
+```kotlin
+class XxxHostPlugin(
+    private val appContext: Context,
+    private val ctx: PluginContext,
+) : HostPlugin {
+    override val manifest = PluginManifest(
+        id = "host.xxx",
+        name = "XXX",
+        version = "0.1.0",
+        kind = PluginKind.HOST,
+        contentType = ContentType.XXX,   // HOST 必须填
+        entryClass = "com.sasa.box.plugin.xxx.XxxHostPlugin",
+        engine = "builtin",
+    )
+    override val sourceFactories: List<SourceFactory> = listOf(XxxSourceFactory(appContext))
+    override fun onInstall(context: PluginContext) { /* 注册源工厂 */ }
+}
+```
+
+4. 在 `PluginBootstrap.kt` 的 `builtin` 列表里注册
+
+### 6.2 新增一个子插件
+
+同上，但 `kind = PluginKind.ADDON`，并且必须填 `parentId` + `extensionPointId`。
+
+### 6.3 支持一个新生态的源（如 Legado / 洛雪 / CatVod）
+
+**思路是「重建该生态的 API 包名」**，跟 `plugin-comic` 重建 `eu.kanade.tachiyomi.*` 完全一样：
+
+| 生态 | 要重建的包 | 状态 |
+|---|---|---|
+| Mihon | `eu.kanade.tachiyomi.*` | ✅ 已完成，见 `plugin-comic` |
+| Legado（小说） | 规则引擎，参考 `HapeLee/legado-with-MD3` 的 `BookSource.kt`（40+ 字段、六套 Rule） | ⬜ 未开始 |
+| 洛雪（音乐） | `musicSdk/{bd,kg,kw,mg,tx,wy}` 的 ES module | ⬜ 未开始 |
+| CatVod（影视） | `Spider` 接口（`homeContent`/`categoryContent`/`detailContent`/`searchContent`/`playerContent`） | ⚠️ 曾实现过，清空 AVBox 时被删，需重建 |
+
+CatVod 解析要点：`vod_play_from` / `vod_play_url` 用 `$$$` 分隔线路、`#` 分隔集；`chapterId` 编码成 `线路名||url`；`parse=1` 时退回 `ContentPayload.Web`。
+
+---
+
+## 7. 当前状态与下一步
+
+### ✅ 已完成
+
+| 项 | 状态 |
+|---|---|
+| `:sasa-kernel` 内核模块 | ✅ 9 个文件，编译通过 |
+| 树形插件模型（`parentId` + `extensionPointId`） | ✅ 含拓扑排序、级联卸载 |
+| `DexPluginLoader` + `PluginInstaller` | ✅ 支持 zip/sasap/dex/APK |
+| `plugin-comic` + Mihon 兼容层 | ✅ 编译通过，**未用真实源 APK 验证** |
+| `plugin-test-filter`（APK 形态） | ✅ 产出，**未验证是否装载成功** |
+| 清空 AVBox 业务代码 | ✅ 499 个 Kotlin 文件已删，备份在 `backup-avbox-full` |
+| UI 骨架（借鉴 AVBox 设计语言） | ✅ 底部导航由已装 HOST 动态生成 |
+| 分仓库准备 | ✅ 内核可发 GitHub Packages，见 `docs/PluginRepo.md` |
+| 自动发 Release | ✅ tag `nightly`，已验证 |
+| ARM 本地构建 | ✅ `build-local.sh`，4m10s |
+
+### ⬜ 未验证 / 待办（按优先级）
+
+1. **🔴 真机验证 DEX 插件链路**（卡了很久）
+   - `host.comic` 是否出现在底部导航？
+   - `addon.video.testfilter` 是否装载成功？
+   - 是否闪退？logcat 看 `SasaBox` 标签
+2. **🔴 用真实 Mihon 源 APK 验证兼容层** —— 现在"够不够用"只是推测
+3. 重建影视主插件 `VideoHostPlugin` + `CatVodSpiderSource`（清空时被删）
+4. 小说模块（Legado 规则引擎）
+5. 音乐模块（洛雪 ES module）
+6. 改名 `addon.video.testfilter` → `addon.comic.testfilter`（`parentId` 是 `host.comic`，语义不一致，不影响功能）
+7. 删除 `app/src/test/` 下 192 个 AVBox 遗留测试
+
+### 🔴 安全事项（最高优先级，仍未处理）
+
+当前使用的 GitHub classic token（**完整值不写在这里**，去 `~/.git-credentials` 或 `~/.config/gh/hosts.yml` 查看）**权限极大**，包含 `admin:org`、`delete_repo`、`workflow`。
+
+它已多次以明文形式散落在以下位置：
+
+- git remote URL（`git remote -v` 能看到）
+- `~/.git-credentials`
+- `~/.config/gh/hosts.yml`
+- 历史对话记录
+
+**必须尽快到 GitHub → Settings → Developer settings → Tokens (classic) 撤销并重建**，然后：
+
+```bash
+git remote set-url origin https://<新token>@github.com/TruE-aL/DockBox.git
+gh auth login
+```
+
+> 另：本仓库启用了 **Push Protection**，任何含明文 token 的 commit 都会被拒收（实测过）。
+> 这也是为什么本节不再写完整 token —— 写文档时请勿贴密钥原文。
+
+---
+
+## 8. 交互与工作方式约定
+
+这些是历次协作中定下的规矩，**请继续遵守**：
+
+### 8.1 命令执行
+
+- **前台命令超时绝不超过 60 秒**。长时间任务一律 `background=true` + 轮询。
+- **轮询只看一次，不写 `while` 循环**。用 `sleep N && check` 单次形式。
+- **下载与大构建全部后台**。
+- **绝不用 `set -e` / `set -o errexit`** —— 会让终端会话直接退出并卡死。
+
+### 8.2 网络
+
+- 代理 `127.0.0.1:7890` 对 `api.github.com` 只有 **314 B/s**，**直连反而快**（21MB / 30 秒）
+- 下载 GitHub 产物优先直连
+- `gh` CLI 2.63.2 已装并登录
+
+### 8.3 git
+
+- 已配置 `credential.helper store`，token 在 remote URL 里，**push 不会再弹交互式认证**
+- 若 push 卡住，多半是又弹了认证 —— `Ctrl+C` 后检查 remote
+
+### 8.4 与用户沟通
+
+- 用户表达极简、决策果断，用短句推进重大变更
+- **不要长时间等待 CI**，用户明确说过"不等 Actions 结果，继续做别的修改"
+- 大改动前**先备份分支**（参考清空 AVBox 时的 `backup-avbox-full`）
+- 破坏性操作前说明清楚，用户会同意，但要先讲明白
+
+### 8.5 已验证的 AGP 9 / Gradle 9.6+ 构建坑
+
+| 坑 | 现象 | 解法 |
+|---|---|---|
+| `tasks.registering {}` | AGP 9 里从"弃用警告"升级为**编译错误** | 改 `tasks.register("name")` |
+| `addGeneratedSourceDirectory` | 要求 `DirectoryProperty` 而非 `Provider<Directory>` | 直接把生成目录并入 `sourceSets.main.assets` |
+| `mergeDebugAssets` | `onVariants` 回调时任务尚未注册，`tasks.named()` 抛 `UnknownTaskException` | 改 `tasks.matching {}.configureEach {}` |
+| `material-icons-extended` | 版本目录里**没有 `version.ref`**，完全依赖 Compose BOM，漏了 BOM 就静默失效 | 加 `implementation(platform(libs.androidx.compose.bom))` |
+| 跨模块可空属性 | 无法 smart cast | 改 `mapNotNull { manifest.contentType ?: return@mapNotNull null }` |
+
+---
+
+## 9. 参考文档
+
+| 文档 | 内容 |
+|---|---|
+| `docs/PluginRepo.md` | 分仓库方案：仓库结构、`market.json` 示例、CI 配置、7 步迁移清单 |
+| `backup-avbox-full` 分支 | AVBox 完整代码（499 个 Kotlin 文件、jniLibs、Anime4K shader 等） |
+| `https://github.com/TruE-aL/DockBox/releases/tag/nightly` | 最新构建产物 |
+
+> `docs/PluginModel.md` 曾在清空 AVBox 时被误删，`docs/` 现在只剩 `PluginRepo.md`。
+
+---
+
+## 10. 给接手者的三句话
+
+1. **别信"本地编译不可行"的旧结论** —— 那是没找到 aarch64 aapt2。`./build-local.sh check` 一试便知。
+2. **别把 AVBox 旧代码当架构参考** —— 它的分层约束（`skill/SKILL.md` 里那套）跟现在完全不同，现在只有「内核 / 主插件 / 子插件」三层。
+3. **先跑真机验证** —— DEX 链路没验证过，后面所有"下载安装插件"的设计都可能是空中楼阁。这是最该做的一件事。
