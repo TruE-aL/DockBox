@@ -1,0 +1,80 @@
+package com.sasa.box.kernel.model
+
+/**
+ * 内容载荷。这是内核能保持"类型中立"的关键：
+ * 源只负责返回 [ContentPayload]，由具体的主插件决定怎么消费。
+ *
+ * - [Video]  → 影视模块交给播放器
+ * - [Images] → 漫画模块交给图片浏览器
+ * - [Text]   → 小说模块交给阅读器
+ * - [Audio]  → 音乐模块交给音频播放器
+ * - [Web]    → 兜底，交给 WebView
+ */
+sealed class ContentPayload {
+    /** 直链或带请求头的播放地址 */
+    data class Video(
+        val url: String,
+        val headers: Map<String, String> = emptyMap(),
+        val subtitles: List<Subtitle> = emptyList(),
+        /** 该地址所属的播放线路名，便于多线路切换 */
+        val line: String? = null,
+        /** 是否需要在本地起代理后再播（防盗链 / 需要 cookie） */
+        val needProxy: Boolean = false,
+    ) : ContentPayload()
+
+    /** 图片列表（漫画 / 图集） */
+    data class Images(
+        val urls: List<String>,
+        val headers: Map<String, String> = emptyMap(),
+        /** 每张图的说明文字，与 urls 一一对应，可为空 */
+        val captions: List<String> = emptyList(),
+        /** 是否需要在本地起代理 */
+        val needProxy: Boolean = false,
+    ) : ContentPayload()
+
+    /** 纯文本（小说正文 / 简介） */
+    data class Text(
+        val content: String,
+        /** 是否为富文本（HTML） */
+        val isHtml: Boolean = false,
+        /** 下一页的章节 id，用于分页正文 */
+        val nextId: String? = null,
+    ) : ContentPayload()
+
+    /** 音频 */
+    data class Audio(
+        val url: String,
+        val headers: Map<String, String> = emptyMap(),
+        /** 原始歌词文本（LRC 或纯文本） */
+        val lyric: String? = null,
+        /** 歌曲时长，毫秒；未知填 0 */
+        val durationMs: Long = 0L,
+    ) : ContentPayload()
+
+    /** 无法结构化时，交给 WebView 展示 */
+    data class Web(
+        val url: String,
+        val headers: Map<String, String> = emptyMap(),
+    ) : ContentPayload()
+
+    /** 空载荷：源无内容或执行失败 */
+    data object Empty : ContentPayload()
+
+    /** 便捷判断：这个载荷是否属于某个内容类型 */
+    fun belongsTo(type: ContentType): Boolean = when (type) {
+        ContentType.VIDEO, ContentType.LIVE -> this is Video
+        ContentType.COMIC -> this is Images
+        ContentType.NOVEL -> this is Text
+        ContentType.MUSIC -> this is Audio
+    }
+
+    companion object {
+        /** 按类型生成空载荷，避免源在无数据时返回 null */
+        fun emptyFor(type: ContentType): ContentPayload = when (type) {
+            ContentType.VIDEO, ContentType.LIVE -> Empty
+            ContentType.COMIC -> Images(emptyList())
+            ContentType.NOVEL -> Text("")
+            ContentType.MUSIC -> Empty
+        }
+    }
+}
