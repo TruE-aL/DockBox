@@ -90,6 +90,8 @@ fun SasaBoxApp() {
     var selectedTabId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<Uri?>(null) }
     var importing by remember { mutableStateOf(false) }
+    var pendingUninstall by remember { mutableStateOf<PluginManifest?>(null) }
+    var uninstalling by remember { mutableStateOf(false) }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -194,6 +196,7 @@ fun SasaBoxApp() {
                             manifests = manifests,
                             importing = importing,
                             onImport = openImport,
+                            onUninstall = { pendingUninstall = it },
                         )
                         else -> HostModule(
                             kernel = ready.kernel,
@@ -252,6 +255,50 @@ fun SasaBoxApp() {
             },
         )
     }
+
+    pendingUninstall?.let { manifest ->
+        AlertDialog(
+            onDismissRequest = { if (!uninstalling) pendingUninstall = null },
+            title = { Text("卸载 ${manifest.name}？") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("会级联卸载挂在它下面的子插件，并删除插件目录。之后可以重新导入。")
+                    Text(
+                        text = manifest.id,
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !uninstalling,
+                    onClick = {
+                        pendingUninstall = null
+                        uninstalling = true
+                        scope.launch {
+                            val outcome = runCatching {
+                                PluginBootstrap.uninstallPlugin(context.applicationContext, manifest.id)
+                            }.getOrElse {
+                                PluginBootstrap.ImportOutcome(
+                                    false,
+                                    it.message ?: it.javaClass.simpleName,
+                                )
+                            }
+                            uninstalling = false
+                            snackbarHostState.showSnackbar(outcome.message)
+                        }
+                    },
+                ) { Text(if (uninstalling) "卸载中…" else "卸载") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingUninstall = null }, enabled = !uninstalling) {
+                    Text("取消")
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -288,6 +335,7 @@ private fun PluginDashboard(
     manifests: List<PluginManifest>,
     importing: Boolean,
     onImport: () -> Unit,
+    onUninstall: (PluginManifest) -> Unit,
 ) {
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -356,6 +404,11 @@ private fun PluginDashboard(
                 PluginCard(
                     manifest = manifest,
                     warnings = ready.warnings.filter { it.contains(manifest.id) },
+                    onUninstall = if (manifest.engine == "dex") {
+                        { onUninstall(manifest) }
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -440,6 +493,7 @@ private fun HostModule(
 private fun PluginCard(
     manifest: PluginManifest,
     warnings: List<String>,
+    onUninstall: (() -> Unit)? = null,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -480,6 +534,16 @@ private fun PluginCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
+            }
+            if (onUninstall != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onUninstall) {
+                        Text("卸载", color = MaterialTheme.colorScheme.error)
+                    }
+                }
             }
         }
     }

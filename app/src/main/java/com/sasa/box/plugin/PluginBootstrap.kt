@@ -420,6 +420,38 @@ object PluginBootstrap {
             }
         }
 
+    /**
+     * 卸载一个外部 DEX 插件。
+     *
+     * 只允许卸载 `engine == "dex"` 的插件：内置插件随 APK 分发，
+     * 删掉目录也会在下次启动时被重新释放，反而制造「卸载了但还在」的错觉。
+     * 内核的 uninstall 会级联卸载整棵子树。
+     */
+    suspend fun uninstallPlugin(context: Context, pluginId: String): ImportOutcome =
+        withContext(Dispatchers.IO) {
+            synchronized(operationLock) {
+                val ready = mutableState.value as? State.Ready
+                    ?: return@synchronized ImportOutcome(false, "内核尚未就绪，请稍后再试")
+                val manifest = ready.kernel.manifest(pluginId)
+                    ?: return@synchronized ImportOutcome(false, "插件 $pluginId 未安装")
+                if (manifest.engine != "dex") {
+                    return@synchronized ImportOutcome(false, "内置插件不能从控制台卸载")
+                }
+
+                val removed = ready.kernel.uninstall(pluginId)
+                installedLoader?.unload(pluginId)
+                runCatching { installerFor(context).uninstall(pluginId) }
+
+                if (!removed) {
+                    return@synchronized ImportOutcome(false, "内核拒绝卸载 $pluginId")
+                }
+                revision += 1
+                mutableState.value = State.Ready(ready.kernel, revision, startupWarnings)
+                Log.i("DockBox/Import", "已卸载 $pluginId")
+                ImportOutcome(true, "已卸载 ${manifest.name} v${manifest.version}", pluginId)
+            }
+        }
+
     private fun installerFor(context: Context): PluginInstaller = PluginInstaller(
         pluginRoot = pluginRoot(context),
         logger = { Log.i("DockBox/Import", it) },
