@@ -1,0 +1,32 @@
+package com.sasa.box.base
+
+import android.app.Application
+import android.util.Log
+import com.sasa.box.plugin.PluginBootstrap
+
+/**
+ * sasaBox Application。
+ *
+ * 只做一件事：在后台线程初始化插件内核。
+ * 相比 AVBox 的 App（KV / BootGuard / HttpClients / EPG / ControlManager /
+ * AutoSize / QuickJS / VodImages 一大堆初始化），这里刻意保持极简 ——
+ * 那些能力都应该属于各自的插件，不属于内核。
+ */
+class SasaApp : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+
+        Thread({
+            runCatching { PluginBootstrap.init(this) }
+                .onFailure { Log.e("SasaBox/App", "内核初始化失败", it) }
+        }, "sasa-kernel-boot").start()
+    }
+
+    companion object {
+        @Volatile
+        lateinit var instance: SasaApp
+            private set
+    }
+}

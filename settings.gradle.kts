@@ -5,16 +5,8 @@ pluginManagement {
         google()
         mavenCentral()
         gradlePluginPortal()
-        maven("https://jitpack.io")
         maven("https://maven.aliyun.com/repository/public")
         maven("https://maven.aliyun.com/repository/releases")
-    }
-    resolutionStrategy {
-        eachPlugin {
-            if (requested.id.id == "com.chaquo.python") {
-                useModule("com.chaquo.python:gradle:${requested.version}")
-            }
-        }
     }
 }
 
@@ -23,21 +15,21 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven("http://4thline.org/m2") {
-            isAllowInsecureProtocol = true
-        }
-        maven("https://jitpack.io")
         maven("https://maven.aliyun.com/repository/public")
         maven("https://maven.aliyun.com/repository/releases")
     }
 }
 
 rootProject.name = "sasaBox"
-include(":app")
-include(":quickjs")
-include(":pyramid")
-include(":libs:backdrop")
+
+// 内核：不含任何内容能力，可被多个前端复用
 include(":sasa-kernel")
+
+// 主程序：插件宿主 + UI 骨架
+include(":app")
+
+// 内容模块插件
 include(":plugin-comic")
-// 测试插件：编译成独立 APK，被主 APK 打为 assets 用于验证 DEX 加载链路
+
+// 示例子插件：验证 DEX 跨 classloader 装载
 include(":plugin-test-filter")
