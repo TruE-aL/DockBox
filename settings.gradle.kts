@@ -17,6 +17,27 @@ dependencyResolutionManagement {
         mavenCentral()
         maven("https://maven.aliyun.com/repository/public")
         maven("https://maven.aliyun.com/repository/releases")
+
+        // sasaBox 内核的远程分发源。
+        // 分仓库后插件从这里拉 sasa-kernel，而不是 project(":sasa-kernel")。
+        // 只在提供了凭据时才注册，避免本地无凭据时构建失败。
+        val gprUser = System.getenv("GITHUB_ACTOR")
+            ?: providers.gradleProperty("gpr.user").orNull
+        val gprKey = System.getenv("GITHUB_TOKEN")
+            ?: providers.gradleProperty("gpr.key").orNull
+        if (gprUser != null && gprKey != null) {
+            maven {
+                name = "SasaBoxKernel"
+                url = uri("https://maven.pkg.github.com/TruE-aL/sasaBox")
+                credentials {
+                    username = gprUser
+                    password = gprKey
+                }
+                content {
+                    includeGroup("com.sasa.box")
+                }
+            }
+        }
     }
 }
 

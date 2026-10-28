@@ -57,8 +57,19 @@ kotlin {
 }
 
 dependencies {
-    // 关键：compileOnly。运行时内核类由宿主的 classloader 提供，
-    // 打进插件里会导致「两个 SasaPlugin 类」的经典问题。
-    compileOnly(project(":sasa-kernel"))
+    // ──────────────────────────────────────────────────────────
+    // 内核依赖：单仓库用 project，分仓库后改成远程 AAR
+    //
+    // 这里必须是 compileOnly：本模块产出独立 APK，
+    // 由 DexClassLoader 加载，内核类只能由宿主的 classloader 提供。
+    // 打进插件里会出现「两个 SasaPlugin 类」导致类型判断失败。
+    // ──────────────────────────────────────────────────────────
+    if (providers.gradleProperty("sasaKernelFromRepo").orNull == "true") {
+        val ver = providers.gradleProperty("sasaKernelVersion").orNull ?: "0.1.0"
+        compileOnly("com.sasa.box:sasa-kernel:$ver")
+    } else {
+        compileOnly(project(":sasa-kernel"))
+    }
+
     compileOnly(libs.kotlinx.coroutines.android)
 }

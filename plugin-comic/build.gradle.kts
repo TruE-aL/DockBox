@@ -39,7 +39,25 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":sasa-kernel"))
+    // ──────────────────────────────────────────────────────────
+    // 内核依赖：单仓库开发用 project，分仓库后改成远程 AAR
+    //
+    // 切换方式：在 gradle.properties 里设
+    //   sasaKernelFromRepo=true
+    // 并把版本号填进 sasaKernelVersion
+    //
+    // 注意这里是 implementation 而不是 compileOnly：
+    // plugin-comic 目前是**编译进主 APK** 的模块（不是外部 DEX 插件），
+    // 内核类由 :app 提供，通过 implementation 正常传递即可。
+    // 若将来改成独立 DEX 插件，必须换成 compileOnly。
+    // ──────────────────────────────────────────────────────────
+    if (providers.gradleProperty("sasaKernelFromRepo").orNull == "true") {
+        val ver = providers.gradleProperty("sasaKernelVersion").orNull ?: "0.1.0"
+        implementation("com.sasa.box:sasa-kernel:$ver")
+    } else {
+        implementation(project(":sasa-kernel"))
+    }
+
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.gson)
     implementation(libs.okhttp)
