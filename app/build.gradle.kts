@@ -145,7 +145,8 @@ val buildTestPluginAssets = tasks.register("buildTestPluginAssets") {
 androidComponents {
     onVariants { variant ->
         val name = variant.name.replaceFirstChar { it.uppercase() }
-        tasks.named("merge${name}Assets").configure {
+        // 用 configureEach 避免任务尚未注册时报 UnknownTaskException
+        tasks.matching { it.name == "merge${name}Assets" }.configureEach {
             dependsOn(buildTestPluginAssets)
         }
     }
