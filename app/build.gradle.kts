@@ -151,6 +151,7 @@ dependencies {
     implementation(project(":quickjs"))
     implementation(project(":pyramid"))
     implementation(project(":sasa-kernel"))
+    implementation(project(":plugin-comic"))
 
     implementation(libs.xx.permissions)
     implementation(libs.jsoup)

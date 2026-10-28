@@ -38,5 +38,6 @@ include(":quickjs")
 include(":pyramid")
 include(":libs:backdrop")
 include(":sasa-kernel")
-// 测试插件：编译成独立 dex，被主 APK 打为 assets 用于验证 DEX 加载链路
+include(":plugin-comic")
+// 测试插件：编译成独立 APK，被主 APK 打为 assets 用于验证 DEX 加载链路
 include(":plugin-test-filter")

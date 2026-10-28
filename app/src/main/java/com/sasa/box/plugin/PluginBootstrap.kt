@@ -8,6 +8,7 @@ import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginHttp
 import com.sasa.box.kernel.plugin.SasaPlugin
 import com.sasa.box.kernel.source.SourceFactory
+import com.sasa.box.plugin.comic.ComicHostPlugin
 import com.sasa.box.plugin.video.VideoHostPlugin
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -242,6 +243,10 @@ object PluginBootstrap {
             ctx.attach(realKernel)
             val builtin = listOf(
                 VideoHostPlugin(appContext, ctx),
+                ComicHostPlugin(
+                    kernelContext = ctx,
+                    sourceRoot = File(appContext.filesDir, "mihon-sources").absolutePath,
+                ),
             )
 
             runCatching {
