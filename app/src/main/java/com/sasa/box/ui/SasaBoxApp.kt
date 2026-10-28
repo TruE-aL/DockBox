@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,11 +14,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -60,7 +64,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +90,7 @@ import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
 import com.sasa.box.ui.theme.UiSettings
 import kotlinx.coroutines.launch
+import kotlin.math.absoluteValue
 
 /**
  * DockBox 主界面。
@@ -110,7 +118,8 @@ fun SasaBoxApp() {
     var selectedId by rememberSaveable { mutableStateOf(GENERAL_ID) }
     var editingOrder by rememberSaveable { mutableStateOf(false) }
     var orderIds by remember { mutableStateOf(loadSidebarOrder(context)) }
-    var hostSubTab by rememberSaveable { mutableStateOf(0) }
+    // 每个 HOST 插件独立记住自己的底栏位置，切页回来不会跳回「发现」
+    val hostSubTabs = remember { mutableStateMapOf<String, Int>() }
 
     var pendingImport by remember { mutableStateOf<Uri?>(null) }
     var importing by remember { mutableStateOf(false) }
@@ -126,7 +135,28 @@ fun SasaBoxApp() {
     val destinations = remember(manifests, orderIds) {
         buildDestinations(manifests, orderIds)
     }
-    val current = destinations.firstOrNull { it.id == selectedId } ?: destinations.first()
+    val pagerState = rememberPagerState(pageCount = { destinations.size })
+    val current = destinations.getOrNull(pagerState.currentPage) ?: destinations.first()
+
+    // 侧边栏顺序变化 / 插件增减时，把当前页收敛到合法范围
+    LaunchedEffect(destinations.size) {
+        if (pagerState.currentPage > destinations.lastIndex) {
+            pagerState.scrollToPage(destinations.lastIndex.coerceAtLeast(0))
+        }
+    }
+
+    // 从侧边栏选择目的地 → 平滑滚到对应页
+    LaunchedEffect(selectedId, destinations) {
+        val index = destinations.indexOfFirst { it.id == selectedId }
+        if (index >= 0 && index != pagerState.currentPage) {
+            pagerState.animateScrollToPage(index)
+        }
+    }
+
+    // 上下翻页结束后，把侧边栏选中项同步过去
+    LaunchedEffect(pagerState.settledPage) {
+        destinations.getOrNull(pagerState.settledPage)?.let { selectedId = it.id }
+    }
 
     val openImport = {
         if (ready != null && !importing) importLauncher.launch(arrayOf("*/*"))
@@ -144,7 +174,6 @@ fun SasaBoxApp() {
                     ready = ready,
                     onSelect = { dest ->
                         selectedId = dest.id
-                        hostSubTab = 0
                         editingOrder = false
                         scope.launch { drawerState.close() }
                     },
@@ -203,39 +232,65 @@ fun SasaBoxApp() {
                     },
                 )
             },
-            bottomBar = {
-                if (current.kind == DestinationKind.HOST) {
-                    HostBottomBar(
-                        contentType = current.contentType,
-                        selected = hostSubTab,
-                        onSelect = { hostSubTab = it },
-                    )
-                }
-            },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding)) {
-                when {
-                    ready == null -> BootStatus(state)
-                    current.kind == DestinationKind.HOST -> HostModule(
-                        kernel = ready.kernel,
-                        destination = current,
-                        subTab = hostSubTab,
-                        revision = ready.revision,
-                        warnings = ready.warnings,
-                        onUninstall = { pendingUninstall = it },
-                    )
-                    current.kind == DestinationKind.GENERAL -> GeneralPanel(
-                        manifests = manifests,
-                        kernelVersion = ready.kernel.kernelVersion,
-                    )
-                    current.kind == DestinationKind.AGGREGATE -> AggregatePanel(manifests)
-                    else -> PluginDashboard(
-                        ready = ready,
-                        manifests = manifests,
-                        importing = importing,
-                        onImport = openImport,
-                        onUninstall = { pendingUninstall = it },
-                    )
+            // 纵向 Pager：页内列表滚到顶/底后，继续拖动就翻到侧边栏的上一页/下一页。
+            // 手势完全跟手，且不会打断页内滚动。
+            VerticalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize().padding(padding),
+                beyondViewportPageCount = 1,
+            ) { page ->
+                val destination = destinations.getOrNull(page) ?: return@VerticalPager
+                val offset = (
+                    (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                    ).absoluteValue.coerceIn(0f, 1f)
+                val pageModifier = if (destination.kind == DestinationKind.HOST) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier.fillMaxSize().navigationBarsPadding()
+                }
+                Column(
+                    modifier = pageModifier.graphicsLayer {
+                        // 轻微缩放 + 淡出，翻页时更像 Telegram 的层叠感
+                        val scale = 1f - offset * 0.05f
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = 1f - offset * 0.35f
+                    },
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        when {
+                            ready == null -> BootStatus(state)
+                            destination.kind == DestinationKind.HOST -> HostModule(
+                                kernel = ready.kernel,
+                                destination = destination,
+                                subTab = hostSubTabs[destination.id] ?: 0,
+                                revision = ready.revision,
+                                warnings = ready.warnings,
+                                onUninstall = { pendingUninstall = it },
+                            )
+                            destination.kind == DestinationKind.GENERAL -> GeneralPanel(
+                                manifests = manifests,
+                                kernelVersion = ready.kernel.kernelVersion,
+                            )
+                            destination.kind == DestinationKind.AGGREGATE -> AggregatePanel(manifests)
+                            else -> PluginDashboard(
+                                ready = ready,
+                                manifests = manifests,
+                                importing = importing,
+                                onImport = openImport,
+                                onUninstall = { pendingUninstall = it },
+                            )
+                        }
+                    }
+                    if (destination.kind == DestinationKind.HOST) {
+                        HostBottomBar(
+                            contentType = destination.contentType,
+                            selected = hostSubTabs[destination.id] ?: 0,
+                            onSelect = { hostSubTabs[destination.id] = it },
+                        )
+                    }
                 }
             }
         }
