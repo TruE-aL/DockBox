@@ -50,7 +50,7 @@
 │
 ├── plugin-test-filter/   子插件（ADDON），用于验证 DEX 跨 classloader 装载
 │
-├── sasa-kernel/src/test/ 内核单测（SasaKernelTest.kt，18 个用例）
+├── sasa-kernel/src/test/ 内核单测（SasaKernelTest.kt，17 个用例）
 │
 ├── app/                  ⭐ 宿主：单 Activity + Compose
 │   └── src/main/java/com/sasa/box/
@@ -447,7 +447,7 @@ CatVod 解析要点：`vod_play_from` / `vod_play_url` 用 `$$$` 分隔线路、
 | 项 | 状态 |
 |---|---|
 | `:sasa-kernel` 内核模块 | ✅ 10 个文件，编译通过 |
-| 内核定向单测 `:sasa-kernel:testDebugUnitTest` | ✅ 18 个用例：清单校验、父子拓扑、嵌套扩展点、`maxBindings`、回滚、环检测 |
+| 内核定向单测 `:sasa-kernel:testDebugUnitTest` | ✅ 17 个用例：清单校验、父子拓扑、嵌套扩展点、`maxBindings`、回滚、环检测 |
 | 两阶段安装（预检 + 提交，失败回滚） | ✅ 单插件失败不污染其他插件 |
 | App 内 SAF 导入 `.sasap` / `.zip` | ✅ 串行化导入 + 拒绝同 id 覆盖 + 失败清理 |
 | DockBox 品牌化 | ✅ 应用名 / APK 名 / CI 产物 / 文档；包名 `com.sasa.box` 保持不变 |
