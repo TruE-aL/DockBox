@@ -481,14 +481,14 @@ private fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String)
                         title = "动态取色",
                         subtitle = "跟随壁纸生成 Material You 配色（Android 12+）",
                         checked = UiSettings.dynamicColor,
-                        onCheckedChange = UiSettings::setDynamicColor,
+                        onCheckedChange = UiSettings::updateDynamicColor,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingSwitch(
                         title = "纯黑模式",
                         subtitle = "深色模式下用纯黑背景，OLED 省电",
                         checked = UiSettings.pureBlack,
-                        onCheckedChange = UiSettings::setPureBlack,
+                        onCheckedChange = UiSettings::updatePureBlack,
                     )
                 }
             }

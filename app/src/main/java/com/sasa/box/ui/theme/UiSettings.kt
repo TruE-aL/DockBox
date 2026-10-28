@@ -35,12 +35,12 @@ object UiSettings {
         pureBlack = p.getBoolean(KEY_PURE_BLACK, false)
     }
 
-    fun setDynamicColor(value: Boolean) {
+    fun updateDynamicColor(value: Boolean) {
         dynamicColor = value
         prefs?.edit()?.putBoolean(KEY_DYNAMIC_COLOR, value)?.apply()
     }
 
-    fun setPureBlack(value: Boolean) {
+    fun updatePureBlack(value: Boolean) {
         pureBlack = value
         prefs?.edit()?.putBoolean(KEY_PURE_BLACK, value)?.apply()
     }
