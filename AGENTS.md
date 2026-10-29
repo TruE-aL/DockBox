@@ -3,7 +3,7 @@
 > 本文件面向所有接手本仓库的 AI agent 与人类开发者。
 > 读它只需要 10 分钟，但能省掉你半天踩坑。
 >
-> **最后更新**：2026-10-28（DockBox 品牌化 + 内核单测 + 双环境开发流程）
+> **最后更新**：2026-10-29（清理遗留测试、空模块与签名材料）
 
 ---
 
@@ -48,6 +48,7 @@
 │           ├── source/model/Models.kt    SManga / SChapter / Page / Filter 系列
 │           └── network/NetworkHelper.kt
 │
+├── plugin-novel/         小说主插件（Legado 基础规则）
 ├── plugin-test-filter/   子插件（ADDON），用于验证 DEX 跨 classloader 装载
 │
 ├── sasa-kernel/src/test/ 内核单测（SasaKernelTest.kt，17 个用例）
@@ -69,9 +70,8 @@
 
 ### ⚠️ 三个容易踩的陷阱
 
-1. **`app/src/test/` 下有 192 个 AVBox 遗留测试文件**，引用的 `com.github.avbox.osc.*` 已全部删除。
-   它们**不影响 `assembleDebug`**（因为 `app/build.gradle.kts` 里连 `testImplementation` 都没有），
-   但跑 `./gradlew test` 会全线编译失败。**要跑测试必须先删掉整个 `app/src/test/`。**
+1. **签名材料不随仓库分发**。`.key/`、keystore 和 `RELEASE_*` 属性已移出仓库；
+   正式签名应通过 CI Secrets 或本地未跟踪配置注入。
 2. **`AGENTS.md` 曾被 AVBox 版覆盖过**，旧版引用 `skill/SKILL.md`（已删除）。若你看到别的文档提到 `skill/`，那是过期的。
 3. **`local.properties` 是本机路径**，不进 git。换机器要重新生成（`build-local.sh` 会自动做）。
 
@@ -323,17 +323,16 @@ Termux 侧要跑就用脚本：
 实测：**冷构建约 4m，增量 35s–1m10s**，产物约 21–22MB。
 APK 输出名统一为 `dockbox_<buildType>.apk`。
 
-### 4.3 测试粒度（重要）
+### 4.3 测试粒度
 
-只跑这两个模块的定向单测，**不要跑 `./gradlew test`**：
+优先跑这两个模块的定向单测：
 
 ```bash
 ./gradlew :sasa-kernel:testDebugUnitTest    # 清单反序列化、父子拓扑、契约、回滚
 ./gradlew :plugin-comic:testDebugUnitTest   # Mihon 适配层 + content.filter 调用链
 ```
 
-`app/src/test/` 下有 ~193 个 AVBox 遗留测试，引用的 `com.github.avbox.osc.*` 已删除，
-跑全量测试必然编译失败。
+AVBox 遗留测试已清理，因此 `./gradlew test` 不再被旧测试阻断；日常仍优先跑定向单测。
 
 ---
 
@@ -462,6 +461,7 @@ CatVod 解析要点：`vod_play_from` / `vod_play_url` 用 `$$$` 分隔线路、
 | 分仓库准备 | ✅ 内核可发 GitHub Packages，见 `docs/PluginRepo.md` |
 | 自动发 Release | ✅ tag `nightly`，已验证 |
 | ARM 本地构建 | ✅ `build-local.sh`，4m10s |
+| 项目清理 | ✅ 移除 AVBox 遗留测试、空影视模块与仓库内签名材料 |
 
 ### ✅ 真机验证结果（2026-10-28）
 
@@ -507,10 +507,9 @@ Android 15 / SDK 35 真机冷启动无闪退，日志确认完整链路：
 2. **🔴 用真实 Mihon 源验证 `content.filter` 的运行效果** —— 内容路径已接入，
    `:plugin-comic:testDebugUnitTest` 已证明调用与过滤逻辑；尚未在真实源取图时观测
 3. 重建影视主插件 `VideoHostPlugin` + `CatVodSpiderSource`（清空时被删）
-4. 小说模块（Legado 规则引擎）
+4. 完善小说模块（Legado 规则引擎）
 5. 音乐模块（洛雪 ES module）
 6. 改名 `addon.video.testfilter` → `addon.comic.testfilter`（`parentId` 是 `host.comic`，语义不一致，不影响功能）
-7. 删除 `app/src/test/` 下 192 个 AVBox 遗留测试
 
 ### 🔴 安全事项（最高优先级，仍未处理）
 

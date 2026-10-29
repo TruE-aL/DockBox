@@ -182,8 +182,8 @@ https://github.com/TruE-aL/DockBox/releases/tag/nightly
 ./gradlew :plugin-comic:testDebugUnitTest
 ```
 
-`app/src/test/` 下还留着 AVBox 时代的遗留测试，引用的类已删除，
-所以**不要跑 `./gradlew test`**，按上面的模块粒度跑。
+AVBox 时代的遗留测试已清理。优先按上面的模块粒度运行；需要检查全量
+Gradle 测试配置时，也可以运行 `./gradlew test`。
 
 ---
 
@@ -201,6 +201,7 @@ DockBox/
 │       └── SasaKernel.kt     注册中心：拓扑安装、扩展点查询、级联卸载
 ├── app/                  宿主：Compose UI + PluginBootstrap（SAF 导入）
 ├── plugin-comic/         漫画主插件 + eu.kanade.tachiyomi.* 兼容层
+├── plugin-novel/         小说主插件 + Legado 基础规则
 ├── plugin-test-filter/   示例子插件（APK 形态的 DEX 插件）
 ├── docs/PluginRepo.md    分仓库 / 插件市场方案
 ├── build-local.sh        Termux 原生构建脚本
