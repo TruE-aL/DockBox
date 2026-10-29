@@ -4,8 +4,13 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,11 +20,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.VerticalPager
@@ -66,22 +73,28 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sasa.box.BuildConfig
@@ -92,7 +105,9 @@ import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
 import com.sasa.box.ui.theme.UiSettings
 import kotlinx.coroutines.launch
-import kotlin.math.absoluteValue
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /**
  * DockBox 主界面。
@@ -138,7 +153,11 @@ fun SasaBoxApp() {
         buildDestinations(manifests, orderIds)
     }
     val pagerState = rememberPagerState(pageCount = { destinations.size })
-    val current = destinations.getOrNull(pagerState.currentPage) ?: destinations.first()
+    val currentDestination = remember(pagerState, destinations) {
+        derivedStateOf {
+            destinations.getOrNull(pagerState.currentPage) ?: destinations.first()
+        }
+    }
 
     // 侧边栏顺序变化 / 插件增减时，把当前页收敛到合法范围
     LaunchedEffect(destinations.size) {
@@ -155,11 +174,14 @@ fun SasaBoxApp() {
         }
     }
 
-    // 上下翻页结束后，把侧边栏选中项同步过去
-    LaunchedEffect(pagerState.settledPage) {
-        destinations.getOrNull(pagerState.settledPage)?.let {
-            selectedId = it.id
-            android.util.Log.i("DockBox/Nav", "页面切换：${it.title}")
+    // 上下翻页结束后，把侧边栏选中项同步过去。
+    // 用 snapshotFlow 读取 settledPage，避免根组合作用域订阅 Pager 状态。
+    LaunchedEffect(pagerState, destinations) {
+        snapshotFlow { pagerState.settledPage }.collect { settledPage ->
+            destinations.getOrNull(settledPage)?.let {
+                selectedId = it.id
+                android.util.Log.i("DockBox/Nav", "页面切换：${it.title}")
+            }
         }
     }
 
@@ -174,9 +196,9 @@ fun SasaBoxApp() {
             ModalDrawerSheet {
                 SidebarContent(
                     destinations = destinations,
-                    currentId = current.id,
+                    currentId = currentDestination.value.id,
                     editing = editingOrder,
-                    ready = ready,
+                    kernelVersion = ready?.kernel?.kernelVersion,
                     onSelect = { dest ->
                         selectedId = dest.id
                         editingOrder = false
@@ -200,6 +222,19 @@ fun SasaBoxApp() {
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
+                    modifier = Modifier.pagerBarDrag(
+                        direction = DragDirection.Down,
+                        onTrigger = {
+                            navigateToPage(
+                                destinations = destinations,
+                                currentPage = pagerState.currentPage,
+                                delta = -1,
+                                onNavigate = { target ->
+                                    scope.launch { pagerState.animateScrollToPage(target) }
+                                },
+                            )
+                        },
+                    ),
                     navigationIcon = {
                         IconButton(onClick = { scope.launch { drawerState.open() } }) {
                             Icon(Icons.Default.Menu, contentDescription = "打开侧边栏")
@@ -220,7 +255,7 @@ fun SasaBoxApp() {
                             )
                             Spacer(Modifier.width(12.dp))
                             Text(
-                                text = current.title,
+                                text = currentDestination.value.title,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -239,66 +274,129 @@ fun SasaBoxApp() {
             },
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) { padding ->
-            // 纵向 Pager：页内列表滚到顶/底后，继续拖动就翻到侧边栏的上一页/下一页。
-            // 手势完全跟手，且不会打断页内滚动。
-            VerticalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize().padding(padding),
-                beyondViewportPageCount = 1,
-                // 一次手势最多翻一页，避免快速一划直接跳过中间页面
-                flingBehavior = PagerDefaults.flingBehavior(
-                    state = pagerState,
-                    pagerSnapDistance = PagerSnapDistance.atMost(1),
-                ),
-            ) { page ->
-                val destination = destinations.getOrNull(page) ?: return@VerticalPager
-                val offset = (
-                    (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                    ).absoluteValue.coerceIn(0f, 1f)
-                val pageModifier = if (destination.kind == DestinationKind.HOST) {
-                    Modifier.fillMaxSize()
-                } else {
-                    Modifier.fillMaxSize().navigationBarsPadding()
-                }
-                Column(
-                    modifier = pageModifier.graphicsLayer {
-                        // 轻微缩放 + 淡出，翻页时更像 Telegram 的层叠感
-                        val scale = 1f - offset * 0.05f
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = 1f - offset * 0.35f
-                    },
-                ) {
-                    Box(Modifier.weight(1f)) {
-                        when {
-                            ready == null -> BootStatus(state)
-                            destination.kind == DestinationKind.HOST -> HostModule(
-                                kernel = ready.kernel,
-                                destination = destination,
-                                subTab = hostSubTabs[destination.id] ?: 0,
-                                revision = ready.revision,
-                                warnings = ready.warnings,
-                                onUninstall = { pendingUninstall = it },
-                            )
-                            destination.kind == DestinationKind.GENERAL -> GeneralPanel(
-                                manifests = manifests,
-                                kernelVersion = ready.kernel.kernelVersion,
-                            )
-                            destination.kind == DestinationKind.AGGREGATE -> AggregatePanel(manifests)
-                            else -> PluginDashboard(
-                                ready = ready,
-                                manifests = manifests,
-                                importing = importing,
-                                onImport = openImport,
-                                onUninstall = { pendingUninstall = it },
-                            )
+            // 内容区只负责页内滚动，不直接翻页；HOST 切换只由顶栏/底栏拖拽触发。
+            // 页间距本身是一条很短的过渡页，切换时与页面一起移动，不做额外缩放。
+            CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+                    val density = LocalDensity.current
+                    val viewportHeightPx = with(density) { maxHeight.toPx() }
+                    val transitionHeightPx = with(density) { TRANSITION_PAGE_HEIGHT.toPx() }
+                    // 观察连续页坐标的增量，让过渡页文案和箭头方向在动画反向时立即更新。
+                    var scrollDirection by remember(pagerState) { mutableStateOf(0) }
+                    LaunchedEffect(pagerState) {
+                        var previous = pagerState.currentPage +
+                            pagerState.currentPageOffsetFraction
+                        snapshotFlow {
+                            pagerState.currentPage + pagerState.currentPageOffsetFraction
+                        }.collect { rawPage ->
+                            val delta = rawPage - previous
+                            if (delta > 0.0001f) {
+                                scrollDirection = 1
+                            } else if (delta < -0.0001f) {
+                                scrollDirection = -1
+                            }
+                            previous = rawPage
                         }
                     }
-                    if (destination.kind == DestinationKind.HOST) {
-                        HostBottomBar(
-                            contentType = destination.contentType,
-                            selected = hostSubTabs[destination.id] ?: 0,
-                            onSelect = { hostSubTabs[destination.id] = it },
+                    val targetIndex by remember(pagerState, destinations.size) {
+                        derivedStateOf {
+                            val rawPage = pagerState.currentPage +
+                                pagerState.currentPageOffsetFraction
+                            val index = when {
+                                scrollDirection > 0 -> ceil(rawPage).toInt()
+                                scrollDirection < 0 -> floor(rawPage).toInt()
+                                else -> rawPage.roundToInt()
+                            }
+                            index.coerceIn(0, (destinations.size - 1).coerceAtLeast(0))
+                        }
+                    }
+                    val target = destinations.getOrNull(targetIndex)
+                    VerticalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                        userScrollEnabled = false,
+                        // 只组合当前可见页；前后页在真正进入视野时再创建。
+                        beyondViewportPageCount = 0,
+                        pageSize = PageSize.Fixed(maxHeight),
+                        pageSpacing = TRANSITION_PAGE_HEIGHT,
+                        key = { page -> destinations.getOrNull(page)?.id ?: "__page_$page" },
+                        // 页面切换由顶栏/底栏手势调用 animateScrollToPage，内容区不再接收
+                        // 用户拖拽；保留吸附参数，避免程序化滚动在边界附近来回弹动。
+                        flingBehavior = PagerDefaults.flingBehavior(
+                            state = pagerState,
+                            pagerSnapDistance = PagerSnapDistance.atMost(1),
+                            snapPositionalThreshold = PAGER_SNAP_POSITIONAL_THRESHOLD,
+                            snapAnimationSpec = spring(
+                                stiffness = Spring.StiffnessMedium,
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                            ),
+                        ),
+                    ) { page ->
+                        val destination = destinations.getOrNull(page) ?: return@VerticalPager
+                        val pageModifier = if (destination.kind == DestinationKind.HOST) {
+                            Modifier.fillMaxSize()
+                        } else {
+                            Modifier.fillMaxSize().navigationBarsPadding()
+                        }
+                        Column(pageModifier) {
+                            Box(Modifier.weight(1f)) {
+                                when {
+                                    ready == null -> BootStatus(state)
+                                    destination.kind == DestinationKind.HOST -> HostModule(
+                                        kernel = ready.kernel,
+                                        destination = destination,
+                                        subTab = hostSubTabs[destination.id] ?: 0,
+                                        revision = ready.revision,
+                                        warnings = ready.warnings,
+                                        onUninstall = { pendingUninstall = it },
+                                    )
+                                    destination.kind == DestinationKind.GENERAL -> GeneralPanel(
+                                        manifests = manifests,
+                                        kernelVersion = ready.kernel.kernelVersion,
+                                    )
+                                    destination.kind == DestinationKind.AGGREGATE ->
+                                        AggregatePanel(manifests)
+                                    else -> PluginDashboard(
+                                        ready = ready,
+                                        manifests = manifests,
+                                        importing = importing,
+                                        onImport = openImport,
+                                        onUninstall = { pendingUninstall = it },
+                                    )
+                                }
+                            }
+                            if (destination.kind == DestinationKind.HOST) {
+                                HostBottomBar(
+                                    contentType = destination.contentType,
+                                    selected = hostSubTabs[destination.id] ?: 0,
+                                    onSelect = { hostSubTabs[destination.id] = it },
+                                    onSwipeUp = {
+                                        navigateToPage(
+                                            destinations = destinations,
+                                            currentPage = pagerState.currentPage,
+                                            delta = 1,
+                                            onNavigate = { target ->
+                                                scope.launch { pagerState.animateScrollToPage(target) }
+                                            },
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    if (target != null) {
+                        TransitionPage(
+                            title = target.title,
+                            movingForward = scrollDirection >= 0,
+                            modifier = Modifier.offset {
+                                val rawPage = pagerState.currentPage +
+                                    pagerState.currentPageOffsetFraction
+                                val progress = rawPage - floor(rawPage)
+                                val y = viewportHeightPx -
+                                    progress * (viewportHeightPx + transitionHeightPx)
+                                IntOffset(0, y.roundToInt())
+                            },
                         )
                     }
                 }
@@ -406,7 +504,7 @@ private fun SidebarContent(
     destinations: List<Destination>,
     currentId: String,
     editing: Boolean,
-    ready: PluginBootstrap.State.Ready?,
+    kernelVersion: String?,
     onSelect: (Destination) -> Unit,
     onToggleEditing: () -> Unit,
     onMove: (from: Int, to: Int) -> Unit,
@@ -443,7 +541,7 @@ private fun SidebarContent(
         Spacer(Modifier.height(8.dp))
 
         LazyColumn(Modifier.weight(1f)) {
-            items(destinations.size) { index ->
+            items(count = destinations.size, key = { destinations[it].id }) { index ->
                 val dest = destinations[index]
                 SidebarRow(
                     destination = dest,
@@ -460,7 +558,7 @@ private fun SidebarContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text(
-            text = "v${BuildConfig.VERSION_NAME} · 内核 ${ready?.kernel?.kernelVersion ?: "-"} · " +
+            text = "v${BuildConfig.VERSION_NAME} · 内核 ${kernelVersion ?: "-"} · " +
                 "${destinations.count { it.kind == DestinationKind.HOST }} 个主插件",
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
             style = MaterialTheme.typography.labelMedium,
@@ -721,7 +819,7 @@ private fun PluginDashboard(
         if (manifests.isEmpty()) {
             item { HintCard("还没有安装任何插件") }
         } else {
-            items(manifests) { manifest ->
+            items(manifests, key = { it.id }) { manifest ->
                 PluginCard(
                     manifest = manifest,
                     warnings = ready.warnings.filter { it.contains(manifest.id) },
@@ -828,9 +926,15 @@ private fun HostBottomBar(
     contentType: ContentType?,
     selected: Int,
     onSelect: (Int) -> Unit,
+    onSwipeUp: () -> Unit,
 ) {
-    val tabs = hostSubTabs(contentType ?: ContentType.COMIC)
-    NavigationBar {
+    val tabs = remember(contentType) { hostSubTabs(contentType ?: ContentType.COMIC) }
+    NavigationBar(
+        modifier = Modifier.pagerBarDrag(
+            direction = DragDirection.Up,
+            onTrigger = onSwipeUp,
+        ),
+    ) {
         tabs.forEachIndexed { index, tab ->
             NavigationBarItem(
                 selected = index == selected,
@@ -852,9 +956,17 @@ private fun HostModule(
     onUninstall: (PluginManifest) -> Unit,
 ) {
     val contentType = destination.contentType ?: return
-    val sources = remember(kernel, contentType, revision) {
-        kernel.sourcesOf(contentType)
+    // 只有「发现」需要源数量、「内容源」需要源列表；搜索/设置页不查询。
+    // 查询结果按 revision 缓存，切回发现/内容源时不会重复扫描内核。
+    val sourceCache = remember(kernel, contentType, revision) {
+        mutableStateOf<List<com.sasa.box.kernel.source.ContentSource>?>(null)
     }
+    LaunchedEffect(subTab, revision) {
+        if ((subTab == 0 || subTab == 2) && sourceCache.value == null) {
+            sourceCache.value = kernel.sourcesOf(contentType)
+        }
+    }
+    val sources = sourceCache.value.orEmpty()
     val host = remember(kernel, destination.hostId, revision) {
         destination.hostId?.let { kernel.manifest(it) }
     }
@@ -867,7 +979,10 @@ private fun HostModule(
             kernel = kernel,
             host = host,
             destination = destination,
-            warnings = warnings.filter { it.contains(destination.hostId.orEmpty()) },
+            revision = revision,
+            warnings = destination.hostId?.let { id ->
+                warnings.filter { it.contains(id) }
+            }.orEmpty(),
             onUninstall = onUninstall,
         )
     }
@@ -928,7 +1043,7 @@ private fun HostSourcesTab(
         if (sources.isEmpty()) {
             item { HintCard("这个模块还没有导入源。后续源导入会由 HOST 插件提供。") }
         } else {
-            items(sources) { source ->
+            items(sources, key = { it.id }) { source ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
@@ -963,10 +1078,11 @@ private fun HostSettingsTab(
     kernel: SasaKernel,
     host: PluginManifest?,
     destination: Destination,
+    revision: Long,
     warnings: List<String>,
     onUninstall: (PluginManifest) -> Unit,
 ) {
-    val children = remember(kernel, destination.hostId) {
+    val children = remember(kernel, destination.hostId, revision) {
         destination.hostId?.let { kernel.childrenOf(it) }.orEmpty()
     }
     LazyColumn(
@@ -993,7 +1109,7 @@ private fun HostSettingsTab(
         if (children.isEmpty()) {
             item { HintCard("没有子插件挂在这个主插件上") }
         } else {
-            items(children) { id ->
+            items(children, key = { it }) { id ->
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -1039,6 +1155,43 @@ private fun BootStatus(state: PluginBootstrap.State) {
                 )
             }
             is PluginBootstrap.State.Ready -> Unit
+        }
+    }
+}
+
+@Composable
+private fun TransitionPage(
+    title: String,
+    movingForward: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth().height(TRANSITION_PAGE_HEIGHT),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 1.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (movingForward) {
+                    Icons.Default.KeyboardArrowDown
+                } else {
+                    Icons.Default.KeyboardArrowUp
+                },
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "进入 $title",
+                style = MaterialTheme.typography.labelLarge,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
@@ -1262,6 +1415,74 @@ private fun saveSidebarOrder(context: Context, ids: List<String>) {
         .putString(KEY_SIDEBAR_ORDER, ids.joinToString(","))
         .apply()
 }
+
+private enum class DragDirection { Up, Down }
+
+@Composable
+private fun Modifier.pagerBarDrag(
+    direction: DragDirection,
+    enabled: Boolean = true,
+    onTrigger: () -> Unit,
+): Modifier {
+    val thresholdPx = with(LocalDensity.current) { BAR_DRAG_THRESHOLD.toPx() }
+    val latestOnTrigger by rememberUpdatedState(onTrigger)
+    return pointerInput(enabled, direction, thresholdPx) {
+        if (!enabled) return@pointerInput
+        var accumulated = 0f
+        var triggered = false
+
+        detectVerticalDragGestures(
+            onDragStart = {
+                accumulated = 0f
+                triggered = false
+            },
+            onDragEnd = {
+                accumulated = 0f
+                triggered = false
+            },
+            onDragCancel = {
+                accumulated = 0f
+                triggered = false
+            },
+        ) { change, dragAmount ->
+            accumulated += dragAmount
+            val reachedThreshold = when (direction) {
+                DragDirection.Up -> accumulated <= -thresholdPx
+                DragDirection.Down -> accumulated >= thresholdPx
+            }
+            if (reachedThreshold && !triggered) {
+                triggered = true
+                change.consume()
+                latestOnTrigger()
+            } else if (triggered) {
+                // Keep the rest of this drag away from the bar's clickable children.
+                change.consume()
+            }
+        }
+    }
+}
+
+private fun navigateToPage(
+    destinations: List<Destination>,
+    currentPage: Int,
+    delta: Int,
+    onNavigate: (Int) -> Unit,
+) {
+    if (delta == 0 || destinations.getOrNull(currentPage) == null) return
+    val hosts = destinations.indices.filter {
+        destinations[it].kind == DestinationKind.HOST
+    }
+    val target = if (delta < 0) {
+        hosts.lastOrNull { it < currentPage }
+    } else {
+        hosts.firstOrNull { it > currentPage }
+    } ?: return
+    onNavigate(target)
+}
+
+private val TRANSITION_PAGE_HEIGHT = 56.dp
+private const val PAGER_SNAP_POSITIONAL_THRESHOLD = 0.12f
+private val BAR_DRAG_THRESHOLD = 48.dp
 
 private const val UI_PREFS = "dockbox_ui"
 private const val KEY_SIDEBAR_ORDER = "sidebar_order"

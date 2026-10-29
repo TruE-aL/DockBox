@@ -51,6 +51,8 @@ include(":app")
 
 // 内容模块插件
 include(":plugin-comic")
+include(":plugin-novel")
+include(":plugin-video")
 
 // 示例子插件：验证 DEX 跨 classloader 装载
 include(":plugin-test-filter")
