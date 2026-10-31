@@ -52,6 +52,9 @@ include(":app")
 // 内容模块插件
 include(":plugin-comic")
 include(":plugin-novel")
-
+// 影视模块：归零box (peekpro) 逆向还原，带 Chaquopy 跑 hipy 的 Python 源
+include(":plugin-video-zero")
+// Python 运行时源码：归零box 明文重建（不含 Chaquopy 插件，见其 build.gradle.kts）
+include(":pyramid")
 // 示例子插件：验证 DEX 跨 classloader 装载
 include(":plugin-test-filter")

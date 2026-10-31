@@ -13,6 +13,7 @@ import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.plugin.SasaPlugin
 import com.sasa.box.kernel.source.SourceFactory
 import com.sasa.box.plugin.comic.ComicHostPlugin
+import com.sasa.box.plugin.zero.VideoHostPlugin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -277,6 +278,12 @@ object PluginBootstrap {
                 ComicHostPlugin(
                     kernelContext = ctx,
                     sourceRoot = File(appContext.filesDir, "mihon-sources").absolutePath,
+                ),
+                // 影视：归零box 逆向还原，走 Chaquopy 跑 hipy 的 Python 源。
+                // Python 运行时是惰性启动的，这里只是注册插件，不启动 Python。
+                VideoHostPlugin(
+                    appContext = appContext,
+                    context = ctx,
                 ),
             )
             realKernel.installAll(builtin).failures.forEach {

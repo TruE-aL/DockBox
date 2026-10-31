@@ -1,0 +1,14 @@
+# hipy spider dependencies
+requests>=2.31,<2.33
+urllib3>=2.0,<2.4
+beautifulsoup4
+lxml
+pycryptodome
+pyquery
+cssselect<1.4.0
+js2py
+ujson>=5.8.0,<5.11
+jsonpath
+json5
+jinja2
+cachetools<6.0.0
