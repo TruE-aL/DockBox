@@ -573,6 +573,8 @@ fun HostSourcesTab(
                             )
                         }
                         factories.forEach { factory ->
+                            // 旧版外部插件可能没有实现新增的默认仓库属性，安全读取
+                            val defaultRepo = runCatching { factory.defaultRepository }.getOrNull()
                             val label = when (factory.engine) {
                                 "mihon" -> "Mihon 源 APK"
                                 "legado" -> "Legado 书源 JSON"
@@ -624,7 +626,7 @@ fun HostSourcesTab(
                                             ) {
                                                 Text("网络")
                                             }
-                                            if (factory.engine == "mihon" && factory.defaultRepository != null) {
+                                            if (factory.engine == "mihon" && defaultRepo != null) {
                                                 TextButton(
                                                     onClick = {
                                                         repoOpen = true
@@ -632,8 +634,7 @@ fun HostSourcesTab(
                                                         repoCustomUrl = ""
                                                         repoError = null
                                                         if (repoData == null) {
-                                                            val repo = factory.defaultRepository
-                                                            loadRepository(repo?.indexUrl.orEmpty(), repo?.mirrorUrl)
+                                                            loadRepository(defaultRepo.indexUrl, defaultRepo.mirrorUrl)
                                                         }
                                                     },
                                                 ) {
@@ -823,7 +824,8 @@ fun HostSourcesTab(
     }
 
     if (repoOpen) {
-        val defaultRepo = factories.firstOrNull { it.engine == "mihon" }?.defaultRepository
+        val defaultRepo = factories.firstOrNull { it.engine == "mihon" }
+            ?.let { runCatching { it.defaultRepository }.getOrNull() }
         val repo = repoData
         val query = repoQuery.trim().lowercase()
         val filtered = if (repo == null) {
