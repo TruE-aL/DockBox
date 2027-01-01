@@ -49,6 +49,7 @@ class TestHostPlugin : HostPlugin, HostDockProvider {
         engine = "dex",
         entryClass = "com.sasa.box.plugin.testhost.TestHostPlugin",
         minKernel = "1.0.0",
+        permissions = listOf("network"),
         extensionPoints = StandardExtensions.ALL,
         uiHint = PluginUiHint(title = "测试主插件", accentColor = "#FF8A65"),
     )

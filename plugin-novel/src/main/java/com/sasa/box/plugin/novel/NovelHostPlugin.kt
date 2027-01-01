@@ -50,6 +50,7 @@ class NovelHostPlugin : HostPlugin, HostContentViewProvider {
         engine = "dex",
         entryClass = "com.sasa.box.plugin.novel.NovelHostPlugin",
         minKernel = "1.0.0",
+        permissions = listOf("network", "webview"),
         extensionPoints = StandardExtensions.ALL,
     )
 

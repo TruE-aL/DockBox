@@ -9,6 +9,7 @@
   "engine": "dex",
   "entryClass": "com.sasa.box.plugin.testhost.TestHostPlugin",
   "minKernel": "1.0.0",
+  "permissions": ["network"],
   "uiHint": {
     "title": "测试主插件",
     "accentColor": "#FF8A65"

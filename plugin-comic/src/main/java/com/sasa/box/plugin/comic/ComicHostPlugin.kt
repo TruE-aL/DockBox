@@ -50,6 +50,7 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
         engine = "dex",
         entryClass = "com.sasa.box.plugin.comic.ComicHostPlugin",
         minKernel = "1.0.0",
+        permissions = listOf("network", "webview"),
         extensionPoints = StandardExtensions.ALL,
     )
 

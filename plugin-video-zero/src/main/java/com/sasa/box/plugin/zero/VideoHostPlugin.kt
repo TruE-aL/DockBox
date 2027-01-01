@@ -41,6 +41,7 @@ class VideoHostPlugin : HostPlugin {
             "依赖宿主内置的 Python 运行时服务（编译期打包，不可卸载）。",
         author = "DockBox",
         engine = "builtin",
+        permissions = listOf("network", "runtime.python"),
         extensionPoints = StandardExtensions.ALL,
     )
 

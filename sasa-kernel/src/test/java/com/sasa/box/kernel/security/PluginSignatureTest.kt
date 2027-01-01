@@ -54,7 +54,14 @@ class PluginSignatureTest {
         val keyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
         val pubDer = keyPair.public.encoded
         val pubKeyId = PluginSignature.keyIdFromPublicKeyDer(pubDer)
-        val manifestJson = """
+        val manifestWithoutKey = """
+            {
+              "id": "host.comic", "name": "漫画", "version": "1.0.0",
+              "kind": "HOST", "contentType": "COMIC", "engine": "builtin",
+              "permissions": ["network"]
+            }
+        """.trimIndent()
+        val manifestWithKey = """
             {
               "id": "host.comic", "name": "漫画", "version": "1.0.0",
               "kind": "HOST", "contentType": "COMIC", "engine": "builtin",
@@ -63,13 +70,21 @@ class PluginSignatureTest {
         """.trimIndent()
 
         val unsigned = File(tempDir, "unsigned.sasap")
-        writeZip(unsigned, mapOf("plugin.json" to manifestJson.toByteArray(), "classes.dex" to "DEX".toByteArray()))
+        writeZip(
+            unsigned,
+            mapOf("plugin.json" to manifestWithoutKey.toByteArray(), "classes.dex" to "DEX".toByteArray()),
+        )
 
         // 未签名包允许安装但标记 Unsigned
         val unsignedInspection = PluginInstaller(tempDir).inspectDetailed(unsigned)
         assertTrue(unsignedInspection.signature is PluginSignature.VerifyResult.Unsigned)
 
-        val digest = PluginSignature.canonicalDigest(unsigned)
+        val signable = File(tempDir, "signable.sasap")
+        writeZip(
+            signable,
+            mapOf("plugin.json" to manifestWithKey.toByteArray(), "classes.dex" to "DEX".toByteArray()),
+        )
+        val digest = PluginSignature.canonicalDigest(signable)
         val signature = signDigest(keyPair, digest)
         val envelope = PluginSignature.Envelope(
             algorithm = PluginSignature.ALGORITHM,
@@ -89,7 +104,7 @@ class PluginSignatureTest {
         writeZip(
             signed,
             mapOf(
-                "plugin.json" to manifestJson.toByteArray(),
+                "plugin.json" to manifestWithKey.toByteArray(),
                 "classes.dex" to "DEX".toByteArray(),
                 PluginSignature.SIGNATURE_ENTRY to sigJson.toByteArray(),
             ),
@@ -107,7 +122,7 @@ class PluginSignatureTest {
         writeZip(
             tampered,
             mapOf(
-                "plugin.json" to manifestJson.toByteArray(),
+                "plugin.json" to manifestWithKey.toByteArray(),
                 "classes.dex" to "DEX-TAMPERED".toByteArray(),
                 PluginSignature.SIGNATURE_ENTRY to sigJson.toByteArray(),
             ),
