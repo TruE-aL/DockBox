@@ -36,6 +36,7 @@ import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.plugin.HostCustomScreen
 import com.sasa.box.kernel.plugin.HostDockProvider
+import com.sasa.box.kernel.plugin.HostDockViewLifecycle
 import com.sasa.box.kernel.plugin.HostUiProvider
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginManifest
@@ -92,6 +93,15 @@ internal fun HostModule(
     if (dockView != null) {
         AndroidView(
             factory = { dockView },
+            onRelease = { view ->
+                runCatching { (view as? HostDockViewLifecycle)?.onRelease() }
+                    .onFailure { error ->
+                        kernel.pluginContext.log(
+                            hostId,
+                            "自定义 Dock 释放失败：${error.message ?: error.javaClass.simpleName}",
+                        )
+                    }
+            },
             modifier = Modifier.fillMaxSize(),
         )
         return
@@ -104,7 +114,7 @@ internal fun HostModule(
         Box(Modifier.weight(1f)) {
             val customIndex = subTab - BASE_HOST_TABS
             if (customIndex in customScreens.indices) {
-                HostCustomScreenView(customScreens[customIndex], kernel.pluginContext)
+                HostCustomScreenView(customScreens[customIndex], kernel.pluginContext, hostId)
                 return@Box
             }
             val effectiveSubTab = if (subTab >= BASE_HOST_TABS) 0 else subTab
@@ -202,6 +212,7 @@ private fun HostBottomBar(
 private fun HostCustomScreenView(
     screen: HostCustomScreen,
     pluginContext: PluginContext,
+    hostId: String,
 ) {
     AndroidView(
         factory = { context ->
@@ -211,6 +222,15 @@ private fun HostCustomScreenView(
                         text = "自定义界面创建失败：${error.message ?: error.javaClass.simpleName}"
                         setPadding(48, 48, 48, 48)
                     }
+                }
+        },
+        onRelease = { view ->
+            runCatching { (view as? HostDockViewLifecycle)?.onRelease() }
+                .onFailure { error ->
+                    pluginContext.log(
+                        hostId,
+                        "自定义页面 ${screen.id} 释放失败：${error.message ?: error.javaClass.simpleName}",
+                    )
                 }
         },
         modifier = Modifier.fillMaxSize(),

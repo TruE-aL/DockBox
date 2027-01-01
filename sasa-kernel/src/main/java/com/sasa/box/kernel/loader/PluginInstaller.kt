@@ -8,8 +8,8 @@ import java.util.zip.ZipFile
  * 插件安装器：把下载好的包解压、校验、落到插件目录。
  *
  * 支持的包格式：
- * - `.zip` / `.sasap`：zip 包，内含 plugin.json + classes.dex（+ res/）
- * - `.dex`：裸 dex，必须同时提供一个 plugin.json 文本
+ * - `.sasap` / `.zip`：zip 包，内含 plugin.json + plugin.apk / classes.dex（+ res/）
+ * - 不再支持裸 `.dex` 或完整 `.apk`（外部导入统一走 `.sasap` / `.zip`）
  *
  * 安装流程：
  * ```
@@ -108,7 +108,7 @@ class PluginInstaller(
     /**
      * 安装一个已下载好的包文件。
      *
-     * @param packageFile 下载好的 zip 或 dex
+     * @param packageFile 下载好的 `.sasap` / `.zip`
      * @param expectedSha256 期望的 sha256，为 null 时跳过校验（仅用于本地调试）
      * @param overrideId 覆盖清单里的 id（一般不用）
      * @param allowOverwrite 是否允许覆盖同 id 的已安装目录
@@ -134,13 +134,10 @@ class PluginInstaller(
         staging.mkdirs()
 
         try {
-            // 2. 解包
+            // 2. 解包：只接受 .sasap / .zip
             when (packageFile.extension.lowercase()) {
                 "zip", "sasap" -> unzip(packageFile, staging)
-                "dex" -> {
-                    packageFile.copyTo(File(staging, DexPluginLoader.DEX_NAME), overwrite = true)
-                }
-                else -> throw InstallError("不支持的包格式：${packageFile.extension}")
+                else -> throw InstallError("只支持 .sasap 或 .zip 插件包（包内需包含 plugin.json）")
             }
 
             // 3. 读清单

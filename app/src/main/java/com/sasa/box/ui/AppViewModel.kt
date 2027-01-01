@@ -26,6 +26,7 @@ data class AppUiState(
     val importing: Boolean = false,
     val pendingUninstall: PluginManifest? = null,
     val uninstalling: Boolean = false,
+    val sourceManagerHost: PluginManifest? = null,
     val notice: String? = null,
 )
 
@@ -111,6 +112,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun requestUninstall(manifest: PluginManifest) =
         _uiState.update { it.copy(pendingUninstall = manifest) }
+
+    fun openSourceManager(manifest: PluginManifest) =
+        _uiState.update { it.copy(sourceManagerHost = manifest) }
+
+    fun closeSourceManager() =
+        _uiState.update { it.copy(sourceManagerHost = null) }
 
     fun dismissUninstallDialog() {
         if (_uiState.value.uninstalling) return

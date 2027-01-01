@@ -292,6 +292,7 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
                                         importing = busyImporting,
                                         onImport = openImport,
                                         onUninstall = viewModel::requestUninstall,
+                                        onOpenSources = viewModel::openSourceManager,
                                     )
                                 }
                             }
@@ -328,6 +329,17 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
             onDismiss = viewModel::dismissUninstallDialog,
             onConfirm = viewModel::confirmUninstall,
         )
+    }
+
+    ui.sourceManagerHost?.let { manifest ->
+        ready?.let { state ->
+            HostSourceManagerDialog(
+                kernel = state.kernel,
+                manifest = manifest,
+                revision = state.revision,
+                onDismiss = viewModel::closeSourceManager,
+            )
+        }
     }
 }
 

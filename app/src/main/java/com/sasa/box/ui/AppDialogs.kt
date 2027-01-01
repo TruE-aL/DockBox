@@ -1,8 +1,10 @@
 package com.sasa.box.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,12 +23,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
+import com.sasa.box.ui.content.HostSourcesTab
 
 private data class InfoRowModel(val label: String, val value: String)
 
@@ -132,6 +139,58 @@ private fun formatSize(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> "%.2f MB".format(bytes / 1024.0 / 1024.0)
     bytes >= 1024 -> "%.1f KB".format(bytes / 1024.0)
     else -> "$bytes B"
+}
+
+/**
+ * 插件控制台里的源管理兜底入口：自定义 Dock 隐藏默认四 Tab 后，用户仍能从这里导入/管理该 HOST 的源。
+ */
+@Composable
+internal fun HostSourceManagerDialog(
+    kernel: SasaKernel,
+    manifest: PluginManifest,
+    revision: Long,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${manifest.name} · 源管理",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onDismiss) { Text("关闭") }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                val contentType = manifest.contentType
+                if (contentType == null) {
+                    Text(
+                        text = "该插件未声明内容类型",
+                        modifier = Modifier.padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Box(Modifier.weight(1f)) {
+                        HostSourcesTab(
+                            kernel = kernel,
+                            hostId = manifest.id,
+                            contentType = contentType,
+                            revision = revision,
+                            onOpenDiscover = onDismiss,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

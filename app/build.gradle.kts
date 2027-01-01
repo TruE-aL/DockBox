@@ -32,10 +32,10 @@ android {
 
         // Chaquopy 已拆分到独立侧载的运行时 APK（:runtime-python），
         // 主 App 不再包含 CPython 原生库。
-        // QuickJS 原生库只保留手机常见 ABI，去掉 x86/x86_64 模拟器库，
-        // APK 内 .so 不压缩，可少约 2.8MB。
+        // QuickJS 与 zstd-kmp 的 Android AAR 均提供 arm64-v8a / armeabi-v7a / x86 / x86_64，
+        // 保留 x86_64 以便 CI 用免费 emulator runner 跑 instrumented 冒烟。
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
 

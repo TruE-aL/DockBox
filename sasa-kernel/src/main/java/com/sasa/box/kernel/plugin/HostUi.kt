@@ -33,9 +33,24 @@ interface HostUiProvider {
  * 手势约定：插件内部若有横向滚动组件（HorizontalScrollView / ViewPager2 / RecyclerView），
  * 需要自行消费横向触摸（或在横向拖拽开始时调用 `requestDisallowInterceptTouchEvent(true)`），
  * 避免与宿主顶层横向翻页手势冲突。
+ *
+ * 导航与源管理：自定义 Dock 整页接管后不再显示宿主默认四 Tab，插件需自管发现/搜索/设置等导航；
+ * 源管理由宿主「插件控制台 → 该 HOST 的源管理入口」兜底，始终可达。
+ * 资源释放：若 View 持有 WebView / 播放器等需要主动释放的资源，实现
+ * [HostDockViewLifecycle.onRelease]，宿主从组合树移除该页时会回调。
  */
 interface HostDockProvider {
     fun createDockView(context: Context, pluginContext: PluginContext): View?
+}
+
+/**
+ * 可选生命周期契约：宿主在销毁插件提供的自定义 Dock / 自定义页面 View 时调用。
+ *
+ * 插件应在此释放 WebView、播放器、协程/线程池等资源。实现是可选的，
+ * 不实现也不会报错；宿主仅负责调用，不感知插件内部资源类型。
+ */
+interface HostDockViewLifecycle {
+    fun onRelease()
 }
 
 /**

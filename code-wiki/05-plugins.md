@@ -166,7 +166,8 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 
 ### 5.1.8 插件自定义 Dock 与进度上报（可选契约）
 
-- `HostDockProvider.createDockView(context, pluginContext): View?`：返回非空原生 View 时整页替换该 HOST 的默认骨架（发现/搜索/源/设置 + 底栏隐藏）；返回 null 或抛异常回退默认骨架并记录日志。顶栏始终由宿主统一持有。
+- `HostDockProvider.createDockView(context, pluginContext): View?`：返回非空原生 View 时整页替换该 HOST 的默认骨架（发现/搜索/源/设置 + 底栏隐藏）；返回 null 或抛异常回退默认骨架并记录日志。顶栏始终由宿主统一持有。自定义 Dock 需自管导航；源管理由宿主「插件控制台 → 该 HOST 源管理」入口兜底，始终可达。
+- 资源释放：自定义 Dock / `HostCustomScreen` 返回的 View 可实现可选接口 `HostDockViewLifecycle.onRelease()`；宿主在 AndroidView `onRelease` 时调用（异常仅记日志），插件在此释放 WebView、播放器、线程池等资源。
 - 手势约定：自定义 Dock 内的横向滚动组件（`HorizontalScrollView` / `ViewPager2` / `RecyclerView`）需自行消费横向触摸，避免与宿主顶层横向翻页冲突；`plugin-test-host` 示例包含横向滚动条供真机回归。
 - `HostContentViewCallbacks.onProgress(chapterId, page, total)`：默认空实现，老插件无需改动；新插件在阅读器翻页时上报，宿主写入 `LibraryStore` 的进度/历史，供「聚合」页继续阅读。
 - `PluginManifest.uiHint`（可选）：`accentColor`（`#RRGGBB`/`#AARRGGBB`）、`title`、`icon`，用于顶栏标题与底栏强调色；不升 `apiVersion`。

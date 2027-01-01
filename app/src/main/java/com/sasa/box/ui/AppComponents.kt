@@ -77,6 +77,7 @@ internal fun PluginCard(
     manifest: PluginManifest,
     warnings: List<String>,
     onUninstall: (() -> Unit)? = null,
+    onManageSources: (() -> Unit)? = null,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -118,13 +119,18 @@ internal fun PluginCard(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            if (onUninstall != null) {
+            if (onUninstall != null || onManageSources != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = onUninstall) {
-                        Text("卸载", color = MaterialTheme.colorScheme.error)
+                    if (onManageSources != null) {
+                        TextButton(onClick = onManageSources) { Text("源管理") }
+                    }
+                    if (onUninstall != null) {
+                        TextButton(onClick = onUninstall) {
+                            Text("卸载", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }

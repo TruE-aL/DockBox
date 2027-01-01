@@ -36,6 +36,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sasa.box.kernel.plugin.HostDockProvider
+import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
 import com.sasa.box.runtime.python.PythonRuntimeProbe
@@ -48,6 +50,7 @@ internal fun PluginDashboard(
     importing: Boolean,
     onImport: () -> Unit,
     onUninstall: (PluginManifest) -> Unit,
+    onOpenSources: (PluginManifest) -> Unit,
 ) {
     val tree = remember(manifests) { buildTreeRows(manifests) }
     val runtimes = remember(ready.revision) { ready.kernel.runtimes() }
@@ -227,11 +230,19 @@ internal fun PluginDashboard(
             item { HintCard("还没有安装任何插件") }
         } else {
             items(manifests, key = { it.id }) { manifest ->
+                val hasCustomDock = manifest.kind == PluginKind.HOST &&
+                    ready.kernel.plugin(manifest.id) is HostDockProvider
                 PluginCard(
                     manifest = manifest,
                     warnings = ready.warnings.filter { it.contains(manifest.id) },
                     onUninstall = if (manifest.engine == "dex") {
                         { onUninstall(manifest) }
+                    } else {
+                        null
+                    },
+                    // 自定义 Dock 会隐藏默认四 Tab，宿主在控制台提供源管理兜底入口
+                    onManageSources = if (manifest.kind == PluginKind.HOST) {
+                        { onOpenSources(manifest) }
                     } else {
                         null
                     },
