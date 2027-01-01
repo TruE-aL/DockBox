@@ -829,6 +829,19 @@ private object ReaderImageCache {
     }
 
     private suspend fun fetchPageImage(page: ImagePage): PageImage {
+        val loader = page.loader
+        var bytes = if (loader != null) {
+            loader.invoke() ?: error("图片加载失败")
+        } else {
+            downloadImageBytes(page)
+        }
+        page.transform?.let { transform ->
+            bytes = transform(bytes) ?: bytes
+        }
+        return decodePermit.withPermit { decodeTiles(bytes) }
+    }
+
+    private fun downloadImageBytes(page: ImagePage): ByteArray {
         val builder = Request.Builder().url(page.url)
         var hasUserAgent = false
         page.headers.forEach { (headerKey, headerValue) ->
@@ -841,11 +854,7 @@ private object ReaderImageCache {
         if (!hasUserAgent) builder.header("User-Agent", DEFAULT_IMAGE_UA)
         return client.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) error("HTTP ${response.code}")
-            var bytes = response.body.bytes()
-            page.transform?.let { transform ->
-                bytes = transform(bytes) ?: bytes
-            }
-            decodePermit.withPermit { decodeTiles(bytes) }
+            response.body.bytes()
         }
     }
 

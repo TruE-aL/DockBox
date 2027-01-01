@@ -158,7 +158,7 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 | `ComicReaderRoute` | 消费 `HostContentViewRequest`：拉取 `source.content`、章节切换、加载/失败重试，并转调 `ComicReaderScreen` |
 | `createComicReaderView` | 返回 `ComposeView`（`DisposeOnDetachedFromWindowOrReleasedFromPool`），复用宿主 classloader 里的 Compose 运行时 |
 | `ComicReaderSettings` | 通过 `PluginContext.config("host.comic.reader_mode")` 读写阅读模式 |
-| `ReaderImageCache` | OkHttp + `LruCache<PageImage>`：支持 `imageHeaders`、`resolveImage`、`ImagePage.transform` / `onLoadFailed`（HTTP/解码失败最多重试 5 次）与当前页 ±1/±2 预加载；下载时移除 `Accept-Encoding`、缺省补默认 User-Agent；长图用 `BitmapRegionDecoder` 切成约 4MB 竖向 strip（JPEG/PNG/WebP，其他格式回退整图切片），单页内存预算约 64MB、宽度上限 2048px，避免超过 GPU 最大纹理尺寸导致的白带/错位 |
+| `ReaderImageCache` | OkHttp + `LruCache<PageImage>`：支持 `imageHeaders`、`resolveImage`、`ImagePage.transform` / `onLoadFailed`（HTTP/解码失败最多重试 5 次）、`ImagePage.loader`（Mihon 走扩展自己的 `HttpSource.getImage(page)`，保证扩展 client 中的图片拦截器——如禁漫的切片还原——生效）与当前页 ±1/±2 预加载；下载时移除 `Accept-Encoding`、缺省补默认 User-Agent；长图用 `BitmapRegionDecoder` 切成约 4MB 竖向 strip（JPEG/PNG/WebP，其他格式回退整图切片），单页内存预算约 64MB、宽度上限 2048px，避免超过 GPU 最大纹理尺寸导致的白带/错位 |
 | Venera `modifyImage` | `VeneraJsEngine.applyModifyImageScript` 在临时 QuickJS 上下文执行 `onImageLoad.modifyImage`（如 JMComic 的区块重排），实现 `Image.empty/copyRange/copyAndRotate90/fillImageAt/fillImageRangeAt` 与宽高查询，结果 PNG 编码回传；先执行 `onResponse` 再执行 `modifyImage` |
 | 手势与绘制 | 页面用 `Canvas` 按 tile 只绘制可见区域并显式按宽高比占位；仅双指缩放或已放大时消费拖动，1x 单指拖动交给 `LazyColumn` / `Pager`，解决长条漫无法上滑；`peek` 让无 `resolveImage` 的源可直接用预加载结果占位 |
 

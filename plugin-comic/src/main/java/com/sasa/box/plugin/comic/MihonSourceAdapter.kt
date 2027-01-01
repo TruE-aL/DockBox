@@ -14,6 +14,7 @@ import com.sasa.box.kernel.model.Capability
 import com.sasa.box.kernel.model.Chapter
 import com.sasa.box.kernel.model.ContentPayload
 import com.sasa.box.kernel.model.ContentType
+import com.sasa.box.kernel.model.ImagePage
 import com.sasa.box.kernel.model.MediaDetail
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.model.PagedResult
@@ -208,22 +209,55 @@ class MihonSourceAdapter(
             }
             val headers = pageHeaders.firstOrNull { it.isNotEmpty() } ?: emptyMap()
 
-            // 内容过滤可能剔除图片，保留 url 与每页请求头的一一对应
+            // 内容过滤可能剔除图片，保留 url 与原始页面的一一对应
             val filteredUrls = filterImages(imageUrls)
-            val queues = HashMap<String, java.util.ArrayDeque<Map<String, String>>>()
+            val queues = HashMap<String, java.util.ArrayDeque<Int>>()
             imageUrls.forEachIndexed { index, url ->
-                queues.getOrPut(url) { java.util.ArrayDeque() }.addLast(pageHeaders[index])
+                queues.getOrPut(url) { java.util.ArrayDeque() }.addLast(index)
             }
-            val filteredHeaders = filteredUrls.map { url ->
+            val filteredPageIndices = filteredUrls.map { url ->
                 val queue = queues[url]
-                if (queue != null && queue.isNotEmpty()) queue.removeFirst() else headers
+                if (queue != null && queue.isNotEmpty()) queue.removeFirst() else -1
+            }
+            val filteredHeaders = filteredPageIndices.map { pageIndex ->
+                if (pageIndex >= 0) pageHeaders.getOrElse(pageIndex) { headers } else headers
             }
 
+            val httpSource = source as? HttpSource
+            if (httpSource == null) {
+                return@sourceCall ContentPayload.Images(
+                    urls = filteredUrls,
+                    headers = headers,
+                    needProxy = headers.isNotEmpty(),
+                    imageHeaders = filteredHeaders,
+                )
+            }
+
+            // 走扩展自己的 HttpSource.getImage(page)：扩展的 OkHttpClient 里通常挂了
+            // 图片拦截器（如禁漫的图片切片还原、防盗链、登录态），
+            // 绕开它直接用阅读器的 client 下载 url 只能拿到未处理的原始图片。
+            val resolve: suspend (Int) -> ImagePage? = { index ->
+                val url = filteredUrls.getOrNull(index).orEmpty()
+                val pageIndex = filteredPageIndices.getOrNull(index) ?: -1
+                val page = pages.getOrNull(pageIndex)
+                val loader: (suspend () -> ByteArray?)? = page?.let { target ->
+                    {
+                        if (target.imageUrl.isNullOrBlank()) target.imageUrl = url
+                        httpSource.getImage(target).use { response -> response.body.bytes() }
+                    }
+                }
+                ImagePage(
+                    url = url,
+                    headers = filteredHeaders.getOrNull(index) ?: headers,
+                    loader = loader,
+                )
+            }
             ContentPayload.Images(
                 urls = filteredUrls,
                 headers = headers,
                 needProxy = headers.isNotEmpty(),
                 imageHeaders = filteredHeaders,
+                resolveImage = resolve,
             )
         }
 

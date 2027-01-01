@@ -23,6 +23,12 @@ data class ImagePage(
      * 返回新的页面配置后由阅读器重新请求，多次失败会沿链继续调用。
      */
     val onLoadFailed: (suspend () -> ImagePage?)? = null,
+    /**
+     * 可选的原始字节加载器：非空时阅读器直接调用它获取图片字节，
+     * 不再用 [url] 自行发请求。用于源自己的 HTTP 客户端带有拦截器
+     * （例如 Mihon 扩展的图片解扰/防盗链拦截器）的场景。
+     */
+    val loader: (suspend () -> ByteArray?)? = null,
 )
 
 sealed class ContentPayload {
