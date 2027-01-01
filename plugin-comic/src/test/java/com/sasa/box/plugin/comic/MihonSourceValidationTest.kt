@@ -15,8 +15,11 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -86,6 +89,8 @@ class MihonSourceValidationTest {
                 "/manga/1" -> DETAIL_HTML
                 "/manga/1/chapters" -> CHAPTERS_HTML
                 "/chapter/1" -> "$baseUrl/p/1.jpg\n$baseUrl/p/2.jpg"
+                "/p/1.jpg" -> "IMG-1"
+                "/p/2.jpg" -> "IMG-2"
                 else -> null
             }
             if (body == null) {
@@ -152,6 +157,15 @@ class MihonSourceValidationTest {
             payload.headers.entries.firstOrNull { it.key.equals("Referer", ignoreCase = true) }?.value,
         )
         assertTrue(payload.needProxy)
+
+        // 图片字节必须经扩展自己的 client（HttpSource.getImage）获取，
+        // 这样扩展挂在 client 上的图片拦截器（如禁漫的图片切片还原）才会生效。
+        val resolved = payload.resolveImage?.invoke(0)
+        assertNotNull(resolved)
+        assertEquals("$baseUrl/p/1.jpg", resolved!!.url)
+        val loader = resolved.loader
+        assertNotNull(loader)
+        assertEquals("1-GMI", loader!!().toString(Charsets.UTF_8))
     }
 
     @Test
@@ -207,6 +221,24 @@ class MihonSourceValidationTest {
         override val lang: String = "zh"
         override val iconUrl: String = ""
         override val baseUrl: String = base
+
+        /** 模拟扩展在 client 上挂的图片拦截器（如 Mihon 的图片解扰拦截器）。 */
+        override val client: OkHttpClient by lazy {
+            network.client.newBuilder()
+                .addInterceptor { chain ->
+                    val request = chain.request()
+                    val response = chain.proceed(request)
+                    if (request.url.encodedPath.startsWith("/p/")) {
+                        val original = response.body.bytes()
+                        response.newBuilder()
+                            .body(original.reversedArray().toResponseBody("image/jpeg".toMediaType()))
+                            .build()
+                    } else {
+                        response
+                    }
+                }
+                .build()
+        }
 
         override fun popularMangaRequest(page: Int): Request =
             Request.Builder().url("$baseUrl/popular?page=$page").build()
