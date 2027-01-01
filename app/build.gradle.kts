@@ -110,6 +110,8 @@ dependencies {
     implementation(libs.okhttp.zstd)
     implementation(libs.okhttp.logging)
     implementation(libs.androidx.preference)
+    // Venera JS 源引擎：宿主提供 QuickJS native 与 Java 封装，漫画插件经父 classloader 使用
+    implementation(libs.quickjs.wrapper.android)
 
     // 内容消费层：视频/音频播放器
     implementation(libs.media3.exoplayer)

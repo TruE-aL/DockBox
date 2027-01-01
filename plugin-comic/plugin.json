@@ -1,10 +1,10 @@
 {
   "id": "host.comic",
   "name": "漫画",
-  "version": "1.3.0",
+  "version": "1.5.0",
   "kind": "HOST",
   "contentType": "COMIC",
-  "description": "漫画阅读。内置 Mihon 扩展仓库与网络导入，支持 Mihon 源 APK 与 Legado 漫画源。",
+  "description": "漫画阅读。支持 Mihon 源 APK、Venera JS 源与 Legado 源，内置 Mihon / Venera 官方源仓库与源登录。",
   "author": "DockBox",
   "engine": "dex",
   "entryClass": "com.sasa.box.plugin.comic.ComicHostPlugin",

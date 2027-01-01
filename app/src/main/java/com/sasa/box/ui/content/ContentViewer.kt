@@ -67,6 +67,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.sasa.box.kernel.model.Chapter
 import com.sasa.box.kernel.model.ContentPayload
+import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.source.ContentSource
 import kotlinx.coroutines.Dispatchers
@@ -115,11 +116,15 @@ private suspend fun loadBitmap(url: String, headers: Map<String, String>): Image
 
 /** 列表 / 详情里的封面图。 */
 @Composable
-fun CoverImage(url: String, modifier: Modifier = Modifier) {
-    var state by remember(url) { mutableStateOf<BitmapState>(BitmapState.Loading) }
-    LaunchedEffect(url) {
+fun CoverImage(
+    url: String,
+    modifier: Modifier = Modifier,
+    headers: Map<String, String> = emptyMap(),
+) {
+    var state by remember(url, headers) { mutableStateOf<BitmapState>(BitmapState.Loading) }
+    LaunchedEffect(url, headers) {
         state = BitmapState.Loading
-        state = runCatching { withContext(Dispatchers.IO) { loadBitmap(url, emptyMap()) } }
+        state = runCatching { withContext(Dispatchers.IO) { loadBitmap(url, headers) } }
             .fold({ BitmapState.Ready(it) }, { BitmapState.Failed })
     }
     when (val current = state) {
@@ -158,8 +163,9 @@ fun ContentViewerDialog(
     var loading by remember(source.id, item.id, chapter?.id) { mutableStateOf(true) }
     var error by remember(source.id, item.id, chapter?.id) { mutableStateOf<String?>(null) }
     var payload by remember(source.id, item.id, chapter?.id) { mutableStateOf<ContentPayload?>(null) }
+    var reload by remember(source.id, item.id, chapter?.id) { mutableStateOf(0) }
 
-    LaunchedEffect(source.id, item.id, chapter?.id) {
+    LaunchedEffect(source.id, item.id, chapter?.id, reload) {
         if (chapter == null) {
             payload = ContentPayload.Empty
             error = null
@@ -179,6 +185,11 @@ fun ContentViewerDialog(
         loading = false
     }
 
+    val isComicReader = source.contentType == ContentType.COMIC && when (payload) {
+        null, ContentPayload.Empty, is ContentPayload.Images -> true
+        else -> false
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -187,7 +198,32 @@ fun ContentViewerDialog(
         ),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize()) {
+            if (isComicReader) {
+                key(chapter?.id ?: "empty") {
+                    ComicReaderScreen(
+                        payload = (payload as? ContentPayload.Images)
+                            ?: ContentPayload.Images(emptyList()),
+                        itemTitle = item.title,
+                        chapterTitle = chapter?.title.orEmpty(),
+                        chapterPosition = if (chapters.size > 1) "${index + 1}/${chapters.size}" else null,
+                        loading = loading,
+                        error = error,
+                        onRetry = { reload += 1 },
+                        onBack = onDismiss,
+                        onPreviousChapter = if (index > 0) {
+                            { index -= 1 }
+                        } else {
+                            null
+                        },
+                        onNextChapter = if (index < chapters.lastIndex) {
+                            { index += 1 }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -252,9 +288,11 @@ fun ContentViewerDialog(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
+                            Button(onClick = { reload += 1 }) { Text("重试") }
                         }
                         else -> PayloadView(payload ?: ContentPayload.Empty)
                     }
+                }
                 }
             }
         }

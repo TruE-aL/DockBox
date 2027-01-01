@@ -10,6 +10,7 @@ import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.kernel.source.SourceConfig
 import com.sasa.box.kernel.source.SourceFactory
 import com.sasa.box.kernel.source.SourceRepository
+import com.sasa.box.plugin.comic.venera.VeneraSourceFactory
 import dalvik.system.DexClassLoader
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory as MihonSourceFactoryApi
@@ -22,9 +23,10 @@ import java.lang.reflect.Modifier
 /**
  * 漫画主插件。
  *
- * 提供两条源接入通道：
+ * 提供源接入通道：
  * 1. **Mihon 源 APK**（engine = "mihon"）：零转换，直接 DexClassLoader 加载
- * 2. **Legado 漫画源 JSON**（engine = "legado"）：规则引擎解析
+ * 2. **Venera JS 源**（engine = "venera"）：QuickJS 运行 Venera ComicSource
+ * 3. **Legado 漫画源 JSON**（engine = "legado"）：规则引擎解析
  *
  * 它声明了全部标准扩展点，所以翻译、图片增强、去广告等子插件都能挂上来。
  */
@@ -33,10 +35,10 @@ class ComicHostPlugin : HostPlugin {
     override val manifest = PluginManifest(
         id = "host.comic",
         name = "漫画",
-        version = "1.3.0",
+        version = "1.5.0",
         kind = PluginKind.HOST,
         contentType = ContentType.COMIC,
-        description = "漫画阅读。内置 Mihon 扩展仓库与网络导入，支持 Mihon 源 APK 与 Legado 漫画源。",
+        description = "漫画阅读。支持 Mihon 源 APK、Venera JS 源与 Legado 源，内置 Mihon / Venera 官方源仓库与源登录。",
         author = "DockBox",
         engine = "dex",
         entryClass = "com.sasa.box.plugin.comic.ComicHostPlugin",
@@ -46,6 +48,7 @@ class ComicHostPlugin : HostPlugin {
 
     private var kernelContext: PluginContext? = null
     private var mihonLoader: MihonSourceLoader? = null
+    private var veneraFactory: VeneraSourceFactory? = null
     private var factories: List<SourceFactory> = emptyList()
 
     override val sourceFactories: List<SourceFactory> get() = factories
@@ -60,7 +63,9 @@ class ComicHostPlugin : HostPlugin {
             .absolutePath
         val loader = MihonSourceLoader(sourceRoot, context)
         mihonLoader = loader
-        factories = listOf(MihonSourceFactory(loader))
+        val venera = VeneraSourceFactory(context)
+        veneraFactory = venera
+        factories = listOf(MihonSourceFactory(loader), venera)
         factories.forEach { context.registerSourceFactory(it) }
         context.log(manifest.id, "漫画主插件已安装")
     }
@@ -68,8 +73,10 @@ class ComicHostPlugin : HostPlugin {
     override fun onUninstall() {
         mihonLoader?.closeAll()
         mihonLoader = null
+        veneraFactory?.closeAll()
+        veneraFactory = null
         factories = emptyList()
-        kernelContext?.log(manifest.id, "漫画主插件卸载")
+        kernelContext?.log(manifest.id, "漫画插件卸载")
     }
 
     /** 暴露给 UI：列出已加载的 Mihon 源 */

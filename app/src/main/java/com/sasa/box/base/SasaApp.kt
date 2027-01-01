@@ -3,6 +3,7 @@ package com.sasa.box.base
 import android.app.Application
 import android.util.Log
 import com.sasa.box.plugin.PluginBootstrap
+import com.whl.quickjs.android.QuickJSLoader
 
 /**
  * DockBox Application。
@@ -17,6 +18,9 @@ class SasaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // QuickJS native 库由宿主进程加载一次；漫画插件里的 Venera JS 源依赖它
+        runCatching { QuickJSLoader.init() }
+            .onFailure { Log.e("DockBox/App", "QuickJS 初始化失败", it) }
 
         Thread({
             runCatching { PluginBootstrap.init(this) }

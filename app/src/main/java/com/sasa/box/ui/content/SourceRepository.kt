@@ -171,6 +171,15 @@ object SourceRepository {
             if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
                 return@withContext Outcome(false, "请输入 http/https 开头的地址")
             }
+            if (engine == "venera") {
+                val text = runCatching { downloadText(trimmed) }.getOrElse { error ->
+                    return@withContext Outcome(
+                        false,
+                        "下载失败：${error.message ?: error.javaClass.simpleName}",
+                    )
+                }
+                return@withContext importRaw(hostId, "venera", text)
+            }
             if (engine != "mihon") {
                 return@withContext importRaw(hostId, engine, trimmed)
             }
@@ -220,11 +229,14 @@ object SourceRepository {
         val apkUrl: String,
         val sources: List<String> = emptyList(),
         val nsfw: Boolean = false,
+        val engine: String = "mihon",
+        val description: String = "",
     )
 
     data class RemoteExtensionRepo(
         val name: String,
         val entries: List<RemoteExtension>,
+        val engine: String = "mihon",
     )
 
     /**
@@ -254,9 +266,23 @@ object SourceRepository {
         Result.failure(lastError ?: IllegalStateException("仓库加载失败"))
     }
 
-    /** 从仓库条目下载 APK 并导入漫画源工厂。 */
+    /** 从仓库条目下载源并导入对应工厂：Mihon 装 APK，Venera 装 JS 脚本。 */
     suspend fun importFromRepository(hostId: String, entry: RemoteExtension): Outcome =
         withContext(Dispatchers.IO) {
+            if (entry.engine == "venera") {
+                val script = runCatching { downloadText(entry.apkUrl) }.getOrElse { error ->
+                    return@withContext Outcome(
+                        false,
+                        "下载失败：${error.message ?: error.javaClass.simpleName}",
+                    )
+                }
+                val outcome = importRaw(hostId, "venera", script)
+                return@withContext if (outcome.ok) {
+                    Outcome(true, "已安装 ${entry.name}（${outcome.count} 个源）", outcome.count)
+                } else {
+                    outcome
+                }
+            }
             val context = appContext ?: return@withContext Outcome(false, "内核尚未就绪")
             val dir = File(context.filesDir, "mihon-sources").apply { mkdirs() }
             val target = File(dir, "${System.currentTimeMillis()}-${urlFileName(entry.apkUrl)}")
@@ -335,11 +361,50 @@ object SourceRepository {
             return RemoteExtensionRepo(
                 name = obj.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: "扩展仓库",
                 entries = entries,
+                engine = "mihon",
             )
         }
         if (root.isJsonArray) {
             val baseDir = indexUrl.substringBeforeLast('/', "") + "/"
-            val entries = root.asJsonArray.mapNotNull { element ->
+            val array = root.asJsonArray
+            val isVeneraRepo = array.any { element ->
+                val item = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@any false
+                item.has("fileName") || (item.has("key") && !item.has("pkg") && !item.has("apk"))
+            }
+            if (isVeneraRepo) {
+                val entries = array.mapNotNull { element ->
+                    val item = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                    val fileName = item.get("fileName")?.takeIf { it.isJsonPrimitive }?.asString
+                        ?: return@mapNotNull null
+                    val key = item.get("key")?.takeIf { it.isJsonPrimitive }?.asString
+                        ?.takeIf { it.isNotBlank() }
+                        ?: fileName.removeSuffix(".js")
+                    val downloadUrl = if (fileName.startsWith("http://") || fileName.startsWith("https://")) {
+                        fileName
+                    } else {
+                        baseDir + fileName
+                    }
+                    RemoteExtension(
+                        name = item.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: key,
+                        packageName = key,
+                        lang = "Venera",
+                        version = item.get("version")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
+                        apkUrl = downloadUrl,
+                        sources = emptyList(),
+                        nsfw = false,
+                        engine = "venera",
+                        description = item.get("description")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
+                    )
+                }
+                val host = runCatching { java.net.URI(indexUrl).host }.getOrNull() ?: "Venera 源仓库"
+                val repoName = if (indexUrl.contains("venera-configs", ignoreCase = true)) {
+                    "Venera 官方源仓库"
+                } else {
+                    host
+                }
+                return RemoteExtensionRepo(name = repoName, entries = entries, engine = "venera")
+            }
+            val entries = array.mapNotNull { element ->
                 val item = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
                 val apkField = item.get("apk")?.takeIf { it.isJsonPrimitive }?.asString ?: return@mapNotNull null
                 val apkUrl = when {

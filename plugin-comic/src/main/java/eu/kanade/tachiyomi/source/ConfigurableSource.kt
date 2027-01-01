@@ -1,7 +1,9 @@
 package eu.kanade.tachiyomi.source
 
+import android.content.Context
 import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
+import uy.kohesive.injekt.MihonInjektHolder
 
 /**
  * 可配置源。
@@ -22,12 +24,22 @@ fun ConfigurableSource.sourcePreferences(): SharedPreferences = getSourcePrefere
 
 fun sourcePreferences(key: String): SharedPreferences = MihonCompatPrefs.of(key)
 
+/** 按源 id 直接取持久化偏好（不要求源实现 ConfigurableSource）。 */
+fun persistedSourcePreferences(id: Long): SharedPreferences = MihonCompatPrefs.of("source_$id")
+
 internal object MihonCompatPrefs {
     private val stores = mutableMapOf<String, InMemorySharedPreferences>()
 
     @Synchronized
-    fun of(key: String): SharedPreferences =
-        stores.getOrPut(key) { InMemorySharedPreferences() }
+    fun of(key: String): SharedPreferences {
+        val context: Context? = MihonInjektHolder.appContext
+        if (context != null) {
+            // 写入宿主私有目录，重启后扩展仍能读回账号/密码等登录配置
+            return context.getSharedPreferences("dockbox_mihon_$key", Context.MODE_PRIVATE)
+        }
+        // JVM 单测没有 Android Context，退回内存实现
+        return stores.getOrPut(key) { InMemorySharedPreferences() }
+    }
 }
 
 internal class InMemorySharedPreferences : SharedPreferences {

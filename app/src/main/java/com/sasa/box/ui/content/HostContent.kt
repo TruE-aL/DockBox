@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -259,7 +260,11 @@ private fun MediaCard(
         ) {
             val cover = item.cover
             if (!cover.isNullOrBlank()) {
-                CoverImage(url = cover, modifier = Modifier.fillMaxSize())
+                CoverImage(
+                    url = cover,
+                    modifier = Modifier.fillMaxSize(),
+                    headers = item.coverHeaders,
+                )
             } else {
                 Icon(
                     imageVector = Icons.Default.MenuBook,
@@ -425,7 +430,11 @@ fun HostSearchTab(
                             ) {
                                 val cover = item.cover
                                 if (!cover.isNullOrBlank()) {
-                                    CoverImage(url = cover, modifier = Modifier.fillMaxSize())
+                                    CoverImage(
+                                        url = cover,
+                                        modifier = Modifier.fillMaxSize(),
+                                        headers = item.coverHeaders,
+                                    )
                                 }
                             }
                             Spacer(Modifier.width(12.dp))
@@ -505,6 +514,8 @@ fun HostSourcesTab(
     var repoCustomUrl by remember { mutableStateOf("") }
     var repoQuery by remember { mutableStateOf("") }
     var repoInstalling by remember { mutableStateOf<String?>(null) }
+    var repoEngine by remember { mutableStateOf("mihon") }
+    var settingsSource by remember { mutableStateOf<ContentSource?>(null) }
 
     fun loadRepository(url: String, mirror: String?) {
         repoLoading = true
@@ -512,8 +523,10 @@ fun HostSourcesTab(
         scope.launch {
             val result = SourceRepository.fetchExtensionRepo(url, mirror)
             repoLoading = false
-            result.onSuccess { repoData = it }
-                .onFailure { repoError = it.message ?: "仓库加载失败" }
+            result.onSuccess {
+                repoData = it
+                repoEngine = it.engine
+            }.onFailure { repoError = it.message ?: "仓库加载失败" }
         }
     }
 
@@ -535,7 +548,7 @@ fun HostSourcesTab(
 
     fun startImport(engine: String) {
         if (importing) return
-        if (engine == "mihon" || engine == "legado") {
+        if (engine == "mihon" || engine == "legado" || engine == "venera") {
             pendingEngine = engine
             fileLauncher.launch(arrayOf("*/*"))
         } else {
@@ -577,12 +590,14 @@ fun HostSourcesTab(
                             val defaultRepo = runCatching { factory.defaultRepository }.getOrNull()
                             val label = when (factory.engine) {
                                 "mihon" -> "Mihon 源 APK"
+                                "venera" -> "Venera 源 JS"
                                 "legado" -> "Legado 书源 JSON"
                                 "hipy" -> "hipy / CatVod 源"
                                 else -> factory.engine
                             }
                             val hint = when (factory.engine) {
                                 "mihon" -> "选择源 APK 文件，或输入 APK 的下载地址"
+                                "venera" -> "选择源 JS 文件，或输入脚本地址 / 官方仓库"
                                 "legado" -> "选择书源 JSON 文件，或输入订阅地址"
                                 "hipy" -> "输入源地址 / 本地脚本路径 / 内联代码"
                                 else -> "输入 ${factory.engine} 源配置"
@@ -613,7 +628,10 @@ fun HostSourcesTab(
                                             Modifier.size(18.dp),
                                             strokeWidth = 2.dp,
                                         )
-                                    } else if (factory.engine == "mihon" || factory.engine == "legado") {
+                                    } else if (factory.engine == "mihon" ||
+                                        factory.engine == "legado" ||
+                                        factory.engine == "venera"
+                                    ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             TextButton(onClick = { startImport(factory.engine) }) {
                                                 Text("文件")
@@ -626,14 +644,16 @@ fun HostSourcesTab(
                                             ) {
                                                 Text("网络")
                                             }
-                                            if (factory.engine == "mihon" && defaultRepo != null) {
+                                            if (defaultRepo != null) {
                                                 TextButton(
                                                     onClick = {
                                                         repoOpen = true
                                                         repoQuery = ""
                                                         repoCustomUrl = ""
                                                         repoError = null
-                                                        if (repoData == null) {
+                                                        repoEngine = factory.engine
+                                                        if (repoData == null || repoData?.engine != factory.engine) {
+                                                            repoData = null
                                                             loadRepository(defaultRepo.indexUrl, defaultRepo.mirrorUrl)
                                                         }
                                                     },
@@ -714,6 +734,9 @@ fun HostSourcesTab(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            IconButton(onClick = { settingsSource = source }) {
+                                Icon(Icons.Default.Settings, contentDescription = "源设置与登录")
+                            }
                             IconButton(
                                 onClick = {
                                     SourceRepository.remove(source.id)
@@ -734,33 +757,50 @@ fun HostSourcesTab(
     }
 
     urlEngine?.let { engine ->
-        val isComic = engine == "mihon"
+        val isMihon = engine == "mihon"
+        val isVenera = engine == "venera"
         AlertDialog(
             onDismissRequest = { if (!importing) urlEngine = null },
-            title = { Text(if (isComic) "从网络导入漫画源" else "从网络导入书源") },
+            title = {
+                Text(
+                    when {
+                        isMihon -> "从网络导入 Mihon 源"
+                        isVenera -> "从网络导入 Venera 源"
+                        else -> "从网络导入书源"
+                    },
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = urlValue,
                         onValueChange = { urlValue = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text(if (isComic) "APK 下载地址" else "书源订阅地址") },
+                        label = {
+                            Text(
+                                when {
+                                    isMihon -> "APK 下载地址"
+                                    isVenera -> "JS 脚本地址"
+                                    else -> "书源订阅地址"
+                                },
+                            )
+                        },
                         placeholder = {
                             Text(
-                                if (isComic) {
-                                    "https://example.com/source.apk"
-                                } else {
-                                    "https://example.com/sources.json"
+                                when {
+                                    isMihon -> "https://example.com/source.apk"
+                                    isVenera -> "https://example.com/copy_manga.js"
+                                    else -> "https://example.com/sources.json"
                                 },
                             )
                         },
                         singleLine = true,
                     )
                     Text(
-                        text = if (isComic) {
-                            "APK 会下载到应用私有目录，下载完成后立即加载；需要 arm64 可用且兼容当前 Mihon 兼容层。"
-                        } else {
-                            "从该地址拉取书源 JSON 并导入。"
+                        text = when {
+                            isMihon -> "APK 会下载到应用私有目录，下载完成后立即加载；需要 arm64 可用且兼容当前 Mihon 兼容层。"
+                            isVenera -> "下载 Venera ComicSource JS 脚本并导入；脚本会保存到应用私有目录，离线也能恢复。"
+                            else -> "从该地址拉取书源 JSON 并导入。"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -824,9 +864,12 @@ fun HostSourcesTab(
     }
 
     if (repoOpen) {
-        val defaultRepo = factories.firstOrNull { it.engine == "mihon" }
-            ?.let { runCatching { it.defaultRepository }.getOrNull() }
         val repo = repoData
+        val activeEngine = repo?.engine ?: repoEngine
+        val defaultRepo = factories.firstOrNull { it.engine == activeEngine }
+            ?.let { runCatching { it.defaultRepository }.getOrNull() }
+            ?: factories.firstOrNull { it.engine == "mihon" }
+                ?.let { runCatching { it.defaultRepository }.getOrNull() }
         val query = repoQuery.trim().lowercase()
         val filtered = if (repo == null) {
             emptyList()
@@ -836,6 +879,7 @@ fun HostSourcesTab(
             repo.entries.filter { entry ->
                 entry.name.lowercase().contains(query) ||
                     entry.lang.lowercase().contains(query) ||
+                    entry.description.lowercase().contains(query) ||
                     entry.sources.any { it.lowercase().contains(query) }
             }
         }
@@ -924,7 +968,7 @@ fun HostSourcesTab(
                     }
                     if (repo != null && repo.entries.isNotEmpty()) {
                         Text(
-                            text = "${repo.name} · 共 ${repo.entries.size} 个扩展，匹配 ${filtered.size} 个",
+                            text = "${repo.name} · 共 ${repo.entries.size} 个源，匹配 ${filtered.size} 个",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -932,18 +976,24 @@ fun HostSourcesTab(
                             value = repoQuery,
                             onValueChange = { repoQuery = it },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text("搜索扩展名称 / 语言") },
+                            label = { Text("搜索源名称 / 语言 / 描述") },
                             singleLine = true,
                         )
                         LazyColumn(
                             modifier = Modifier.fillMaxWidth().height(320.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            listItems(filtered, key = { entry -> entry.packageName.ifBlank { entry.apkUrl } }) { entry ->
+                            listItems(filtered, key = { entry -> "${entry.engine}:${entry.packageName.ifBlank { entry.apkUrl }}" }) { entry ->
                                 val installingEntry = repoInstalling == entry.apkUrl
                                 val installed = sources.any { src ->
-                                    src.meta.engine == "mihon" &&
-                                        (src.name == entry.name || src.name in entry.sources)
+                                    if (src.meta.engine != entry.engine) {
+                                        false
+                                    } else if (entry.engine == "venera") {
+                                        src.meta.extra["sourceKey"] == entry.packageName ||
+                                            src.name == entry.name
+                                    } else {
+                                        src.name == entry.name || src.name in entry.sources
+                                    }
                                 }
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
@@ -964,10 +1014,16 @@ fun HostSourcesTab(
                                             )
                                             Text(
                                                 text = buildString {
-                                                    append(entry.lang.ifBlank { "?" })
+                                                    append(
+                                                        entry.lang.ifBlank {
+                                                            if (entry.engine == "venera") "Venera" else "?"
+                                                        },
+                                                    )
                                                     if (entry.version.isNotBlank()) append(" · v${entry.version}")
                                                     if (entry.nsfw) append(" · NSFW")
-                                                    if (entry.sources.isNotEmpty()) {
+                                                    if (entry.engine == "venera" && entry.description.isNotBlank()) {
+                                                        append(" · ${entry.description}")
+                                                    } else if (entry.sources.isNotEmpty()) {
                                                         append(" · ${entry.sources.take(2).joinToString("/")}")
                                                     }
                                                 },
@@ -1002,7 +1058,7 @@ fun HostSourcesTab(
                         }
                     } else if (!repoLoading && repoError == null && repo != null) {
                         Text(
-                            text = "仓库里没有可安装的扩展",
+                            text = "仓库里没有可安装的源",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1019,6 +1075,13 @@ fun HostSourcesTab(
                 }
             }
         }
+    }
+
+    settingsSource?.let { source ->
+        SourceSettingsDialog(
+            source = source,
+            onDismiss = { settingsSource = null },
+        )
     }
 }
 
@@ -1158,6 +1221,7 @@ fun ContentDetailDialog(
                                             CoverImage(
                                                 url = cover,
                                                 modifier = Modifier.fillMaxSize(),
+                                                headers = shown.coverHeaders,
                                             )
                                         }
                                     }

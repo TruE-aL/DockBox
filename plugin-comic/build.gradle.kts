@@ -87,12 +87,16 @@ dependencies {
     compileOnly(libs.rxjava)
     compileOnly(libs.kotlinx.serialization.json)
     compileOnly(libs.androidx.preference)
+    // QuickJS Java 封装：native 库与 QuickJSLoader 在宿主 APK 中初始化，
+    // 插件仅通过宿主 classloader 使用 com.whl.quickjs.wrapper.* 类。
+    compileOnly(libs.quickjs.wrapper.java)
     testImplementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.okhttp)
     testImplementation(libs.jsoup)
     testImplementation(libs.rxjava)
     testImplementation(libs.kotlinx.serialization.json)
     testImplementation(libs.androidx.preference)
+    testImplementation(libs.quickjs.wrapper.java)
     testImplementation(libs.junit)
 }
 

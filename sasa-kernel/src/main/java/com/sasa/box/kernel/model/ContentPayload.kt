@@ -10,6 +10,16 @@ package com.sasa.box.kernel.model
  * - [Audio]  → 音乐模块交给音频播放器
  * - [Web]    → 兜底，交给 WebView
  */
+/**
+ * 解析后的单张图片：最终地址、请求头，以及可选的内容变换（如解密）。
+ */
+data class ImagePage(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    /** 对下载到的原始字节做变换（例如 AES 解密），返回处理后的图片字节 */
+    val transform: (suspend (ByteArray) -> ByteArray?)? = null,
+)
+
 sealed class ContentPayload {
     /** 直链或带请求头的播放地址 */
     data class Video(
@@ -30,6 +40,13 @@ sealed class ContentPayload {
         val captions: List<String> = emptyList(),
         /** 是否需要在本地起代理 */
         val needProxy: Boolean = false,
+        /** 每张图独立的请求头，与 urls 一一对应；为空时回退到 [headers] */
+        val imageHeaders: List<Map<String, String>> = emptyList(),
+        /**
+         * 可选：按需解析第 index 张图片的最终地址与请求头。
+         * 用于源必须逐页请求才能换取图片直链或解密配置的场景（如 Venera 的 onImageLoad）。
+         */
+        val resolveImage: (suspend (index: Int) -> ImagePage?)? = null,
     ) : ContentPayload()
 
     /** 纯文本（小说正文 / 简介） */

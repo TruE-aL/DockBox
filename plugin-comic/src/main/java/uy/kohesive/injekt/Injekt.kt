@@ -1,5 +1,6 @@
 package uy.kohesive.injekt
 
+import com.sasa.box.plugin.comic.network.MihonCookieStore
 import kotlinx.serialization.json.Json
 import uy.kohesive.injekt.api.InjektScope
 
@@ -21,6 +22,7 @@ object MihonInjektHolder {
 
     fun install(context: android.content.Context?) {
         appContext = context?.applicationContext ?: context
+        appContext?.let { MihonCookieStore.attach(it) }
     }
 }
 

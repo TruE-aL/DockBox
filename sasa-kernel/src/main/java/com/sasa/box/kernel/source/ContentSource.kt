@@ -89,7 +89,87 @@ interface ContentSource {
 
     /** 便捷判断 */
     fun supports(capability: Capability): Boolean = capability in capabilities
+
+    // ────────────────────────────────────────────────
+    // 源配置与登录（可选能力，默认不支持）
+    // ────────────────────────────────────────────────
+
+    /** 源的设置项（Venera settings / Mihon ConfigurableSource 偏好）。 */
+    suspend fun configFields(): List<SourceField> = emptyList()
+
+    /** 保存单个设置项；返回是否成功。 */
+    suspend fun saveConfigField(key: String, value: String): Boolean = false
+
+    /** 账号与登录状态；返回 null 表示该源不支持账号登录。 */
+    suspend fun accountState(): SourceAccountState? = null
+
+    /** 账号密码登录。 */
+    suspend fun login(username: String, password: String): Result<String>? = null
+
+    /** Cookie / 字段表单登录。 */
+    suspend fun loginWithCookies(values: Map<String, String>): Result<String>? = null
+
+    /** 退出登录。 */
+    suspend fun logout(): Result<Unit>? = null
+
+    /** 网页登录：当前页面是否已满足登录成功条件。 */
+    suspend fun checkWebLogin(url: String, title: String): Boolean = false
+
+    /** 网页登录完成：把 WebView 里拿到的 Cookie 与 localStorage 交给源保存。 */
+    suspend fun completeWebLogin(
+        url: String,
+        cookies: List<Pair<String, String>>,
+        localStorage: Map<String, String>,
+    ): Result<String>? = null
 }
+
+/**
+ * 源的设置项类型。
+ */
+enum class SourceFieldType {
+    TEXT,
+    PASSWORD,
+    MULTILINE,
+    SWITCH,
+    SELECT,
+}
+
+data class SourceFieldOption(
+    val value: String,
+    val label: String,
+)
+
+data class SourceField(
+    val key: String,
+    val title: String,
+    val value: String = "",
+    val summary: String? = null,
+    val type: SourceFieldType = SourceFieldType.TEXT,
+    val options: List<SourceFieldOption> = emptyList(),
+    val group: String? = null,
+    val enabled: Boolean = true,
+)
+
+enum class SourceLoginMethod {
+    PASSWORD,
+    COOKIES,
+    WEBVIEW,
+}
+
+/**
+ * 源账号配置。登录方式可同时存在（Venera 同时支持密码 / Cookie / WebView）。
+ *
+ * @property loggedIn 当前是否已登录；null 表示无法判断（例如仅提供 Cookie 登录的 Mihon 源）
+ * @property webLoginUrl 网页登录入口地址（Venera loginWithWebview.url 或 Mihon 的 baseUrl）
+ */
+data class SourceAccountState(
+    val loggedIn: Boolean? = null,
+    val methods: List<SourceLoginMethod> = emptyList(),
+    val cookieFields: List<String> = emptyList(),
+    val webLoginUrl: String? = null,
+    val registerUrl: String? = null,
+    val username: String? = null,
+)
 
 /**
  * 源仓库描述。UI 可据此提供“官方仓库”入口，由宿主下载索引并浏览安装。

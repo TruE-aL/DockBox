@@ -1,11 +1,10 @@
 package eu.kanade.tachiyomi.network
 
+import com.sasa.box.plugin.comic.network.MihonCookieJar
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
-import okhttp3.Cookie
 import okhttp3.CookieJar
-import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -20,19 +19,7 @@ import java.util.concurrent.TimeUnit
  */
 class NetworkHelper {
 
-    val cookieJar: CookieJar = object : CookieJar {
-        private val cookies = mutableListOf<Cookie>()
-
-        @Synchronized
-        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-            this.cookies.removeAll { old -> cookies.any { it.name == old.name && it.domain == old.domain } }
-            this.cookies.addAll(cookies)
-        }
-
-        @Synchronized
-        override fun loadForRequest(url: HttpUrl): List<Cookie> =
-            cookies.filter { it.matches(url) }
-    }
+    val cookieJar: CookieJar get() = MihonCookieJar
 
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()

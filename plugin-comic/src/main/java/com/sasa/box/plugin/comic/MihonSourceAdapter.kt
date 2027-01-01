@@ -1,5 +1,14 @@
 package com.sasa.box.plugin.comic
 
+import android.annotation.SuppressLint
+import androidx.preference.EditTextPreference
+import androidx.preference.ListPreference
+import androidx.preference.Preference
+import androidx.preference.PreferenceDataStore
+import androidx.preference.PreferenceGroup
+import androidx.preference.PreferenceManager
+import androidx.preference.PreferenceScreen
+import androidx.preference.TwoStatePreference
 import com.sasa.box.kernel.extension.StandardExtensions
 import com.sasa.box.kernel.model.Capability
 import com.sasa.box.kernel.model.Chapter
@@ -10,14 +19,26 @@ import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.model.PagedResult
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.source.ContentSource
+import com.sasa.box.kernel.source.SourceAccountState
+import com.sasa.box.kernel.source.SourceField
+import com.sasa.box.kernel.source.SourceFieldOption
+import com.sasa.box.kernel.source.SourceFieldType
+import com.sasa.box.kernel.source.SourceLoginMethod
 import com.sasa.box.kernel.source.SourceMeta
+import com.sasa.box.plugin.comic.network.MihonCookieStore
+import android.content.SharedPreferences
+import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.persistedSourcePreferences
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.Request
+import java.util.Locale
 
 /**
  * 把 Mihon 的 [Source] 适配成内核的 [ContentSource]。
@@ -93,7 +114,8 @@ class MihonSourceAdapter(
     }.getOrDefault(PagedResult(emptyList(), page, false))
 
     override suspend fun search(query: String, page: Int): PagedResult<MediaItem> = runCatching {
-        val result = source.getSearchManga(page, query, FilterList())
+        val filters = runCatching { source.getFilterList() }.getOrDefault(FilterList())
+        val result = source.getSearchManga(page, query, filters)
         PagedResult(
             items = result.mangas.map { it.toMediaItem() },
             page = page,
@@ -106,11 +128,14 @@ class MihonSourceAdapter(
             url = itemId
             title = itemId
         }
-        val manga = source.getMangaUpdate(stub, emptyList(), true, false).manga()
+        // 一次请求同时拿到详情与章节，避免详情页加载两次
+        val update = source.getMangaUpdate(stub, emptyList(), true, true)
+        val manga = update.manga()
+        val chapters = update.chapters().mapIndexed { index, ch -> ch.toChapter(index) }
 
         MediaDetail(
             item = manga.toMediaItem(),
-            chapters = emptyList(), // 章节单独拉，见 chapters()
+            chapters = chapters,
             chaptersReversed = false,
             metadata = buildMap {
                 manga.author?.takeIf { it.isNotBlank() }?.let { put("作者", it) }
@@ -130,21 +155,21 @@ class MihonSourceAdapter(
             title = itemId
         }
         source.getMangaUpdate(stub, emptyList(), false, true).chapters()
-            .mapIndexed { index, ch ->
-                Chapter(
-                    // 章节 id 直接用 Mihon 的 url，content() 时还原
-                    id = ch.url,
-                    title = ch.name,
-                    order = index,
-                    group = ch.scanlator,
-                    extra = buildMap {
-                        put("chapterNumber", ch.chapter_number.toString())
-                        put("dateUpload", ch.date_upload.toString())
-                        ch.scanlator?.let { put("scanlator", it) }
-                    },
-                )
-            }
+            .mapIndexed { index, ch -> ch.toChapter(index) }
     }.getOrDefault(emptyList())
+
+    private fun SChapter.toChapter(index: Int): Chapter = Chapter(
+        // 章节 id 直接用 Mihon 的 url，content() 时还原
+        id = url,
+        title = name,
+        order = index,
+        group = scanlator,
+        extra = buildMap {
+            put("chapterNumber", chapter_number.toString())
+            put("dateUpload", date_upload.toString())
+            scanlator?.let { put("scanlator", it) }
+        },
+    )
 
     override suspend fun content(itemId: String, chapterId: String): ContentPayload =
         runCatching {
@@ -162,21 +187,238 @@ class MihonSourceAdapter(
                     ?: page.url
             }
 
-            // 请求头：优先旧接口，其次反射调用 HttpSource.imageRequest(page)，用于防盗链
-            val headers = runCatching {
-                val request = source.getImageRequest(stub)
-                    ?: pages.firstOrNull()?.let { resolveImageRequest(it) }
-                request?.let { req ->
-                    req.headers.names().associateWith { req.header(it) ?: "" }
-                }
-            }.getOrNull() ?: emptyMap()
+            // 请求头：每页优先使用 HttpSource.imageRequest(page)（防盗链 / 登录 Cookie），
+            // 旧接口 getImageRequest(chapter) 作为兜底
+            val chapterRequest = runCatching { source.getImageRequest(stub) }.getOrNull()
+            val pageHeaders = pages.map { page ->
+                runCatching {
+                    val request = resolveImageRequest(page) ?: chapterRequest
+                    request?.headers?.names()?.associateWith { request.header(it) ?: "" }.orEmpty()
+                }.getOrDefault(emptyMap())
+            }
+            val headers = pageHeaders.firstOrNull { it.isNotEmpty() } ?: emptyMap()
 
             ContentPayload.Images(
                 urls = filterImages(imageUrls),
                 headers = headers,
                 needProxy = headers.isNotEmpty(),
+                imageHeaders = pageHeaders,
             )
         }.getOrElse { ContentPayload.Images(emptyList()) }
+
+    // ────────────────────────────────────────────────
+    // 源设置与网页登录（Mihon ConfigurableSource + Cookie 同步）
+    // ────────────────────────────────────────────────
+
+    private val preferenceLock = Any()
+    private var preferenceScreen: PreferenceScreen? = null
+
+    @SuppressLint("RestrictedApi")
+    private fun ensurePreferenceScreen(): PreferenceScreen? {
+        synchronized(preferenceLock) {
+            preferenceScreen?.let { return it }
+            val configurable = source as? ConfigurableSource ?: return null
+            val context = pluginContext?.androidContext() ?: return null
+            return runCatching {
+                val manager = PreferenceManager(context)
+                val sharedPrefs = runCatching { configurable.getSourcePreferences() }.getOrNull()
+                if (sharedPrefs != null) {
+                    manager.preferenceDataStore = SharedPreferencesDataStore(sharedPrefs)
+                }
+                val screen = manager.createPreferenceScreen(context)
+                configurable.setupPreferenceScreen(screen)
+                manager.setPreferences(screen)
+                screen.onAttached()
+                preferenceScreen = screen
+                screen
+            }.onFailure {
+                pluginContext?.log(hostId, "读取 Mihon 源设置失败：${it.message}")
+            }.getOrNull()
+        }
+    }
+
+    @SuppressLint("RestrictedApi")
+    private fun flattenPreferences(
+        group: PreferenceGroup,
+        groupTitle: String?,
+        out: MutableList<Pair<Preference, String?>>,
+    ) {
+        for (index in 0 until group.preferenceCount) {
+            val preference = group.getPreference(index) ?: continue
+            if (!preference.isVisible) continue
+            if (preference is PreferenceGroup) {
+                val title = preference.title?.toString()?.takeIf { it.isNotBlank() } ?: groupTitle
+                flattenPreferences(preference, title, out)
+            } else {
+                out.add(preference to groupTitle)
+            }
+        }
+    }
+
+    private fun findPreference(group: PreferenceGroup, key: String): Preference? {
+        for (index in 0 until group.preferenceCount) {
+            val preference = group.getPreference(index) ?: continue
+            if (preference is PreferenceGroup) {
+                findPreference(preference, key)?.let { return it }
+            } else if (preference.key == key) {
+                return preference
+            }
+        }
+        return null
+    }
+
+    override suspend fun configFields(): List<SourceField> = withContext(Dispatchers.IO) {
+        val screen = ensurePreferenceScreen() ?: return@withContext emptyList()
+        synchronized(preferenceLock) {
+            val preferences = ArrayList<Pair<Preference, String?>>()
+            flattenPreferences(screen, null, preferences)
+            preferences.mapNotNull { (preference, group) ->
+                val key = preference.key?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val title = preference.title?.toString()?.takeIf { it.isNotBlank() } ?: key
+                val summary = when (preference) {
+                    is TwoStatePreference -> {
+                        val on = preference.isChecked
+                        val specific = if (on) preference.summaryOn else preference.summaryOff
+                        specific?.toString()?.takeIf { it.isNotBlank() }
+                            ?: preference.summary?.toString()?.takeIf { it.isNotBlank() }
+                    }
+                    else -> preference.summary?.toString()?.takeIf { it.isNotBlank() }
+                }
+                when (preference) {
+                    is EditTextPreference -> {
+                        val lowerKey = key.lowercase(Locale.ROOT)
+                        val lowerTitle = title.lowercase(Locale.ROOT)
+                        val secret = lowerKey.contains("pass") || lowerKey.contains("pwd") ||
+                            lowerKey.contains("secret") || lowerKey.contains("token") ||
+                            lowerTitle.contains("密码") || lowerTitle.contains("密碼") ||
+                            lowerTitle.contains("password")
+                        SourceField(
+                            key = key,
+                            title = title,
+                            value = preference.text ?: "",
+                            summary = summary,
+                            type = if (secret) SourceFieldType.PASSWORD else SourceFieldType.TEXT,
+                            group = group,
+                            enabled = preference.isEnabled,
+                        )
+                    }
+                    is TwoStatePreference -> SourceField(
+                        key = key,
+                        title = title,
+                        value = preference.isChecked.toString(),
+                        summary = summary,
+                        type = SourceFieldType.SWITCH,
+                        group = group,
+                        enabled = preference.isEnabled,
+                    )
+                    is ListPreference -> {
+                        val entries = preference.entries
+                        val values = preference.entryValues
+                        val options = if (entries != null && values != null) {
+                            values.indices.mapNotNull { index ->
+                                val value = values.getOrNull(index)?.toString() ?: return@mapNotNull null
+                                SourceFieldOption(
+                                    value = value,
+                                    label = entries.getOrNull(index)?.toString() ?: value,
+                                )
+                            }
+                        } else {
+                            emptyList()
+                        }
+                        SourceField(
+                            key = key,
+                            title = title,
+                            value = preference.value ?: "",
+                            summary = summary,
+                            type = SourceFieldType.SELECT,
+                            options = options,
+                            group = group,
+                            enabled = preference.isEnabled,
+                        )
+                    }
+                    else -> null
+                }
+            }
+        }
+    }
+
+    override suspend fun saveConfigField(key: String, value: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val screen = ensurePreferenceScreen() ?: return@withContext false
+            synchronized(preferenceLock) {
+                val preference = findPreference(screen, key) ?: return@withContext false
+                runCatching {
+                    when (preference) {
+                        is EditTextPreference -> {
+                            if (preference.callChangeListener(value)) {
+                                preference.text = value
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        is TwoStatePreference -> {
+                            val target = value == "true" || value == "1"
+                            if (target == preference.isChecked) {
+                                true
+                            } else if (preference.callChangeListener(target)) {
+                                preference.isChecked = target
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        is ListPreference -> {
+                            if (preference.callChangeListener(value)) {
+                                preference.value = value
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                }.getOrDefault(false)
+            }
+        }
+
+    override suspend fun accountState(): SourceAccountState? = withContext(Dispatchers.IO) {
+        val baseUrl = (source as? HttpSource)?.baseUrl
+            ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            ?: return@withContext null
+        val loggedIn = runCatching {
+            persistedSourcePreferences(source.id).getBoolean(LOGIN_FLAG, false)
+        }.getOrDefault(false)
+        SourceAccountState(
+            loggedIn = loggedIn,
+            methods = listOf(SourceLoginMethod.WEBVIEW),
+            webLoginUrl = baseUrl,
+        )
+    }
+
+    override suspend fun logout(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = (source as? HttpSource)?.baseUrl
+            if (!baseUrl.isNullOrBlank()) {
+                MihonCookieStore.jar.deleteForUrl(baseUrl)
+            }
+            persistedSourcePreferences(source.id).edit().remove(LOGIN_FLAG).apply()
+        }.fold({ Result.success(Unit) }, { Result.failure(it) })
+    }
+
+    override suspend fun completeWebLogin(
+        url: String,
+        cookies: List<Pair<String, String>>,
+        localStorage: Map<String, String>,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            MihonCookieStore.jar.addPairs(url, cookies)
+            persistedSourcePreferences(source.id).edit()
+                .putBoolean(LOGIN_FLAG, true)
+                .apply()
+            "已同步登录 Cookie"
+        }.fold({ Result.success(it) }, { Result.failure(it) })
+    }
 
     private fun resolveImageRequest(page: Page): Request? = runCatching {
         val method = HttpSource::class.java.getDeclaredMethod("imageRequest", Page::class.java)
@@ -242,4 +484,56 @@ class MihonSourceAdapter(
         SManga.UPCOMING -> "即将连载"
         else -> "未知"
     }
+
+    companion object {
+        private const val LOGIN_FLAG = "_dockbox_logged_in"
+    }
+}
+
+/**
+ * 把 androidx.preference 的读写转发到扩展自己使用的 SharedPreferences。
+ * 与 Mihon 的 SharedPreferencesDataStore 行为一致。
+ */
+private class SharedPreferencesDataStore(
+    private val preferences: SharedPreferences,
+) : PreferenceDataStore() {
+
+    override fun putString(key: String, value: String?) {
+        preferences.edit().putString(key, value).apply()
+    }
+
+    override fun putStringSet(key: String, values: MutableSet<String>?) {
+        preferences.edit().putStringSet(key, values).apply()
+    }
+
+    override fun putInt(key: String, value: Int) {
+        preferences.edit().putInt(key, value).apply()
+    }
+
+    override fun putLong(key: String, value: Long) {
+        preferences.edit().putLong(key, value).apply()
+    }
+
+    override fun putFloat(key: String, value: Float) {
+        preferences.edit().putFloat(key, value).apply()
+    }
+
+    override fun putBoolean(key: String, value: Boolean) {
+        preferences.edit().putBoolean(key, value).apply()
+    }
+
+    override fun getString(key: String, defValue: String?): String? =
+        preferences.getString(key, defValue)
+
+    override fun getStringSet(key: String, defValues: MutableSet<String>?): MutableSet<String>? =
+        preferences.getStringSet(key, defValues)
+
+    override fun getInt(key: String, defValue: Int): Int = preferences.getInt(key, defValue)
+
+    override fun getLong(key: String, defValue: Long): Long = preferences.getLong(key, defValue)
+
+    override fun getFloat(key: String, defValue: Float): Float = preferences.getFloat(key, defValue)
+
+    override fun getBoolean(key: String, defValue: Boolean): Boolean =
+        preferences.getBoolean(key, defValue)
 }

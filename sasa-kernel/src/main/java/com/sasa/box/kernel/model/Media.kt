@@ -67,6 +67,8 @@ data class MediaItem(
     val extra: Map<String, String> = emptyMap(),
     /** 来源源 ID，便于回跳与去重 */
     val sourceId: String? = null,
+    /** 加载封面图时附带的请求头（防盗链 / 登录 Cookie 等） */
+    val coverHeaders: Map<String, String> = emptyMap(),
 )
 
 /**
