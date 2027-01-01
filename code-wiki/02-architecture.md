@@ -72,6 +72,9 @@ flowchart LR
 - `plugin-novel` 已外置为 `.sasap`（`engine=dex`）：`compileOnly` 引内核与宿主已提供的协程/Gson/Jsoup/OkHttp，Rhino/JsonPath/JsoupXpath 等随插件 APK 打包，并启用 core library desugaring 兼容 minSdk 24/25；同时实现 `HostContentViewProvider` 返回原生 `NovelReaderView`。宿主 `ContentViewer` 只保留通用兜底查看器。
 - `plugins-test-*` 同样 `compileOnly`，并且 APK 被主 App 构建任务复制进生成的 `assets/plugins/<id>/`。
 - 外部导入只接受 `.sasap` 与 `.zip`（zip 容器 + `plugin.json`）；`PluginInstaller` / `PluginBootstrap` 均拒绝裸 `.dex` / `.apk`。
+- P1 新增：`sasa-kernel/.../security/`（`PluginPermission`、`PluginSignature` Ed25519/BouncyCastle、`SecretBox` AndroidKeyStore AES/GCM）；`app/.../market/`（索引解析/过滤/依赖闭包/HTTP 缓存与下载）；`app/.../network/`（明文白名单 + OkHttp `Platform` 桥接）；`app/src/main/java/com/sasa/box/ui/MarketPanel.kt`；`app/.../plugin/PluginTrustStore.kt`。
+- 插件市场是宿主固定页 `__market`（`DestinationKind.MARKET`）；安装走 `prepareDownloadedPackage` + 确认页 + `importPreparedPackages` 拓扑批量，强制 SHA-256。
+- 插件启停：`SasaKernel.disabledPlugins` 控制可见性（`sourcesOf`/`source`/`hostsOf`/`roots`/`extensionsOf`/`childrenOf`），持久化在 `dockbox_plugins_state/disabled_plugin_ids`。
 - `comic` 不在 `app` 的编译依赖中；它以 `.sasap` 运行时导入（与注释/README 图示存在差异，见 [01-overview.md](01-overview.md)）。
 
 ## 2.3 核心抽象关系
@@ -157,6 +160,9 @@ data class PluginManifest(
     val author/description/icon: String? = null,
     val entryClass: String? = null,       // dex 插件必填
     val engine: String = "dex",           // dex / builtin / ...
+    val permissions: List<String> = emptyList(), // network / storage / runtime.python / webview
+    val signature: String? = null,        // 可选签名元数据（展示/市场）
+    val pubkeyId: String? = null,         // 可选公钥标识，声明时须与 SIGNATURE 一致
 )
 ```
 
@@ -169,6 +175,7 @@ data class PluginManifest(
 - `parentId != id`；`dependsOn` 不含空串、非法 id、自己、重复项。
 - `extensionPoints` 的 id 唯一、合法，`name`/`contract` 非空，`maxBindings > 0`。
 - `engine == "dex"` 时必须有 `entryClass`。
+- `permissions` 只能取 `PluginPermission` 枚举（`network` / `storage` / `runtime.python` / `webview`）且不重复。
 
 > Gson 反序列化细节：`PluginManifest.gson()` 注册了专用 `PluginManifestDeserializer`，在反序列化后显式归一化所有可选项与集合默认值（避免 Gson `Unsafe` 绕过 Kotlin 默认值导致 `null`）。
 
@@ -183,6 +190,8 @@ host.test (HOST, MUSIC, HostUiProvider)       外部 DEX 测试主插件
 ```
 
 `SasaKernel.installAll()` 同时满足 `parentId` 与 `dependsOn` 的拓扑顺序；`uninstall()` 通过 `subtreeOf()` 逆序级联卸载整棵子树。
+
+生命周期并发模型（P1）：预检、拓扑与 id 预留（状态 `INSTALLING`）在锁内完成；`prepareBinding`（`provide()`）、`onInstall`、`onEnable`、`onUninstall` 全部在锁外执行；成功后在锁内一次性发布插件/树边/绑定并置 `INSTALLED`，失败回滚并清理资源。`uninstall()` 先预留整棵子树为 `UNINSTALLING`，拒绝并发装卸同 id；查询方法在回调期间不会长时间阻塞且不暴露半安装插件。`setEnabled`/`isEnabled` 维护停用集合，停用时隐藏源、HOST 入口与扩展点绑定，但保留实例/数据/升级路径。
 
 ## 2.5 扩展点体系
 
@@ -260,8 +269,8 @@ host.test (HOST, MUSIC, HostUiProvider)       外部 DEX 测试主插件
 
 `SasaBoxApp()` 从 `PluginBootstrap.state` 读取 `Ready`，按 `kernel.installed()` 动态生成侧边栏与横向 Pager 页面：
 
-- 通用页（固定）：`__general`（外观开关/关于）、`__plugins`（插件控制台）、`__aggregate`（占位）。
-- 每个 HOST 插件追加一个页面：底部子 Tab = 发现 / 搜索 / 源管理 / 设置 + `HostUiProvider.customScreens()` 返回的原生 View 页（通过 `AndroidView` 包裹）。
+- 通用页（固定）：`__general`（外观开关/HTTP 明文白名单/关于）、`__plugins`（插件控制台）、`__market`（插件市场）、`__aggregate`（聚合）。
+- 每个**启用中**的 HOST 插件追加一个页面：底部子 Tab = 发现 / 搜索 / 源管理 / 设置 + `HostUiProvider.customScreens()` 返回的原生 View 页（通过 `AndroidView` 包裹）；停用 HOST 不出现在主导航，可在控制台重新启用。
 - HOST 的 4 个基础 Tab 分别渲染 `HostDiscoverTab / HostSearchTab / HostSourcesTab / HostSettingsTab`，统一基于 `ContentSource` 与 `SourceRepository`，不感知具体生态。
 
 ## 2.7 错误隔离策略

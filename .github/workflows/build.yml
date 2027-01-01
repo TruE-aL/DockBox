@@ -88,6 +88,41 @@ jobs:
           DOCKBOX_KEY_PASSWORD: ${{ secrets.DOCKBOX_KEY_PASSWORD }}
         run: ./gradlew :sasa-kernel:testDebugUnitTest :plugin-comic:testDebugUnitTest :plugin-novel:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :runtime-python:assembleDebug :plugin-comic:packageSasap :plugin-novel:packageSasap --no-daemon --stacktrace
 
+      # 插件签名：若配置 Secret DOCKBOX_PLUGIN_SIGNING_KEY（PKCS#8 PEM Ed25519），
+      # 给产出的 .sasap 追加 SIGNATURE；未配置时构建未签名包（应用内会显示未签名警示）。
+      - name: Sign plugin packages
+        env:
+          PLUGIN_SIGNING_KEY: ${{ secrets.DOCKBOX_PLUGIN_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PLUGIN_SIGNING_KEY:-}" ]; then
+            echo "未配置 DOCKBOX_PLUGIN_SIGNING_KEY，跳过插件签名"
+            exit 0
+          fi
+          umask 077
+          KEY_FILE="$RUNNER_TEMP/plugin_signing_key.pem"
+          printf '%s\n' "$PLUGIN_SIGNING_KEY" > "$KEY_FILE"
+          if ! grep -q "BEGIN PRIVATE KEY" "$KEY_FILE"; then
+            # 兼容 base64 包装的私钥
+            if printf '%s' "$PLUGIN_SIGNING_KEY" | base64 -d > "$KEY_FILE.dec" 2>/dev/null \
+              && grep -q "BEGIN PRIVATE KEY" "$KEY_FILE.dec"; then
+              mv "$KEY_FILE.dec" "$KEY_FILE"
+            else
+              rm -f "$KEY_FILE" "$KEY_FILE.dec"
+              echo "::error::DOCKBOX_PLUGIN_SIGNING_KEY 不是 PKCS#8 PEM 私钥"
+              exit 1
+            fi
+          fi
+          for sasap in plugin-comic/build/outputs/sasap/plugin-comic.sasap \
+                       plugin-novel/build/outputs/sasap/plugin-novel.sasap; do
+            if [ -f "$sasap" ]; then
+              python3 tools/sign-sasap "$KEY_FILE" "$sasap" -o "$sasap.signed"
+              mv "$sasap.signed" "$sasap"
+              echo "已签名插件包：$sasap"
+            fi
+          done
+          rm -f "$KEY_FILE"
+
       - name: Collect APK
         id: collect
         run: |

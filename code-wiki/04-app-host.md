@@ -54,9 +54,23 @@ data class ImportOutcome(val success: Boolean, val message: String, val pluginId
 
 ### 4.2.4 `uninstallPlugin(context, pluginId)`
 
-- 仅允许 `manifest.engine == "dex"`；`kernel.uninstall(pluginId)`（级联子树）→ `dexLoader.unload` → `installer.uninstall` 删除目录。
+- 仅允许 `manifest.engine == "dex"`；`kernel.uninstall(pluginId)`（级联子树）→ `dexLoader.unload` → `installer.uninstall` 删除目录；同时清理每个子树 id 的 `disabled_plugin_ids` 记录。
 - 若 id 存在于 `assets/plugins`，写入墓碑 `removed_builtin_ids`。
 - `revision += 1`。
+
+### 4.2.7 插件启停 `setPluginEnabled(context, pluginId, enabled)`
+
+- 与导入/卸载共用 `operationLock`；调用 `kernel.setEnabled`（锁外回调）并更新 `dockbox_plugins_state/disabled_plugin_ids`，`revision += 1`。
+- 启动时 `init` 在外部插件安装完成后调用 `applyPersistedDisabled`，保证「禁用-重启-仍禁用」；升级/导入后也按持久化记录恢复停用状态。
+- 内核侧停用语义见 [02-architecture.md](02-architecture.md) 2.6：源、HOST 入口、扩展点绑定与子插件绑定全部隐藏，实例/数据保留，再次启用即时恢复。
+
+### 4.2.8 市场安装与签名信任
+
+- `prepareDownloadedPackage(context, file, displayName, expectedSha256)`：重新计算并校验 SHA-256，走与 SAF 导入相同的确认信息（含 `PluginSignature.VerifyResult` 与 `PluginTrustStore` 决策）。
+- `importPreparedPackages(context, packages, allowKeyChange)`：按拓扑顺序批量调用 `importPreparedPackage`；任一失败清理剩余临时包并返回 `BatchImportOutcome(results)`。`importPreparedPackage` 在 `PreparedPackage.expectedSha256` 非空时强制再次校验 SHA-256，并执行 TOFU 换钥拦截（`allowKeyChange=false` 时 `KeyChanged` 直接失败）。
+- `PluginTrustStore`（`plugin/PluginTrustStore.kt`）：内置默认官方公钥 `618343aac77a05df`；其他公钥首装记录到 `dockbox_plugin_trust`，同 id 换钥返回 `KeyChanged`，确认页要求勾选二次确认后才会覆盖记录。
+- 签名/权限确认页：`ImportConfirmDialog` 展示签名状态、权限图标+说明、TOFU 状态与换钥复选框；批量确认由 `MarketPanel.BatchInstallDialog` 承担。
+- 明文 HTTP：`Manifest` 使用 `networkSecurityConfig`（默认禁止明文）；`SourceRepository.importRaw` / `importFromUrl` 检测 http 域名写入 `CleartextAllowlist` 待确认并阻止导入；`CleartextPlatformBridge` 在 `SasaApp.onCreate` 安装，包装 OkHttp `Platform`，仅放行白名单域名。数据加密：`PersistentCookieJar` / `VeneraSourceStore` / `MihonCompatPrefs` / `source-configs/*.cfg` 使用 `SecretBox` / `EncryptedTextFile`，旧明文自动迁移。
 
 ### 4.2.5 预置插件墓碑与补装
 
@@ -139,9 +153,12 @@ data class ImportOutcome(val success: Boolean, val message: String, val pluginId
 ### 4.5.1 页面模型
 
 ```kotlin
-private enum class DestinationKind { GENERAL, PLUGINS, AGGREGATE, HOST }
+private enum class DestinationKind { GENERAL, PLUGINS, MARKET, AGGREGATE, HOST }
 private data class Destination(id, title, icon, kind, hostId?, contentType?)
 ```
+
+- 固定页：通用、插件、市场（`__market`，见 `ui/MarketPanel.kt`）、聚合；市场页含三 Tab、索引设置、批量确认与下载进度。
+- `SasaBoxApp` 用 `visibleManifests`（过滤停用 HOST）生成导航；控制台使用全部已装清单并显示启停开关（`PluginCard.enabled/onEnabledChange`）。
 
 `buildDestinations(manifests, orderIds)` 生成：
 - 固定页：`__general`（通用）、`__plugins`（插件）、`__aggregate`（聚合占位，功能未实现）；
@@ -248,10 +265,11 @@ UI 结构：
 ## 4.7 App Manifest 与权限
 
 - 权限：`INTERNET`、`ACCESS_NETWORK_STATE`。
+- 明文 HTTP：`android:networkSecurityConfig="@xml/network_security_config"`，base 禁止明文，仅 localhost / 127.0.0.1 放行；移除全局 `usesCleartextTraffic=true`。动态白名单经 OkHttp Platform 包装按 host 精确放行（WebView/HttpURLConnection 仍遵循系统策略）。
 - 自定义签名权限：`com.sasa.box.permission.PYTHON_RUNTIME`（`protectionLevel="signature"`）并声明 `uses-permission`。
 - `queries`：`<package android:name="com.sasa.box.runtime.python" />`（Android 11+ 包可见性）。
 - Application：`.base.SasaApp`；单一 `MainActivity`（`configChanges` 覆盖常见配置变化）。
-- 构建配置：`applicationId = "com.sasa.box"`，`minSdk = 24`，`compileSdk/targetSdk = 37`，`versionName = "0.1.0"`，`multiDexEnabled = true`；`ndk.abiFilters = [arm64-v8a, armeabi-v7a]`（QuickJS native 不再打包 x86/x86_64）；debug 未混淆，release 开启 minify + shrinkResources（需配置固定签名）。
+- 构建配置：`applicationId = "com.sasa.box"`，`minSdk = 24`，`compileSdk/targetSdk = 37`，`versionName = "0.1.0"`，`multiDexEnabled = true`；`ndk.abiFilters = [arm64-v8a, armeabi-v7a, x86_64]`（QuickJS 与 zstd-kmp 的 Android AAR 均含 x86_64，支持 CI emulator 冒烟）；debug 未混淆，release 开启 minify + shrinkResources（需配置固定签名）。ProGuard 保留 `okhttp3.internal.platform.**`、`CleartextPlatformBridge`、`CleartextAllowlist` 以支持反射替换 OkHttp Platform。
 - `app/build.gradle.kts` 自定义构建期任务：
   - `copyTestPluginAssets` / `genTestPluginManifest` → 生成 `build/generated/testPluginAssets/plugins/addon.video.testfilter/{plugin.apk, plugin.json}`；
   - `copyTestHostAssets` → 复制 `plugin-test-host` APK 与 `plugin.json` 到 `build/generated/testHostPluginAssets/plugins/host.test/`；
@@ -264,7 +282,12 @@ UI 结构：
 
 | 文件 | 核心内容 |
 |---|---|
-| `ui/SasaBoxApp.kt` | 主导航、侧边栏、通用页、插件控制台、HOST 页面装配 |
+| `ui/SasaBoxApp.kt` | 主导航、侧边栏、通用页、插件控制台、市场、HOST 页面装配 |
+| `ui/MarketPanel.kt` | 插件市场三视图、索引设置、批量确认与下载进度 |
+| `market/*.kt` | 索引解析、兼容/更新过滤、依赖闭包、HTTP 缓存、下载校验、索引源配置 |
+| `network/CleartextAllowlist.kt` / `CleartextPlatformBridge.java` | 明文白名单存储与 OkHttp Platform 桥接 |
+| `plugin/PluginTrustStore.kt` | 签名公钥 TOFU 信任库 |
+| `sasa-kernel/.../security/*.kt` | 权限枚举、Ed25519 签名校验、AES/GCM SecretBox/EncryptedTextFile |
 | `ui/content/HostContent.kt` | 发现 / 搜索 / 源管理 / 详情 |
 | `ui/content/ContentViewer.kt` | 统一查看器（文本/视频/Web 与 HOST 自定义内容 View 入口；无插件的图片兜底） |
 | `ui/content/SourceSettingsDialog.kt` | 源设置与登录（密码/Cookie/WebView） |

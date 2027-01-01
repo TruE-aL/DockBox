@@ -3,7 +3,7 @@
 > 本文件面向所有接手本仓库的 AI agent 与人类开发者。
 > 读它只需要 10 分钟，但能省掉你半天踩坑。
 >
-> **最后更新**：2027-01-01（漫画/小说阅读器迁入插件、小说完整 Legado 引擎并外置为 `.sasap`）
+> **最后更新**：2027-01-02（P1：插件市场、Ed25519 签名/权限、锁外生命周期、Keystore 加密与明文白名单、插件启停）
 
 ---
 
@@ -347,6 +347,7 @@ https://github.com/TruE-aL/DockBox/releases/tag/nightly
 cd /root/work/avbox && git pull --ff-only
 ./gradlew :sasa-kernel:testDebugUnitTest \
           :plugin-comic:testDebugUnitTest \
+          :app:testDebugUnitTest \
           :app:assembleDebug \
           --no-daemon --stacktrace \
           -Pandroid.aapt2FromMavenOverride=/root/Android/build-tools/36.0.0/aapt2
@@ -378,9 +379,13 @@ APK 输出名统一为 `dockbox_<buildType>.apk`。
 优先跑这两个模块的定向单测：
 
 ```bash
-./gradlew :sasa-kernel:testDebugUnitTest    # 清单反序列化、父子拓扑、契约、回滚
+./gradlew :sasa-kernel:testDebugUnitTest    # 清单/签名/权限、父子拓扑、并发生命周期、启停、回滚
 ./gradlew :plugin-comic:testDebugUnitTest   # Mihon 适配层 + content.filter 调用链
+./gradlew :app:testDebugUnitTest            # 市场索引/过滤/依赖闭包/HTTP 缓存与 sha256/明文域名
+./gradlew :plugin-novel:testDebugUnitTest   # Legado 引擎与兼容性
 ```
+
+CI 还有 `instrumented` job：使用 GitHub 免费 emulator runner 在 x86_64 API 35 上运行 `:app:connectedDebugAndroidTest`。
 
 AVBox 遗留测试已清理，因此 `./gradlew test` 不再被旧测试阻断；日常仍优先跑定向单测。
 
@@ -503,7 +508,7 @@ CatVod 解析要点：`vod_play_from` / `vod_play_url` 用 `$$$` 分隔线路、
 | DockBox 品牌化 | ✅ 应用名 / APK 名 / CI 产物 / 文档；包名 `com.sasa.box` 保持不变 |
 | Compose 主题（工业纸张 + 锈红） | ✅ 去掉动态取色，衬线标题 + 等宽标签 |
 | 树形插件模型（`parentId` + `extensionPointId`） | ✅ 含拓扑排序、级联卸载 |
-| `DexPluginLoader` + `PluginInstaller` | ✅ 支持 zip/sasap/dex/APK |
+| `DexPluginLoader` + `PluginInstaller` | ✅ 外部导入仅支持 `.sasap` / `.zip`（拒绝裸 `.dex` / `.apk`） |
 | `plugin-comic` + Mihon 兼容层 | ✅ 编译与单测通过，**未用真实源 APK 真机验证** |
 | Venera JS 源（QuickJS） | ✅ 宿主提供 `wang.harlon.quickjs:wrapper-android`；源仓库、登录、设置、图片按需解析/解密已接入，**未真机验证** |
 | 源设置 / 登录 | ✅ Mihon ConfigurableSource 偏好持久化 + Venera 密码/Cookie/网页登录；Cookie 持久化 |
@@ -557,8 +562,8 @@ Android 15 / SDK 35 真机冷启动无闪退，日志确认完整链路：
 ### ⬜ 未验证 / 待办（按优先级）
 
 1. **🔴 用真实 Mihon 源 APK 验证兼容层** —— 现在"够不够用"只是推测
-1.5. **🔴 批量导入（父 + 子插件一个包）** —— `installAll(list)` 已支持拓扑安装，
-   但 SAF 导入仍是单插件；`.sasap` 里放 `plugins[]` 数组即可复用
+1.5. **批量安装** —— 插件市场已支持按依赖闭包批量下载/确认/安装（`importPreparedPackages`）；
+   但单文件 SAF 导入仍是单插件，`.sasap` 多插件 `plugins[]` 数组尚未实现
 2. **🔴 用真实 Mihon 源验证 `content.filter` 的运行效果** —— 内容路径已接入，
    `:plugin-comic:testDebugUnitTest` 已证明调用与过滤逻辑；尚未在真实源取图时观测
 3. 影视主插件（`host.video` + `runtime-python`）已重建接入，但尚未用真实 hipy/CatVod 源验证
@@ -567,6 +572,17 @@ Android 15 / SDK 35 真机冷启动无闪退，日志确认完整链路：
 6. 改名 `addon.video.testfilter` → `addon.comic.testfilter`（`parentId` 是 `host.comic`，语义不一致，不影响功能）
 
 > **安全边界**：Legado 书源中的 `@js` / `jsLib` 会在宿主进程内通过 Rhino 执行（`plugin-novel` 外部 DEX）。实现已限制内部类白名单、禁止 `android.*` 与宿主/内核类访问，并限制单次 JS 执行 8 秒；但仍不应把来源不明的书源当作可信输入。
+
+### P1 落地（2027-01-02，R1 执行包）
+
+- **外部导入格式**：只接受 `.sasap` / `.zip`；`PluginInstaller` 与 `PluginBootstrap` 拒绝裸 `.dex` / `.apk`。自定义 Dock HOST 在插件控制台有「源管理」兜底入口；自定义 Dock / `HostCustomScreen` 的 View 可实现 `HostDockViewLifecycle.onRelease()`，宿主在 `AndroidView.onRelease` 回调释放 WebView/播放器等资源。
+- **应用内插件市场**：`app/.../market/` 纯逻辑（索引解析/内核与 ABI 过滤/`parentId`+`dependsOn` 闭包拓扑/版本比较）+ `MarketRepository`（多索引、ETag/Last-Modified 缓存、回退旧缓存、强校验 `sha256` 下载）+ `ui/MarketPanel.kt`（推荐/全部/已装含更新、批量准备与确认、下载进度、未签名徽章）。默认索引 `https://raw.githubusercontent.com/TruE-aL/DockBox-plugins/main/market.json`，可在市场设置中增删。批量安装走 `PluginBootstrap.prepareDownloadedPackage` + `importPreparedPackages`（顺序即拓扑序，任一失败清理剩余临时包）。
+- **签名与权限**：`PluginManifest` 新增 `permissions` / `signature` / `pubkeyId`（不升 `apiVersion`，Deserializer 已归一化）。`PluginSignature` 用 BouncyCastle（`bcprov-jdk18on`，minSdk 24）验 Ed25519：规范化摘要规则见 README / 05-plugins.md，`SIGNATURE` JSON 含 `algorithm/pubkeyId/publicKey(SPKI DER b64)/signature`。`pubkeyId` 默认取公钥指纹前 16 位（官方公钥 `618343aac77a05df`），轮换时可保持不变以触发 TOFU 二次确认；`tools/sign-sasap` 提供 `--pubkey-id`。未签名可装但风险提示；篡改/格式错误在 inspect/install 即拒绝。`PluginTrustStore` 做 TOFU（内置官方公钥 + SharedPreferences 记录其他公钥）；权限在安装/批量确认页图标+中文展示。能力硬隔离（按 permissions 白名单拦截）留待后续。
+- **内核锁外生命周期**：`SasaKernel` 预检/拓扑/预留 id 在锁内，`provide/onInstall/onEnable/onUninstall` 在锁外；状态 `INSTALLING/INSTALLED/UNINSTALLING`；同一插件并发装卸被拒绝；查询不长时间阻塞；失败回滚语义保持。`sasa-kernel` 与 `app` 单测覆盖并发与启停。
+- **数据保护**：`sasa-kernel/.../security/SecretBox.kt`（`AesGcmCipher` + AndroidKeyStore `SecretBox` + `EncryptedTextFile`）用于 `PersistentCookieJar`、`VeneraSourceStore`、`MihonCompatPrefs`（透明加密 SharedPreferences）与宿主 `source-configs/*.cfg`；旧明文读取时自动加密回写，失败保留明文并记日志。
+- **明文 HTTP 收敛**：移除 `android:usesCleartextTraffic=true`，`res/xml/network_security_config.xml` 默认禁止明文（仅 localhost/127.0.0.1）。`CleartextAllowlist` 持久化待确认/已允许域名；源导入（含 Mihon APK dex/http 字符串扫描、URL、文本配置）发现 `http://` 时写入待确认并阻止导入，用户在「通用 → HTTP 明文白名单」允许后，`CleartextPlatformBridge`（Java，包装 OkHttp `Platform`，委托原 AndroidPlatform）仅对白名单域名放行。取舍：WebView / HttpURLConnection 仍受系统 NSC 禁止明文约束，需 HTTPS；这是 Android 静态 NSC 无法动态加域名的替代设计。
+- **插件启停**：`PluginBootstrap.setPluginEnabled` 持久化到 `dockbox_plugins_state/disabled_plugin_ids`；禁用后 `SasaKernel` 隐藏该插件源、HOST 入口与扩展点绑定（含父插件禁用时子插件绑定暂停、子插件禁用时自身绑定暂停），重启仍禁用；控制台 `PluginCard` 开关可即时切换。
+- 真机人工验证清单见 `docs/ManualVerification.md`。
 
 ### UI / 安全 / 升级 / 消费闭环改造（2027-01-01，main@d86454b）
 
@@ -649,6 +665,7 @@ gh auth login
 | 文档 | 内容 |
 |---|---|
 | `docs/PluginRepo.md` | 分仓库方案：仓库结构、`market.json` 示例、CI 配置、7 步迁移清单 |
+| `docs/ManualVerification.md` | P1 真机人工验证清单（翻页/市场/签名/加密迁移/启停/明文白名单） |
 | `backup-avbox-full` 分支 | AVBox 完整代码（499 个 Kotlin 文件、jniLibs、Anime4K shader 等） |
 | `https://github.com/TruE-aL/DockBox/releases/tag/nightly` | 最新构建产物 |
 

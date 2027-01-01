@@ -650,8 +650,8 @@ class SasaKernel(
             children.remove(pluginId)
             children.values.forEach { it.remove(pluginId) }
             pluginFactories.remove(pluginId)
-            plugins.remove(pluginId)
             disabledPlugins.remove(pluginId)
+            plugins.remove(pluginId)
         }
         cleanupResources(pluginId, instance)
         runCatching { instance?.onUninstall() }

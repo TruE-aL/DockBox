@@ -20,6 +20,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -64,7 +65,7 @@ def run_openssl(args, input_bytes=None):
     return result.stdout
 
 
-def sign_package(key_path: str, input_path: str, output_path: str) -> str:
+def sign_package(key_path: str, input_path: str, output_path: str, pubkey_id_override=None) -> str:
     if not os.path.isfile(key_path):
         raise SystemExit(f"找不到私钥：{key_path}")
     if not os.path.isfile(input_path):
@@ -83,7 +84,14 @@ def sign_package(key_path: str, input_path: str, output_path: str) -> str:
 
     if len(pub_der) == 0:
         raise SystemExit("无法导出公钥")
-    pubkey_id = hashlib.sha256(pub_der).hexdigest()[:16]
+    derived_id = hashlib.sha256(pub_der).hexdigest()[:16]
+    pubkey_id = (pubkey_id_override or "").strip().lower() or derived_id
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", pubkey_id):
+        raise SystemExit(f"pubkeyId 格式非法：{pubkey_id}")
+    if pubkey_id_override and pubkey_id != derived_id:
+        sys.stderr.write(
+            f"提示：pubkeyId={pubkey_id} 与公钥指纹 {derived_id} 不同（密钥轮换/测试场景）\n"
+        )
     envelope = {
         "algorithm": ALGORITHM,
         "pubkeyId": pubkey_id,
@@ -126,6 +134,10 @@ def main():
     parser.add_argument("private_key", help="PKCS#8 PEM Ed25519 私钥")
     parser.add_argument("input", help="待签名 .sasap / .zip")
     parser.add_argument("-o", "--output", help="输出路径（默认 <input>.signed.sasap）")
+    parser.add_argument(
+        "--pubkey-id",
+        help="覆盖 pubkeyId（默认取公钥指纹前 16 位；密钥轮换时可保持不变以触发 TOFU 二次确认）",
+    )
     args = parser.parse_args()
 
     output = args.output
@@ -134,7 +146,7 @@ def main():
             output = args.input[:-6] + ".signed.sasap"
         else:
             output = args.input + ".signed.sasap"
-    pubkey_id = sign_package(args.private_key, args.input, output)
+    pubkey_id = sign_package(args.private_key, args.input, output, args.pubkey_id)
     print(f"已签名：{args.input} -> {output} (pubkeyId={pubkey_id})")
 
 

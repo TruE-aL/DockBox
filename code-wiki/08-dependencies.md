@@ -6,7 +6,7 @@
 
 | 模块 | `sasa-kernel` | `runtime-python-api` | 其他模块 | 平台/三方依赖 |
 |---|---|---|---|---|
-| `sasa-kernel` | — | — | — | **A** `kotlinx-coroutines-android`、`gson`、`okhttp`；**T** `junit` |
+| `sasa-kernel` | — | — | — | **A** `kotlinx-coroutines-android`、`gson`、`okhttp`；**I** `bouncycastle`（`bcprov-jdk18on` 1.78.1，Ed25519 验签）；**T** `junit` |
 | `app` | **I** | **I** | **I** `plugin-video-zero`；构建期 → `plugin-test-filter`、`plugin-test-host` 的 APK | 协程、OkHttp、Gson、**okhttp-zstd**（含 zstd-kmp native，供 Mihon 扩展 `okhttp3.zstd.Zstd`）、Jsoup（同时经宿主 classloader 供漫画/小说插件）、androidx.preference（依赖宿主资源表）、quickjs-wrapper-android（QuickJS native，供漫画插件 Venera JS 源；`ndk.abiFilters` 仅 arm64-v8a / armeabi-v7a）、Media3(exoplayer/hls/datasource/ui)、core-ktx、activity-compose、materialkolor、Compose BOM + ui/foundation/material3/material-icons-extended、lifecycle compose、ui-tooling(-preview) |
 | `runtime-python-api` | — | — | — | Gson |
 | `runtime-python` | — | **I** | — | Chaquopy 17.1.0（CPython 3.11 + pip 包）、Gson、JUnit |
@@ -18,7 +18,8 @@
 | `pyramid` | — | — | — | 仅作为 Python 源码/资源载体，被 `runtime-python` 的 Chaquopy `sourceSets` 引用 |
 
 补充：
-- `app` 通过 `implementation(project(":sasa-kernel"))` 引入内核；`kotlinx-coroutines-android` / `okhttp` / `gson` 在内核中是 `api`，会传递到 app。
+- 宿主 `ndk.abiFilters = [arm64-v8a, armeabi-v7a, x86_64]`：`quickjs-wrapper-android 3.2.3` 提供 arm64-v8a/armeabi-v7a/x86/x86_64，`zstd-kmp-android 0.4.0` 提供 arm64-v8a/armeabi-v7a/x86/x86_64，因此 CI 新增 emulator x86_64 API 35 运行 instrumented 冒烟（`:app:connectedDebugAndroidTest`）。
+- `app` 通过 `implementation(project(":sasa-kernel"))` 引入内核；`kotlinx-coroutines-android` / `okhttp` / `gson` 在内核中是 `api`，会传递到 app；`bouncycastle` 为内核 `implementation`。
 - `plugin-comic` 用 `compileOnly` 引用宿主 classloader 会提供的库：协程、OkHttp、Jsoup、androidx.preference、Compose 运行时、`quickjs-wrapper-java`；漫画专属的 RxJava、kotlinx-serialization、okhttp-brotli/logging 改为 `implementation` 随 `.sasap` 分发，并由插件 classloader 提供给 Mihon 扩展。QuickJS native 库（`wrapper-android`）仍由 app 打包提供（Android 10+ 不能从可写目录 `dlopen` 插件解压的 `.so`），宿主仅保留 arm64-v8a / armeabi-v7a 两个 ABI。
 - `plugin-novel` 已改为外部 `.sasap`（`com.android.application`）：内核/协程/Gson/Jsoup/OkHttp 用 `compileOnly` 由宿主提供；Rhino、JsonPath、JsoupXpath、commons-lang3、antlr4-runtime、slf4j-api 随插件 APK 打包。开启 core library desugaring（`desugar_jdk_libs_nio`）以支持 minSdk 24/25 下 Rhino 的 `java.time` 引用；内置阅读器 `NovelReaderView` 只使用 framework View，不增加 Compose 依赖。
 - AGP 9.4.1 + Gradle 9.8.2 + Kotlin 2.4.21；Chaquopy 插件仅在 `runtime-python` 中 `apply`（根 `build.gradle.kts` 声明 `apply false`）。
@@ -43,7 +44,8 @@
 | 嵌入式 Python | Chaquopy `17.1.0` | 仅 `runtime-python` |
 | Python pip 包 | `requests>=2.31,<2.33`、`urllib3>=2.0,<2.4`、`beautifulsoup4`、`lxml`、`pycryptodome`、`pyquery`、`cssselect<1.4.0`、`jsonpath-ng`、`cachetools<6.0.0` | `runtime-python`（实际由 `chaquopy.defaultConfig.pip.install` 安装） |
 | Python 依赖清单差异 | `assets/python-assets/requirements.txt` 额外列出 `js2py`、`ujson`、`jsonpath`、`json5`、`jinja2`，但未写入 `runtime-python/build.gradle.kts` 的 `pip.install` 块；两处需保持对齐 | `runtime-python` |
-| 测试 | JUnit 4.13.2 | 内核、插件单测 |
+| Ed25519 签名 | BouncyCastle `bcprov-jdk18on` 1.78.1 | `sasa-kernel`（`PluginSignature` 验签；minSdk 24 不能依赖 API 33+ 系统 Ed25519；`tools/sign-sasap` 在构建机用 OpenSSL 3 签名） |
+| 测试 | JUnit 4.13.2 | 内核、插件、app（市场/明文域名/加密纯逻辑）JVM 单测 + instrumented 冒烟（GitHub emulator runner，x86_64） |
 
 版本目录中还有不少未在模块依赖里使用的条目（如 nanohttpd、room、mmkv、coil、autosize、danmaku 等），应是历史遗留/预留；`quickjs-wrapper-android/java` 现已用于 Venera JS 源，不再是遗留条目。
 
@@ -70,7 +72,12 @@
 | `StandardExtensions` | `extension/StandardExtensions.kt` | 7 个扩展点契约与声明、`ALL` |
 | `RuntimeService` | `runtime/RuntimeService.kt` | 运行时服务抽象 |
 | `DexPluginLoader` | `loader/DexPluginLoader.kt` | `scan` / `load` / `loadAll` / `unload` / `loadedPlugins` / `sha256` |
-| `PluginInstaller` | `loader/PluginInstaller.kt` | `install` / `uninstall` / `InstallError` |
+| `PluginInstaller` | `loader/PluginInstaller.kt` | `inspect` / `inspectDetailed` / `install` / `uninstall` / `backup` / `restoreBackup` / `InstallError` |
+| `PluginSignature` / `PluginPermission` | `security/PluginSignature.kt` / `PluginPermission.kt` | 规范化摘要、SIGNATURE 解析与 Ed25519 验签、权限枚举 |
+| `SecretBox` / `AesGcmCipher` / `EncryptedTextFile` | `security/SecretBox.kt` | AndroidKeyStore AES/GCM、明文自动加密迁移 |
+| `MarketIndexParser` / `MarketCatalog` / `MarketHttp` / `MarketRepository` / `MarketSettings` | `app/.../market/` | 市场索引解析、兼容与闭包、HTTP 缓存/下载、索引源配置 |
+| `CleartextAllowlist` / `CleartextDomains` / `CleartextPlatformBridge` | `app/.../network/` | 明文白名单、域名扫描、OkHttp Platform 包装 |
+| `PluginTrustStore` | `app/.../plugin/PluginTrustStore.kt` | 签名公钥 TOFU |
 | `PluginLoader` / `InstalledPlugin` / `LoadedPlugin` / `PluginLoadError` | `loader/PluginLoader.kt` | 加载器抽象与错误类型 |
 
 ### 8.3.2 宿主 `app`
@@ -126,7 +133,7 @@
 6. **`plugin-test-filter` 命名语义不一致**：`addon.video.testfilter` 的 `parentId = host.comic`，建议改名 `addon.comic.testfilter`（`AGENTS.md` 待办）。
 7. **批量导入未实现**：`.sasap` 仅单插件（`plugin.json` + `plugin.apk`）；`SasaKernel.installAll` 支持批量拓扑安装，但 SAF 导入仍是单插件流程。
 8. **插件热替换/升级需重启或重建 classloader**：Android 无法可靠卸载已加载 DEX 类，且 `PluginInstaller.install(allowOverwrite=false)` 拒绝应用内覆盖同 id 插件。
-9. **测试覆盖缺口**：`plugin-video-zero`、`runtime-python` Kotlin 侧、`app` 无 JVM 单测；CI 现已运行 `:plugin-novel:testDebugUnitTest`（16 个用例：6 个验证 + 10 个引擎兼容性/沙箱测试）。
+9. **测试覆盖**：`sasa-kernel`（含并发/签名/权限/启停/加密迁移）、`plugin-comic`、`plugin-novel`、`app`（市场解析/过滤/闭包/HTTP 缓存下载/明文域名）均有 JVM 单测；`plugin-video-zero` 与 `runtime-python` Kotlin 侧仍缺单测。
 10. **`build-local.sh` 只构建 `:app`**：不产出 `runtime-python` APK 与 `plugin-comic.sasap`，ARM 本地构建时需要额外命令。
 11. **宽屏/平板布局**：当前 UI 采用抽屉 + 横向 Pager + HOST 底栏，无独立 NavigationRail 实现（`AGENTS.md` 中提到的宽屏 NavigationRail 在当前代码中未找到）。
 12. **聚合页占位**：`AggregatePanel` 明确提示聚合功能尚未实现。

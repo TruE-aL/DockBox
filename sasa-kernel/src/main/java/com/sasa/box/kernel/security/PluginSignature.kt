@@ -200,10 +200,12 @@ object PluginSignature {
         } catch (e: Throwable) {
             return VerifyResult.Malformed("publicKey 不是合法 Base64")
         }
-        val pubkeyId = keyIdFromPublicKeyDer(der)
-        if (!pubkeyId.equals(envelope.pubkeyId, ignoreCase = true)) {
-            return VerifyResult.Invalid(pubkeyId, "pubkeyId 与公钥指纹不一致")
+        // pubkeyId 是信任库里的公钥标识，允许在密钥轮换时保持不变（TOFU 会检测同 id 换钥并二次确认）；
+        // 默认签名工具仍取公钥指纹前 16 位。
+        if (!Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}").matches(envelope.pubkeyId)) {
+            return VerifyResult.Malformed("pubkeyId 格式非法：${envelope.pubkeyId}")
         }
+        val pubkeyId = envelope.pubkeyId.lowercase()
         val raw = try {
             SubjectPublicKeyInfo.getInstance(der).publicKeyData.bytes
         } catch (e: Throwable) {

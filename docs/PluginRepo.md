@@ -127,10 +127,10 @@ dependencies {
 
 ```json
 {
-  "schema": 2,
-  "updatedAt": "2026-10-28T00:00:00Z",
+  "schemaVersion": 2,
+  "updatedAt": "2027-01-02T00:00:00Z",
   "kernel": {
-    "version": "0.1.0",
+    "version": "1.0.0",
     "downloadUrl": "https://github.com/TruE-aL/DockBox/releases/latest"
   },
   "plugins": [
@@ -139,15 +139,19 @@ dependencies {
       "name": "漫画模块",
       "kind": "HOST",
       "contentType": "COMIC",
-      "version": "1.0.0",
+      "version": "1.6.0",
       "engine": "dex",
-      "url": "https://github.com/TruE-aL/DockBox-plugins/releases/download/v1.0.0/host.comic-1.0.0.apk",
+      "url": "https://github.com/TruE-aL/DockBox-plugins/releases/download/v1.0.0/plugin-comic-1.6.0.sasap",
       "size": 1843200,
-      "sha256": "…",
-      "minKernel": "0.1.0",
+      "sha256": "<64 位小写十六进制，安装时强制匹配>",
+      "minKernel": "1.0.0",
       "parentId": null,
       "extensionPointId": null,
       "dependsOn": [],
+      "permissions": ["network", "webview"],
+      "signature": "ed25519:<可选展示标识>",
+      "pubkeyId": "618343aac77a05df",
+      "abis": ["arm64-v8a", "armeabi-v7a", "x86_64"],
       "extensionPoints": [
         {
           "id": "translate",
@@ -170,13 +174,14 @@ dependencies {
       "kind": "ADDON",
       "version": "1.0.0",
       "engine": "dex",
-      "url": "https://…/addon.comic.translate.baidu-1.0.0.apk",
+      "url": "https://…/addon.comic.translate.baidu-1.0.0.sasap",
       "size": 51200,
       "sha256": "…",
-      "minKernel": "0.1.0",
+      "minKernel": "1.0.0",
       "parentId": "host.comic",
       "extensionPointId": "translate",
       "dependsOn": [],
+      "permissions": ["network"],
       "extensionPoints": [],
       "userTitle": "看生肉不用愁",
       "userBenefit": "把日文漫画对白翻译成中文",
@@ -189,6 +194,15 @@ dependencies {
 ```
 
 `minKernel` 是分仓库后**最关键**的字段：内核升级后据此拒绝加载不兼容的旧插件。
+
+应用内市场默认读取 `https://raw.githubusercontent.com/TruE-aL/DockBox-plugins/main/market.json`。schema 要点：
+
+- 顶层 `schemaVersion`（当前支持 1..2）、`updatedAt`、可选 `kernel`；`plugins[]` 每项必需 `id/name/kind/version/url/sha256`。
+- `url` 可以是绝对地址或相对索引所在目录的路径；下载与安装阶段都会强制校验 `sha256`（64 位十六进制）。
+- `abis` 可选；非空时按设备 `Build.SUPPORTED_ABIS` 过滤。`minKernel` 按内核版本过滤。
+- `permissions` / `signature` / `pubkeyId` 用于确认页与风险提示；包内 `SIGNATURE` 才是实际验签依据（规范见 `code-wiki/05-plugins.md` 5.5）。
+- 插件包格式统一为 `.sasap`（`plugin.json` + `plugin.apk`/`classes.dex` + 资源），不再发布裸 `.apk` 作为插件包。
+- 签名：CI 若配置 Secret `DOCKBOX_PLUGIN_SIGNING_KEY`（PKCS#8 PEM Ed25519），构建时用 `tools/sign-sasap` 为插件包追加 `SIGNATURE`；默认 `pubkeyId=618343aac77a05df`，公钥在 `DockBox-plugins/keys/plugin_signing_public.pem`。
 
 ## 六、构建与发布流程
 

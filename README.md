@@ -163,6 +163,28 @@ host.video                              HOST
 | `minKernel` | — | 最低内核版本，默认 `1.0.0` |
 | `engine` | — | `dex` / `builtin` / `js`，默认 `dex` |
 | `entryClass` | dex 必填 | 全限定类名，反射实例化 |
+| `permissions` | — | 可选权限声明：`network` / `storage` / `runtime.python` / `webview`；安装确认页展示（能力硬隔离在后续版本） |
+| `pubkeyId` | — | 可选签名公钥标识；若声明必须与包内 `SIGNATURE` 一致 |
+| `signature` | — | 可选签名元数据（市场索引/展示）；实际完整性以 `SIGNATURE` 文件为准 |
+
+### 插件签名（Ed25519）
+
+- 签名规范：对 zip 内所有非目录条目（排除根目录 `SIGNATURE`）按路径 UTF-8 字节序排序，依次计算 `SHA-256(path || 0x00 || uint64_be(len) || content)`，再用 Ed25519 对 32 字节摘要签名。
+- 包根目录 `SIGNATURE` 为 JSON：`algorithm=ed25519`、`pubkeyId`、`publicKey`（SPKI DER Base64）、`signature`（64 字节签名 Base64）。
+- 校验使用 BouncyCastle lightweight API（minSdk 24 不支持系统 Ed25519）；损坏/篡改包会被内核在 `inspect`/`install` 拒绝；未签名插件允许安装但确认页与市场显示「未签名」风险徽章。
+- 签名工具：`tools/sign-sasap <private-key.pem> <input.sasap> [-o out.sasap] [--pubkey-id <id>]`（需 Python3 + OpenSSL 3）。
+- TOFU：默认官方公钥 `pubkeyId=618343aac77a05df`；其它公钥首次安装记录到 `dockbox_plugin_trust`，同 `pubkeyId` 更换公钥需在确认页勾选二次确认。
+
+### 应用内插件市场
+
+- 默认索引：`https://raw.githubusercontent.com/TruE-aL/DockBox-plugins/main/market.json`；「市场」页右上角可增删索引源、刷新（OkHttp ETag/Last-Modified 缓存，失败回退缓存并显示局部错误）。
+- 视图：推荐 / 全部 / 已装（含更新）；按 `minKernel` 与设备 ABI 过滤不兼容项；未签名显示风险徽章。
+- 选中插件解析 `parentId` + `dependsOn` 闭包，按拓扑顺序一次确认批量安装；下载显示进度并强制校验 `sha256`（失败清理临时文件），升级复用 P0 原地升级（防降级/备份回滚/保留数据）。
+
+### 数据保护与明文 HTTP
+
+- Cookie（`mihon-cookies.json`）、Venera 源数据、Mihon 源偏好字符串、宿主源配置文件使用 AndroidKeyStore AES/GCM（`SecretBox`）加密落盘；启动/首次读取检测旧明文并自动加密写回，加密失败保留明文并记日志，避免丢失登录态。
+- 已移除全局 `usesCleartextTraffic=true`，改为 `networkSecurityConfig` 默认禁止明文；源导入检测到 `http://` 域名时进入「通用 → HTTP 明文白名单」待确认列表，用户允许后由 OkHttp `CleartextPlatformBridge` 按域名精确放行（WebView/HttpURLConnection 仍遵循系统禁止明文策略）。
 
 扩展点声明：
 
@@ -221,12 +243,22 @@ https://github.com/TruE-aL/DockBox/releases/tag/nightly
 ## 测试
 
 ```bash
-# 内核：清单反序列化、父子拓扑、契约校验、maxBindings、失败回滚
+# 内核：清单/签名/权限、父子拓扑、并发锁外生命周期、启停、失败回滚
 ./gradlew :sasa-kernel:testDebugUnitTest
 
 # 漫画插件的 Mihon 适配层（含 content.filter 调用链）
 ./gradlew :plugin-comic:testDebugUnitTest
+
+# 宿主 JVM 单测：市场索引解析/过滤/依赖闭包/HTTP 缓存与 sha256/明文域名白名单
+./gradlew :app:testDebugUnitTest
+
+# 小说插件 Legado 引擎
+./gradlew :plugin-novel:testDebugUnitTest
 ```
+
+CI 另外包含 GitHub 免费 emulator runner 运行 `:app:connectedDebugAndroidTest`
+（`QuickJS` 与 `zstd-kmp` 均提供 x86_64，宿主 `abiFilters` 已含 `x86_64`）。
+真机手工验证按 [docs/ManualVerification.md](docs/ManualVerification.md) 执行。
 
 AVBox 时代的遗留测试已清理。优先按上面的模块粒度运行；需要检查全量
 Gradle 测试配置时，也可以运行 `./gradlew test`。
@@ -245,7 +277,12 @@ DockBox/
 │       ├── extension/        标准扩展点（含 ContentFilter）
 │       ├── loader/           DexPluginLoader / PluginInstaller
 │       └── SasaKernel.kt     注册中心：拓扑安装、扩展点查询、级联卸载
-├── app/                  宿主：Compose UI + PluginBootstrap（SAF 导入 / 确认页 / 原地升级）+ LibraryStore（书架历史进度）
+├── app/                  宿主：Compose UI + 插件市场 + 签名/权限确认 + PluginBootstrap + LibraryStore
+│   └── src/main/java/com/sasa/box/
+│       ├── market/            市场索引解析/过滤/闭包/HTTP 缓存与下载
+│       ├── network/           明文 HTTP 白名单与 OkHttp Platform 桥接
+│       └── plugin/            插件引导、信任库（TOFU）
+├── sasa-kernel/.../security/  权限枚举、Ed25519 签名校验、AndroidKeyStore SecretBox
 ├── runtime-python/       内置运行时服务：Chaquopy CPython 3.11 + pyc + Python 桥接
 ├── pyramid/              归零box Python 明文重建源码
 ├── plugin-comic/         漫画主插件：Mihon 兼容层 + Venera JS 源 + eu.kanade.tachiyomi.*
@@ -253,6 +290,8 @@ DockBox/
 ├── plugin-video-zero/    影视主插件（CatVod / hipy，依赖内置 Python 运行时服务）
 ├── plugin-test-filter/   示例子插件（APK 形态的 DEX 插件）
 ├── docs/PluginRepo.md    分仓库 / 插件市场方案
+├── docs/ManualVerification.md 真机人工验证清单
+├── tools/sign-sasap      插件包 Ed25519 签名脚本
 ├── build-local.sh        Termux 原生构建脚本
 └── .github/workflows/    build.yml / publish-kernel.yml
 ```
@@ -276,8 +315,14 @@ DockBox/
 - ✅ 插件原地升级（防降级 / 备份回滚 / 保留数据与源配置）
 - ✅ 安全 L0/L1：安装确认页、可选/强制 SHA-256 校验、zip 条目与体积上限
 - ✅ 消费闭环最小集：书架、阅读历史、章节进度持久化、继续阅读、跨源聚合搜索
-- ⬜ 真实 Mihon 源 APK / Venera 源 / Legado 书源真机验证 + instrumented CI（见 `docs/SourceCompatibility.md`）
-- ⬜ 批量导入（父插件 + 子插件一个包）
+- ✅ 应用内插件市场：多索引缓存、内核/ABI 过滤、依赖闭包批量安装、强制 SHA-256、更新检查
+- ✅ Ed25519 签名校验 + 权限声明展示 + TOFU 信任库 + 签名工具
+- ✅ 内核生命周期回调移出锁外 + 安装/卸载并发保护
+- ✅ AndroidKeyStore 加密 Cookie/登录态/源配置 + 明文 HTTP 白名单收敛
+- ✅ 插件启停持久化（禁用隐藏源/扩展点/HOST 入口，重启保持）
+- ✅ instrumented 冒烟接入 GitHub emulator runner（x86_64）
+- ⬜ 真实 Mihon 源 APK / Venera 源 / Legado 书源真机验证（见 `docs/SourceCompatibility.md`）
+- ⬜ 多插件打包 `.sasap`（`plugins[]` 数组）—— 市场批量安装已支持依赖闭包
 - ⬜ 影视主插件真实源验证（CatVod / hipy）
 - ⬜ 音乐（洛雪 ES module）
 

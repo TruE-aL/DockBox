@@ -326,7 +326,37 @@ JSON 字段映射（`toMediaItem`）：
 
 ---
 
-## 5.5 插件间协作与扩展点现状
+## 5.5 插件包签名与权限声明（P1）
+
+### 5.5.1 清单字段
+
+- `permissions`: `List<String>`，可选，取值范围 `network` / `storage` / `runtime.python` / `webview`；未知或重复项会被 `PluginManifest.validate()` 拒绝。当前用于安装确认页/批量确认页展示，能力硬隔离（按声明白名单拦截）留到下一轮；拦截点应在 `PluginContext` 的 `http()` / `runtime()` / WebView 入口按插件 id 校验。
+- `signature` / `pubkeyId`: 可选元数据，不升 `apiVersion`。`pubkeyId` 若在清单中出现，必须与包内 `SIGNATURE` 的有效签名 `pubkeyId` 一致；清单声明 `pubkeyId` 但包未签名会被拒绝。
+
+### 5.5.2 签名规范（可复现）
+
+1. 取包内所有非目录条目，排除根目录 `SIGNATURE`，按条目路径 UTF-8 字节序升序排列。
+2. 依次向 SHA-256 输入 `path_utf8 || 0x00 || uint64_be(content_length) || content_bytes`，得到 32 字节摘要。
+3. 使用 Ed25519 对该 32 字节摘要签名（不是 Ed25519ph）。
+4. `SIGNATURE` 为 UTF-8 JSON：`algorithm`（固定 `ed25519`）、`pubkeyId`、`publicKey`（SPKI DER Base64）、`signature`（64 字节签名 Base64）。
+5. 验签使用 BouncyCastle lightweight API（`bcprov-jdk18on`），兼容 minSdk 24；`PluginSignature.verifyPackage` 会校验算法、Base64、SPKI DER 公钥与签名；任何失败/损坏在 `PluginInstaller.inspectDetailed` / `install` 直接拒绝。
+6. 未签名包允许安装但确认页/市场显示「未签名」风险徽章；`pubkeyId` 官方默认公钥为 `618343aac77a05df`（公钥在 `DockBox-plugins/keys/plugin_signing_public.pem`，签名工具默认取公钥指纹前 16 位）。
+
+### 5.5.3 信任库（TOFU）
+
+- `PluginTrustStore`：内置官方默认公钥受信；其他 `pubkeyId` 首装成功时记录其 SPKI DER Base64 到 `dockbox_plugin_trust`；同一 `pubkeyId` 后续出现不同公钥时返回 `KeyChanged`，确认页必须勾选二次确认（`allowKeyChange=true`）才能安装并覆盖记录。
+- 密钥轮换可用 `tools/sign-sasap --pubkey-id <旧id>` 保持 `pubkeyId` 不变；`PluginSignature` 校验签名本身，不强制 `pubkeyId` 等于当前公钥指纹（TOFU 负责绑定）。
+
+### 5.5.4 签名工具
+
+```bash
+# 依赖 python3 + OpenSSL 3（支持 Ed25519）
+tools/sign-sasap plugin_signing_private.pem plugin-comic.sasap -o plugin-comic.signed.sasap
+# 指定 pubkeyId（密钥轮换测试）
+tools/sign-sasap new_private.pem plugin-comic.sasap -o rotated.sasap --pubkey-id 618343aac77a05df
+```
+
+## 5.6 插件间协作与扩展点现状
 
 - **已实际消费**：`host.comic` 的 `content.filter` ← `addon.video.testfilter`（`MihonSourceAdapter` / `VeneraSourceAdapter` 的取图路径）。
 - **已声明未消费**：`translate`、`image.enhance`、`search.rank`、`downloader`、`payload.post`、`source.adapter`，各 HOST 通过 `StandardExtensions.ALL` 声明，供后续子插件挂载。
