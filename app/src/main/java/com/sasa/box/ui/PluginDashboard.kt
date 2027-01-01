@@ -50,6 +50,7 @@ internal fun PluginDashboard(
     importing: Boolean,
     onImport: () -> Unit,
     onUninstall: (PluginManifest) -> Unit,
+    onSetEnabled: (PluginManifest, Boolean) -> Unit,
     onOpenSources: (PluginManifest) -> Unit,
 ) {
     val tree = remember(manifests) { buildTreeRows(manifests) }
@@ -230,18 +231,19 @@ internal fun PluginDashboard(
             item { HintCard("还没有安装任何插件") }
         } else {
             items(manifests, key = { it.id }) { manifest ->
-                val hasCustomDock = manifest.kind == PluginKind.HOST &&
-                    ready.kernel.plugin(manifest.id) is HostDockProvider
+                val enabled = ready.kernel.isEnabled(manifest.id)
                 PluginCard(
                     manifest = manifest,
                     warnings = ready.warnings.filter { it.contains(manifest.id) },
+                    enabled = enabled,
+                    onEnabledChange = { checked -> onSetEnabled(manifest, checked) },
                     onUninstall = if (manifest.engine == "dex") {
                         { onUninstall(manifest) }
                     } else {
                         null
                     },
                     // 自定义 Dock 会隐藏默认四 Tab，宿主在控制台提供源管理兜底入口
-                    onManageSources = if (manifest.kind == PluginKind.HOST) {
+                    onManageSources = if (manifest.kind == PluginKind.HOST && enabled) {
                         { onOpenSources(manifest) }
                     } else {
                         null

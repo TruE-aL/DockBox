@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
 import com.sasa.box.ui.theme.UiSettings
@@ -81,6 +82,12 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
     val manifests = remember(ready?.revision) {
         ready?.kernel?.installed().orEmpty()
     }
+    // 停用的 HOST 不出现在主导航；控制台仍展示其开关以便重新启用
+    val visibleManifests = remember(ready?.revision, manifests) {
+        manifests.filter { manifest ->
+            manifest.kind != PluginKind.HOST || ready?.kernel?.isEnabled(manifest.id) == true
+        }
+    }
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -92,8 +99,8 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
         if (uri != null) viewModel.requestImport(uri)
     }
 
-    val destinations = remember(manifests, ui.orderIds) {
-        buildDestinations(manifests, ui.orderIds)
+    val destinations = remember(visibleManifests, ui.orderIds) {
+        buildDestinations(visibleManifests, ui.orderIds)
     }
     val pagerState = rememberPagerState(pageCount = { destinations.size })
     val currentDestination = remember(pagerState, destinations) {
@@ -296,6 +303,7 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
                                         importing = busyImporting,
                                         onImport = openImport,
                                         onUninstall = viewModel::requestUninstall,
+                                        onSetEnabled = viewModel::setPluginEnabled,
                                         onOpenSources = viewModel::openSourceManager,
                                     )
                                 }

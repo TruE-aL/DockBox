@@ -21,6 +21,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -76,6 +77,8 @@ internal fun SectionTitle(text: String) {
 internal fun PluginCard(
     manifest: PluginManifest,
     warnings: List<String>,
+    enabled: Boolean = true,
+    onEnabledChange: ((Boolean) -> Unit)? = null,
     onUninstall: (() -> Unit)? = null,
     onManageSources: (() -> Unit)? = null,
 ) {
@@ -118,6 +121,24 @@ internal fun PluginCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
+            }
+            if (onEnabledChange != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (enabled) "已启用" else "已停用（源与扩展点隐藏）",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (enabled) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(checked = enabled, onCheckedChange = onEnabledChange)
+                }
             }
             if (onUninstall != null || onManageSources != null) {
                 Row(

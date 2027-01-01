@@ -50,6 +50,9 @@ class SasaKernel(
     /** 生命周期状态：id -> 状态；不存在表示未安装或已卸载完成 */
     private val states = HashMap<String, PluginState>()
 
+    /** 用户停用的插件 id：仍保留实例与数据，但源/扩展点/HOST 入口对外不可见 */
+    private val disabledPlugins = HashSet<String>()
+
     /** 扩展点绑定：providerPluginId -> pointId -> 绑定的实现列表 */
     private val bindings = HashMap<String, MutableMap<String, MutableList<Bound>>>()
 
@@ -348,6 +351,8 @@ class SasaKernel(
                     ?.takeIf { it.isNotEmpty() }
                     ?.let { pluginFactories[m.id] = it.toList() }
                 states[m.id] = PluginState.INSTALLED
+                // 新安装/升级后的实例默认启用；启动时由宿主按持久化记录再停用
+                disabledPlugins.remove(m.id)
             }
             if (binding != null) {
                 context.log(m.id, "已挂载到 ${binding.parentId}/${binding.pointId}")
@@ -434,8 +439,17 @@ class SasaKernel(
      */
     fun <T : Any> extensionsOf(providerId: String, pointId: String, cls: Class<T>): List<T> {
         val snapshot = synchronized(lock) {
-            if (states[providerId] != PluginState.INSTALLED) return emptyList<T>()
-            bindings[providerId]?.get(pointId)?.sortedBy { it.order }?.toList() ?: emptyList()
+            if (states[providerId] != PluginState.INSTALLED || providerId in disabledPlugins) {
+                return emptyList<T>()
+            }
+            bindings[providerId]?.get(pointId)
+                // 停用子插件的绑定暂停；父插件停用时整体已在上方拦截
+                ?.filter { b ->
+                    states[b.pluginId] == PluginState.INSTALLED && b.pluginId !in disabledPlugins
+                }
+                ?.sortedBy { it.order }
+                ?.toList()
+                ?: emptyList()
         }
         return snapshot.mapNotNull { b ->
             if (cls.isInstance(b.impl)) cls.cast(b.impl) else null
@@ -448,7 +462,7 @@ class SasaKernel(
     /** 某插件声明的扩展点 */
     fun extensionPointsOf(pluginId: String): List<ExtensionPointDecl> =
         synchronized(lock) {
-            if (states[pluginId] != PluginState.INSTALLED) {
+            if (states[pluginId] != PluginState.INSTALLED || pluginId in disabledPlugins) {
                 emptyList()
             } else {
                 plugins[pluginId]?.manifest?.extensionPoints ?: emptyList()
@@ -458,16 +472,21 @@ class SasaKernel(
     /** 所有插件的扩展点总表，便于插件市场展示 */
     fun allExtensionPoints(): Map<String, List<ExtensionPointDecl>> = synchronized(lock) {
         plugins.values
-            .filter { states[it.manifest.id] == PluginState.INSTALLED }
+            .filter {
+                val id = it.manifest.id
+                states[id] == PluginState.INSTALLED && id !in disabledPlugins
+            }
             .associate { it.manifest.id to it.manifest.extensionPoints }
     }
 
-    /** 某插件直接子插件 */
+    /** 某插件直接子插件（停用的子插件不计入） */
     fun childrenOf(pluginId: String): List<String> = synchronized(lock) {
-        if (states[pluginId] != PluginState.INSTALLED) {
+        if (states[pluginId] != PluginState.INSTALLED || pluginId in disabledPlugins) {
             emptyList()
         } else {
-            children[pluginId]?.toList() ?: emptyList()
+            children[pluginId]?.filter { id ->
+                states[id] == PluginState.INSTALLED && id !in disabledPlugins
+            } ?: emptyList()
         }
     }
 
@@ -549,7 +568,7 @@ class SasaKernel(
 
     private fun isSourceVisibleLocked(sourceId: String): Boolean {
         val owner = sourceOwners[sourceId] ?: return true
-        return states[owner] == PluginState.INSTALLED
+        return states[owner] == PluginState.INSTALLED && owner !in disabledPlugins
     }
 
     fun removeSource(id: String) {
@@ -577,18 +596,24 @@ class SasaKernel(
         if (states[pluginId] != PluginState.INSTALLED) null else plugins[pluginId]
     }
 
-    /** 按内容类型取主插件 */
+    /** 按内容类型取主插件（停用的 HOST 不可见） */
     fun hostsOf(type: ContentType): List<HostPlugin> = synchronized(lock) {
         plugins.values
-            .filter { states[it.manifest.id] == PluginState.INSTALLED }
+            .filter {
+                val id = it.manifest.id
+                states[id] == PluginState.INSTALLED && id !in disabledPlugins
+            }
             .filterIsInstance<HostPlugin>()
             .filter { it.manifest.contentType == type }
     }
 
-    /** 顶层插件（无父插件） */
+    /** 顶层插件（无父插件，停用的不返回） */
     fun roots(): List<PluginManifest> = synchronized(lock) {
         plugins.values
-            .filter { states[it.manifest.id] == PluginState.INSTALLED }
+            .filter {
+                val id = it.manifest.id
+                states[id] == PluginState.INSTALLED && id !in disabledPlugins
+            }
             .map { it.manifest }
             .filter { it.isRoot }
     }
@@ -626,6 +651,7 @@ class SasaKernel(
             children.values.forEach { it.remove(pluginId) }
             pluginFactories.remove(pluginId)
             plugins.remove(pluginId)
+            disabledPlugins.remove(pluginId)
         }
         cleanupResources(pluginId, instance)
         runCatching { instance?.onUninstall() }
@@ -666,14 +692,24 @@ class SasaKernel(
         sourcesToClose.forEach { runCatching { it.close() } }
     }
 
-    /** 启用/停用走通用逻辑，供 UI 调用 */
-    fun setEnabled(pluginId: String, enabled: Boolean) {
+    /**
+     * 启用/停用插件。停用后该插件与其子插件的绑定暂停，归属它的内容源对外不可见，
+     * 但实例、数据与安装目录保留；再次启用立即恢复。回调在锁外执行。
+     */
+    fun setEnabled(pluginId: String, enabled: Boolean): Boolean {
         val p = synchronized(lock) {
-            if (states[pluginId] != PluginState.INSTALLED) return
+            if (states[pluginId] != PluginState.INSTALLED) return false
+            if (enabled) disabledPlugins.remove(pluginId) else disabledPlugins.add(pluginId)
             plugins[pluginId]
-        } ?: return
+        } ?: return false
         runCatching { if (enabled) p.onEnable() else p.onDisable() }
             .onFailure { context.log(pluginId, "切换启用状态失败：${it.message}") }
+        return true
+    }
+
+    /** 插件是否处于已安装且启用状态。 */
+    fun isEnabled(pluginId: String): Boolean = synchronized(lock) {
+        states[pluginId] == PluginState.INSTALLED && pluginId !in disabledPlugins
     }
 
     // ────────────────────────────────────────────────

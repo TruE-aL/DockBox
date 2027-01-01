@@ -114,6 +114,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun requestUninstall(manifest: PluginManifest) =
         _uiState.update { it.copy(pendingUninstall = manifest) }
 
+    fun setPluginEnabled(manifest: PluginManifest, enabled: Boolean) {
+        viewModelScope.launch {
+            val outcome = runCatching {
+                PluginBootstrap.setPluginEnabled(getApplication(), manifest.id, enabled)
+            }.getOrElse {
+                PluginBootstrap.ImportOutcome(false, it.message ?: it.javaClass.simpleName)
+            }
+            _uiState.update { it.copy(notice = outcome.message) }
+        }
+    }
+
     fun openSourceManager(manifest: PluginManifest) =
         _uiState.update { it.copy(sourceManagerHost = manifest) }
 

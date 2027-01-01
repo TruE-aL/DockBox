@@ -322,6 +322,7 @@ object PluginBootstrap {
 
     private const val PREFS_PLUGIN_STATE = "dockbox_plugins_state"
     private const val KEY_REMOVED_BUILTINS = "removed_builtin_ids"
+    private const val KEY_DISABLED_PLUGINS = "disabled_plugin_ids"
 
     fun kernel(): SasaKernel? = kernel
 
@@ -346,6 +347,33 @@ object PluginBootstrap {
     private fun isBundledPlugin(context: Context, pluginId: String): Boolean =
         runCatching { context.assets.list("plugins")?.contains(pluginId) == true }
             .getOrDefault(false)
+
+    /** 被用户停用的插件 id（跨重启持久化） */
+    private fun disabledPluginIds(context: Context): Set<String> =
+        context.getSharedPreferences(PREFS_PLUGIN_STATE, Context.MODE_PRIVATE)
+            .getStringSet(KEY_DISABLED_PLUGINS, emptySet())
+            ?.toSet()
+            .orEmpty()
+
+    private fun setPluginDisabledFlag(context: Context, pluginId: String, disabled: Boolean) {
+        val ids = disabledPluginIds(context).toMutableSet()
+        if (disabled) ids += pluginId else ids -= pluginId
+        context.getSharedPreferences(PREFS_PLUGIN_STATE, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(KEY_DISABLED_PLUGINS, ids)
+            .apply()
+    }
+
+    /** 按持久化记录把已安装插件置为停用（启动恢复/升级后调用）。 */
+    private fun applyPersistedDisabled(context: Context, kernel: SasaKernel) {
+        val disabled = disabledPluginIds(context)
+        if (disabled.isEmpty()) return
+        disabled.forEach { id ->
+            if (kernel.manifest(id) != null) {
+                kernel.setEnabled(id, false)
+            }
+        }
+    }
 
     fun init(appContext: Context): SasaKernel = synchronized(operationLock) {
         kernel?.let { return@synchronized it }
@@ -411,6 +439,8 @@ object PluginBootstrap {
                 Log.e("DockBox/DexLoader", "外部插件装载流程异常", it)
             }
 
+            // 恢复上次保存的插件启停状态（停用插件仍需安装以保留数据/升级路径）
+            applyPersistedDisabled(appContext, realKernel)
             kernel = realKernel
             startupWarnings = warnings.toList()
             revision += 1
@@ -708,6 +738,8 @@ object PluginBootstrap {
                 PluginTrustStore.remember(context, prepared.signature)
                 setBuiltinRemoved(context, installedResult.pluginId, false)
                 startupWarnings = retryPendingPlugins(ready.kernel, dexLoader, startupWarnings)
+                // 升级/导入后保持原本的停用状态
+                applyPersistedDisabled(context, ready.kernel)
                 restoreHostId = installedResult.pluginId
                 revision += 1
                 mutableState.value = State.Ready(ready.kernel, revision, startupWarnings)
@@ -816,6 +848,7 @@ object PluginBootstrap {
                     installedLoader?.unload(id)
                     runCatching { installerFor(context).uninstall(id) }
                     runCatching { pluginDataDirFor(context, id).deleteRecursively() }
+                    setPluginDisabledFlag(context, id, false)
                 }
                 // 预置插件卸载后记录墓碑，避免重启时 BuiltinPluginExtractor 又把它释放回来
                 if (isBundledPlugin(context, pluginId)) {
@@ -827,6 +860,32 @@ object PluginBootstrap {
                 ImportOutcome(true, "已卸载 ${manifest.name} v${manifest.version}", pluginId)
             }
         }
+
+    /**
+     * 启用/停用插件并持久化。停用后内核立即隐藏其源、扩展点绑定与 HOST 入口，
+     * 重启后仍保持停用；启用后恢复。与导入/卸载共用 operationLock 串行化。
+     */
+    suspend fun setPluginEnabled(
+        context: Context,
+        pluginId: String,
+        enabled: Boolean,
+    ): ImportOutcome = withContext(Dispatchers.IO) {
+        synchronized(operationLock) {
+            val ready = mutableState.value as? State.Ready
+                ?: return@synchronized ImportOutcome(false, "内核尚未就绪，请稍后再试")
+            val manifest = ready.kernel.manifest(pluginId)
+                ?: return@synchronized ImportOutcome(false, "插件 $pluginId 未安装")
+            if (!ready.kernel.setEnabled(pluginId, enabled)) {
+                return@synchronized ImportOutcome(false, "无法切换 ${manifest.name} 的启用状态")
+            }
+            setPluginDisabledFlag(context, pluginId, !enabled)
+            revision += 1
+            mutableState.value = State.Ready(ready.kernel, revision, startupWarnings)
+            val verb = if (enabled) "已启用" else "已停用"
+            Log.i("DockBox/Plugin", "$verb $pluginId")
+            ImportOutcome(true, "$verb ${manifest.name} v${manifest.version}", pluginId)
+        }
+    }
 
     /**
      * 重试安装已加载但此前因缺少父插件/依赖而失败的插件。

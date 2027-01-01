@@ -18,6 +18,7 @@ import com.sasa.box.kernel.source.SourceConfig
 import com.sasa.box.kernel.source.SourceFactory
 import com.sasa.box.kernel.source.SourceMeta
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -532,6 +533,84 @@ class SasaKernelTest {
         installer.join(5000)
         assertTrue("首次安装应成功", report?.isSuccess == true)
         assertNotNull(kernel.plugin("host.slow"))
+    }
+
+    // ────────────────────────────────────────────
+    // 启停
+    // ────────────────────────────────────────────
+
+    @Test
+    fun `disabling plugin hides sources bindings and host entry until re-enabled`() {
+        val context = FakePluginContext()
+        val kernel = SasaKernel(context)
+        context.registerFactory = { factory -> kernel.registerSourceFactory(factory) }
+        val source = CloseTrackingSource("owned.toggle")
+        val factory = object : SourceFactory {
+            override val engine: String = "toggle-engine"
+            override suspend fun create(config: SourceConfig): ContentSource? = source
+            override suspend fun createAll(raw: String): List<ContentSource> = listOf(source)
+        }
+        val host = ResourceHost(
+            manifest(
+                "host.toggled",
+                kind = PluginKind.HOST,
+                contentType = ContentType.COMIC,
+                extensionPoints = listOf(point("translate", Translator::class.java)),
+            ),
+            factory,
+        )
+        val addon = addon(
+            "addon.toggled",
+            parentId = "host.toggled",
+            pointId = "translate",
+            impl = TranslatorImpl(),
+        )
+        assertTrue(kernel.installAll(listOf(host, addon)).isSuccess)
+        kernel.registerSource(source, "host.toggled")
+
+        assertTrue(kernel.isEnabled("host.toggled"))
+        assertEquals(1, kernel.extensionsOf("host.toggled", "translate", Translator::class.java).size)
+        assertEquals(listOf("addon.toggled"), kernel.childrenOf("host.toggled"))
+        assertNotNull(kernel.source("owned.toggle"))
+        assertEquals(1, kernel.sourcesOf(ContentType.COMIC).size)
+        assertEquals(1, kernel.hostsOf(ContentType.COMIC).size)
+
+        // 停用父 HOST：源、HOST 入口、子插件绑定全部隐藏；实例仍可查询清单
+        assertTrue(kernel.setEnabled("host.toggled", false))
+        assertFalse(kernel.isEnabled("host.toggled"))
+        assertNotNull(kernel.manifest("host.toggled"))
+        assertNull(kernel.source("owned.toggle"))
+        assertTrue(kernel.sourcesOf(ContentType.COMIC).isEmpty())
+        assertTrue(kernel.hostsOf(ContentType.COMIC).isEmpty())
+        assertTrue(kernel.roots().isEmpty())
+        assertTrue(kernel.childrenOf("host.toggled").isEmpty())
+        assertTrue(kernel.extensionsOf("host.toggled", "translate", Translator::class.java).isEmpty())
+
+        // 重新启用：全部恢复
+        assertTrue(kernel.setEnabled("host.toggled", true))
+        assertTrue(kernel.isEnabled("host.toggled"))
+        assertNotNull(kernel.source("owned.toggle"))
+        assertEquals(1, kernel.sourcesOf(ContentType.COMIC).size)
+        assertEquals(1, kernel.hostsOf(ContentType.COMIC).size)
+        assertEquals(listOf("addon.toggled"), kernel.childrenOf("host.toggled"))
+        assertEquals(1, kernel.extensionsOf("host.toggled", "translate", Translator::class.java).size)
+
+        // 单独停用子插件：仅它的扩展点绑定暂停
+        assertTrue(kernel.setEnabled("addon.toggled", false))
+        assertTrue(kernel.extensionsOf("host.toggled", "translate", Translator::class.java).isEmpty())
+        assertTrue(kernel.childrenOf("host.toggled").isEmpty())
+        assertEquals(1, kernel.sourcesOf(ContentType.COMIC).size)
+        assertTrue(kernel.setEnabled("addon.toggled", true))
+        assertEquals(1, kernel.extensionsOf("host.toggled", "translate", Translator::class.java).size)
+
+        // 停用中的插件卸载后不残留状态，重新安装默认启用
+        assertTrue(kernel.setEnabled("host.toggled", false))
+        assertTrue(kernel.uninstall("host.toggled"))
+        assertFalse(kernel.isEnabled("host.toggled"))
+        assertFalse(kernel.setEnabled("host.toggled", true))
+        val reinstalled = ResourceHost(host.manifest, factory)
+        assertTrue(kernel.installAll(listOf(reinstalled)).isSuccess)
+        assertTrue(kernel.isEnabled("host.toggled"))
     }
 
     // ────────────────────────────────────────────
