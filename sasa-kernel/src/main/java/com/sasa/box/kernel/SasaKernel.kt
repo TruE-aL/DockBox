@@ -3,7 +3,6 @@ package com.sasa.box.kernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.plugin.AddonPlugin
 import com.sasa.box.kernel.plugin.ExtensionPointDecl
-import com.sasa.box.kernel.plugin.HostContentViewProvider
 import com.sasa.box.kernel.plugin.HostPlugin
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginKind
@@ -30,8 +29,10 @@ import com.sasa.box.kernel.source.SourceFactory
  *       └─ addon.translate.baidu
  * ```
  *
- * 安装分两阶段：先对整批候选做拓扑与契约预检，再逐个提交。
- * 单个插件提交失败会回滚自己的树边和绑定，不会留下半安装状态。
+ * 安装分两阶段：先对整批候选做拓扑与契约预检（在锁内完成），再逐个提交。
+ * 第三方生命周期回调（provide / onInstall / onEnable / onUninstall）一律在锁外执行，
+ * 期间查询内核不会长时间阻塞；状态通过 INSTALLING / INSTALLED / UNINSTALLING 管理，
+ * 同一插件同一时间只允许一个安装/卸载操作。单个插件提交失败只回滚自己。
  */
 class SasaKernel(
     private val context: PluginContext,
@@ -39,10 +40,15 @@ class SasaKernel(
     private val hostClassLoader: ClassLoader = SasaKernel::class.java.classLoader,
 ) {
 
+    private enum class PluginState { INSTALLING, INSTALLED, UNINSTALLING }
+
     private val lock = Any()
 
-    /** 已安装插件：id -> 实例 */
+    /** 已安装插件：id -> 实例（包含正在安装/卸载中的条目，对外查询按状态过滤） */
     private val plugins = LinkedHashMap<String, SasaPlugin>()
+
+    /** 生命周期状态：id -> 状态；不存在表示未安装或已卸载完成 */
+    private val states = HashMap<String, PluginState>()
 
     /** 扩展点绑定：providerPluginId -> pointId -> 绑定的实现列表 */
     private val bindings = HashMap<String, MutableMap<String, MutableList<Bound>>>()
@@ -91,115 +97,134 @@ class SasaKernel(
     /**
      * 安装一批插件。先完整预检，再按依赖和父子顺序提交。
      *
+     * 预检、拓扑排序和 id 预留在锁内完成；onInstall 等第三方代码在锁外执行。
      * 缺失父插件、非法契约、超过 maxBindings、清单错误或重复 id 只会拒绝
      * 对应插件；其他自洽插件仍会安装。返回值明确列出成功与失败项。
      */
-    fun installAll(all: List<SasaPlugin>): InstallReport = synchronized(lock) {
+    fun installAll(all: List<SasaPlugin>): InstallReport {
+        if (all.isEmpty()) return InstallReport(emptyList(), emptyList())
+
+        // 1. 预检 + 拓扑排序 + 预留 id（全部在锁内，不执行第三方回调）
         val failures = mutableListOf<InstallFailure>()
-
-        if (all.isEmpty()) return@synchronized InstallReport(emptyList(), emptyList())
-
-        // 1. 批次内重复 id 全部拒绝，不能静默挑一个安装。
-        val counts = all.groupingBy { it.manifest.id }.eachCount()
-        val duplicates = counts.filterValues { it > 1 }.keys
-        duplicates.forEach { id ->
-            failures += InstallFailure(id, "安装批次中存在重复插件 id")
-        }
-
-        val candidates = all
-            .filter { it.manifest.id !in duplicates }
-            .distinctBy { it.manifest.id }
-
-        val knownIds = (plugins.keys + candidates.map { it.manifest.id }).toMutableSet()
-        val failedIds = duplicates.toMutableSet()
-        val remaining = ArrayDeque<SasaPlugin>()
         val accepted = mutableListOf<SasaPlugin>()
-        val available = plugins.keys.toMutableSet()
-
-        // 2. 单插件清单自检；已安装 id 明确报错，不再静默忽略。
-        candidates.forEach { plugin ->
-            val m = plugin.manifest
-            val errors = m.validate()
-            when {
-                errors.isNotEmpty() -> {
-                    failures += InstallFailure(m.id, errors.joinToString("；"))
-                    failedIds += m.id
-                }
-                plugins.containsKey(m.id) -> {
-                    failures += InstallFailure(m.id, "插件已安装；更新前必须先卸载旧版本")
-                    failedIds += m.id
-                }
-                else -> remaining += plugin
+        synchronized(lock) {
+            // 批次内重复 id 全部拒绝，不能静默挑一个安装。
+            val counts = all.groupingBy { it.manifest.id }.eachCount()
+            val duplicates = counts.filterValues { it > 1 }.keys
+            duplicates.forEach { id ->
+                failures += InstallFailure(id, "安装批次中存在重复插件 id")
             }
-        }
 
-        // 3. 迭代选出依赖和父插件均已就绪的插件。无法满足的依赖会明确失败。
-        var progressed = true
-        while (remaining.isNotEmpty() && progressed) {
-            progressed = false
-            val iterator = remaining.iterator()
-            while (iterator.hasNext()) {
-                val plugin = iterator.next()
+            val candidates = all
+                .filter { it.manifest.id !in duplicates }
+                .distinctBy { it.manifest.id }
+
+            val knownIds = (
+                plugins.filterValues { p -> states[p.manifest.id] == PluginState.INSTALLED }.keys +
+                    candidates.map { it.manifest.id }
+                ).toMutableSet()
+            val failedIds = duplicates.toMutableSet()
+            val remaining = ArrayDeque<SasaPlugin>()
+            val available = plugins
+                .filterValues { p -> states[p.manifest.id] == PluginState.INSTALLED }
+                .keys
+                .toMutableSet()
+
+            // 2. 单插件清单自检；已安装/正在装卸的 id 明确报错。
+            candidates.forEach { plugin ->
                 val m = plugin.manifest
+                val errors = m.validate()
+                val state = states[m.id]
+                when {
+                    errors.isNotEmpty() -> {
+                        failures += InstallFailure(m.id, errors.joinToString("；"))
+                        failedIds += m.id
+                    }
+                    state == PluginState.INSTALLING || state == PluginState.UNINSTALLING -> {
+                        failures += InstallFailure(m.id, "插件正在安装或卸载中：${m.id}")
+                        failedIds += m.id
+                    }
+                    plugins.containsKey(m.id) -> {
+                        failures += InstallFailure(m.id, "插件已安装；更新前必须先卸载旧版本")
+                        failedIds += m.id
+                    }
+                    else -> remaining += plugin
+                }
+            }
 
-                val allDeps = listOfNotNull(m.parentId) + m.dependsOn
-                val missing = allDeps.filter { it !in available }
-                val failedDependency = missing.firstOrNull { it in failedIds }
-                val unknownDependency = missing.firstOrNull { it !in knownIds }
+            // 3. 迭代选出依赖和父插件均已就绪的插件。无法满足的依赖会明确失败。
+            var progressed = true
+            while (remaining.isNotEmpty() && progressed) {
+                progressed = false
+                val iterator = remaining.iterator()
+                while (iterator.hasNext()) {
+                    val plugin = iterator.next()
+                    val m = plugin.manifest
 
-                if (failedDependency != null || unknownDependency != null) {
-                    val failed = allDeps.filter { it in failedIds }
-                    val unknown = allDeps.filter { it !in knownIds }
-                    val details = buildList {
-                        if (unknown.isNotEmpty()) add("缺少依赖：${unknown.joinToString()}")
-                        if (failed.isNotEmpty()) add("依赖安装失败：${failed.joinToString()}")
-                    }.joinToString("；")
-                    failures += InstallFailure(m.id, details)
-                    failedIds += m.id
+                    val allDeps = listOfNotNull(m.parentId) + m.dependsOn
+                    val missing = allDeps.filter { it !in available }
+                    val failedDependency = missing.firstOrNull { it in failedIds }
+                    val unknownDependency = missing.firstOrNull { it !in knownIds }
+
+                    if (failedDependency != null || unknownDependency != null) {
+                        val failed = allDeps.filter { it in failedIds }
+                        val unknown = allDeps.filter { it !in knownIds }
+                        val details = buildList {
+                            if (unknown.isNotEmpty()) add("缺少依赖：${unknown.joinToString()}")
+                            if (failed.isNotEmpty()) add("依赖安装失败：${failed.joinToString()}")
+                        }.joinToString("；")
+                        failures += InstallFailure(m.id, details)
+                        failedIds += m.id
+                        iterator.remove()
+                        progressed = true
+                        continue
+                    }
+
+                    if (missing.isNotEmpty()) continue
+
+                    if (compareVersion(m.minKernel, kernelVersion) > 0) {
+                        failures += InstallFailure(
+                            m.id,
+                            "插件需要内核 >= ${m.minKernel}，当前 $kernelVersion",
+                        )
+                        failedIds += m.id
+                        iterator.remove()
+                        progressed = true
+                        continue
+                    }
+
+                    val relationErrors = validateBindingLocked(plugin, planned = accepted)
+                    if (relationErrors.isNotEmpty()) {
+                        failures += InstallFailure(m.id, relationErrors.joinToString("；"))
+                        failedIds += m.id
+                        iterator.remove()
+                        progressed = true
+                        continue
+                    }
+
+                    accepted += plugin
+                    available += m.id
                     iterator.remove()
                     progressed = true
-                    continue
                 }
+            }
 
-                if (missing.isNotEmpty()) continue
-
-                if (compareVersion(m.minKernel, kernelVersion) > 0) {
-                    failures += InstallFailure(
-                        m.id,
-                        "插件需要内核 >= ${m.minKernel}，当前 $kernelVersion",
-                    )
-                    failedIds += m.id
-                    iterator.remove()
-                    progressed = true
-                    continue
+            remaining.forEach { plugin ->
+                val reason = if (plugin.manifest.dependsOn.isNotEmpty()) {
+                    "依赖关系存在环或无法满足：${plugin.manifest.dependsOn.joinToString()}"
+                } else {
+                    "父子关系存在环或无法满足"
                 }
+                failures += InstallFailure(plugin.manifest.id, reason)
+            }
 
-                val relationErrors = validateBinding(plugin, planned = accepted)
-                if (relationErrors.isNotEmpty()) {
-                    failures += InstallFailure(m.id, relationErrors.joinToString("；"))
-                    failedIds += m.id
-                    iterator.remove()
-                    progressed = true
-                    continue
-                }
-
-                accepted += plugin
-                available += m.id
-                iterator.remove()
-                progressed = true
+            // 4. 预留整批 accepted 的 id，防止其它线程并发装卸同一插件。
+            accepted.forEach { plugin ->
+                states[plugin.manifest.id] = PluginState.INSTALLING
             }
         }
 
-        remaining.forEach { plugin ->
-            val reason = if (plugin.manifest.dependsOn.isNotEmpty()) {
-                "依赖关系存在环或无法满足：${plugin.manifest.dependsOn.joinToString()}"
-            } else {
-                "父子关系存在环或无法满足"
-            }
-            failures += InstallFailure(plugin.manifest.id, reason)
-        }
-
-        // 4. 逐个提交。若运行期失败，只回滚当前插件，并隔离它的下游插件。
+        // 5. 锁外逐个提交。若运行期失败，只回滚当前插件，并隔离它的下游插件。
         val installed = mutableListOf<String>()
         val commitFailed = mutableSetOf<String>()
         accepted.forEach { plugin ->
@@ -209,6 +234,9 @@ class SasaKernel(
             if (failedDependency != null) {
                 failures += InstallFailure(m.id, "依赖 $failedDependency 提交失败")
                 commitFailed += m.id
+                synchronized(lock) {
+                    if (states[m.id] == PluginState.INSTALLING) states.remove(m.id)
+                }
                 return@forEach
             }
 
@@ -222,11 +250,11 @@ class SasaKernel(
             }
         }
 
-        InstallReport(installed = installed, failures = failures)
+        return InstallReport(installed = installed, failures = failures)
     }
 
-    /** 预检父子关系、扩展点和绑定上限。 */
-    private fun validateBinding(
+    /** 预检父子关系、扩展点和绑定上限。调用方必须持有 [lock]。 */
+    private fun validateBindingLocked(
         plugin: SasaPlugin,
         planned: List<SasaPlugin>,
     ): List<String> {
@@ -270,25 +298,60 @@ class SasaKernel(
         return errors
     }
 
+    /**
+     * 提交单个插件：provide / onInstall / onEnable 全部在锁外执行；
+     * 成功后在锁内一次性发布树边、绑定与插件身份，失败则回滚并清理资源。
+     */
     private fun commit(plugin: SasaPlugin) {
         val m = plugin.manifest
         var installStarted = false
+        var prepared: PreparedBinding? = null
         try {
-            // 先登记树边和绑定，插件在 onInstall 中即可查询自身关系。
-            synchronized(lock) {
-                plugins[m.id] = plugin
-                m.parentId?.let { parent ->
-                    children.getOrPut(parent) { LinkedHashSet() } += m.id
-                }
-            }
-            bindOne(plugin)
+            // 1. 准备绑定（调用第三方 provide()），不在锁内
+            prepared = prepareBinding(plugin)
+
+            // 2. 安装回调，不在锁内
             installStarted = true
             plugin.onInstall(context)
-            (plugin as? HostPlugin)?.sourceFactories?.takeIf { it.isNotEmpty() }?.let { list ->
-                synchronized(lock) { pluginFactories[m.id] = list.toList() }
+
+            // 3. 原子发布：树边、绑定与插件身份一起写入
+            val binding = prepared
+            synchronized(lock) {
+                if (states[m.id] != PluginState.INSTALLING) {
+                    error("插件 ${m.id} 的安装状态已变化")
+                }
+                if (binding != null) {
+                    val parent = plugins[binding.parentId]
+                        ?: error("父插件 ${binding.parentId} 不存在")
+                    if (states[binding.parentId] != PluginState.INSTALLED) {
+                        error("父插件 ${binding.parentId} 当前不可用")
+                    }
+                    val point = parent.manifest.extensionPoints
+                        .firstOrNull { it.id == binding.pointId }
+                        ?: error("父插件 ${binding.parentId} 未声明扩展点 ${binding.pointId}")
+                    val list = bindings
+                        .getOrPut(binding.parentId) { HashMap() }
+                        .getOrPut(binding.pointId) { mutableListOf() }
+                    if (list.size >= point.maxBindings) {
+                        error("扩展点 ${binding.parentId}/${binding.pointId} 已达上限 ${point.maxBindings}")
+                    }
+                    list += Bound(
+                        pluginId = m.id,
+                        contract = binding.contract,
+                        impl = binding.impl,
+                        order = list.size,
+                    )
+                    children.getOrPut(binding.parentId) { LinkedHashSet() } += m.id
+                }
+                plugins[m.id] = plugin
+                (plugin as? HostPlugin)?.sourceFactories
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { pluginFactories[m.id] = it.toList() }
+                states[m.id] = PluginState.INSTALLED
             }
-            runCatching { plugin.onEnable() }
-                .onFailure { context.log(m.id, "onEnable 失败：${it.message}") }
+            if (binding != null) {
+                context.log(m.id, "已挂载到 ${binding.parentId}/${binding.pointId}")
+            }
         } catch (e: Throwable) {
             synchronized(lock) {
                 plugins.remove(m.id)
@@ -299,24 +362,38 @@ class SasaKernel(
                 bindings.values.forEach { byPoint ->
                     byPoint.values.forEach { list -> list.removeAll { it.pluginId == m.id } }
                 }
+                pluginFactories.remove(m.id)
+                if (states[m.id] == PluginState.INSTALLING) states.remove(m.id)
             }
             cleanupResources(m.id, plugin)
             // onInstall 已经开始就给它一次清理机会，即使 onInstall 自身抛异常。
             if (installStarted) runCatching { plugin.onUninstall() }
             throw IllegalStateException("安装失败：${e.message ?: e.javaClass.simpleName}", e)
         }
+
+        // 4. onEnable 在发布后的锁外调用；失败只记日志，不回滚已提交状态。
+        runCatching { plugin.onEnable() }
+            .onFailure { context.log(m.id, "onEnable 失败：${it.message}") }
     }
 
-    /** 把单个 ADDON 挂到父插件扩展点，并校验 provide() 的真实类型。 */
-    private fun bindOne(plugin: SasaPlugin) {
+    /** 为 ADDON 准备绑定：在锁外调用 provide() 并校验契约实现。 */
+    private fun prepareBinding(plugin: SasaPlugin): PreparedBinding? {
         val m = plugin.manifest
-        val parentId = m.parentId ?: return
-        val pointId = m.extensionPointId ?: return
+        val parentId = m.parentId ?: return null
+        val pointId = m.extensionPointId
+            ?: throw IllegalStateException("子插件缺少 extensionPointId")
 
-        val parent = plugins[parentId]
-            ?: throw IllegalStateException("父插件 $parentId 不存在")
-        val point = parent.manifest.extensionPoints.firstOrNull { it.id == pointId }
-            ?: throw IllegalStateException("父插件 $parentId 未声明扩展点 $pointId")
+        val (parentManifest, point) = synchronized(lock) {
+            if (states[parentId] != PluginState.INSTALLED) {
+                throw IllegalStateException("父插件 $parentId 不存在")
+            }
+            val parent = plugins[parentId]
+                ?: throw IllegalStateException("父插件 $parentId 不存在")
+            val decl = parent.manifest.extensionPoints.firstOrNull { it.id == pointId }
+                ?: throw IllegalStateException("父插件 $parentId 未声明扩展点 $pointId")
+            parent.manifest to decl
+        }
+        if (parentManifest.id.isBlank()) error("父插件 $parentId 清单无效")
 
         val contractClass = loadContract(point)
             ?: throw IllegalStateException("契约类无法解析：${point.contract}")
@@ -329,25 +406,20 @@ class SasaKernel(
                 "provide() 返回 ${impl.javaClass.name}，未实现契约 ${point.contract}",
             )
         }
-
-        synchronized(lock) {
-            val list = bindings
-                .getOrPut(parentId) { HashMap() }
-                .getOrPut(pointId) { mutableListOf() }
-            if (list.size >= point.maxBindings) {
-                throw IllegalStateException(
-                    "扩展点 $parentId/$pointId 已达上限 ${point.maxBindings}",
-                )
-            }
-            list += Bound(
-                pluginId = m.id,
-                contract = point.contract,
-                impl = impl,
-                order = list.size,
-            )
-        }
-        context.log(m.id, "已挂载到 $parentId/$pointId")
+        return PreparedBinding(
+            parentId = parentId,
+            pointId = pointId,
+            contract = point.contract,
+            impl = impl,
+        )
     }
+
+    private data class PreparedBinding(
+        val parentId: String,
+        val pointId: String,
+        val contract: String,
+        val impl: Any,
+    )
 
     private fun loadContract(point: ExtensionPointDecl): Class<*>? =
         runCatching { hostClassLoader.loadClass(point.contract) }.getOrNull()
@@ -362,6 +434,7 @@ class SasaKernel(
      */
     fun <T : Any> extensionsOf(providerId: String, pointId: String, cls: Class<T>): List<T> {
         val snapshot = synchronized(lock) {
+            if (states[providerId] != PluginState.INSTALLED) return emptyList<T>()
             bindings[providerId]?.get(pointId)?.sortedBy { it.order }?.toList() ?: emptyList()
         }
         return snapshot.mapNotNull { b ->
@@ -374,16 +447,28 @@ class SasaKernel(
 
     /** 某插件声明的扩展点 */
     fun extensionPointsOf(pluginId: String): List<ExtensionPointDecl> =
-        synchronized(lock) { plugins[pluginId]?.manifest?.extensionPoints } ?: emptyList()
+        synchronized(lock) {
+            if (states[pluginId] != PluginState.INSTALLED) {
+                emptyList()
+            } else {
+                plugins[pluginId]?.manifest?.extensionPoints ?: emptyList()
+            }
+        }
 
     /** 所有插件的扩展点总表，便于插件市场展示 */
     fun allExtensionPoints(): Map<String, List<ExtensionPointDecl>> = synchronized(lock) {
-        plugins.values.associate { it.manifest.id to it.manifest.extensionPoints }
+        plugins.values
+            .filter { states[it.manifest.id] == PluginState.INSTALLED }
+            .associate { it.manifest.id to it.manifest.extensionPoints }
     }
 
     /** 某插件直接子插件 */
     fun childrenOf(pluginId: String): List<String> = synchronized(lock) {
-        children[pluginId]?.toList() ?: emptyList()
+        if (states[pluginId] != PluginState.INSTALLED) {
+            emptyList()
+        } else {
+            children[pluginId]?.toList() ?: emptyList()
+        }
     }
 
     /**
@@ -432,7 +517,8 @@ class SasaKernel(
         synchronized(lock) { factories[factory.engine] = factory }
     }
 
-    fun sourceFactory(engine: String): SourceFactory? = synchronized(lock) { factories[engine] }
+    fun sourceFactory(engine: String): SourceFactory? =
+        synchronized(lock) { factories[engine] }
 
     fun engines(): List<String> = synchronized(lock) { factories.keys.toList() }
 
@@ -452,10 +538,19 @@ class SasaKernel(
     }
 
     fun sourcesOf(type: ContentType): List<ContentSource> = synchronized(lock) {
-        sources.values.filter { it.contentType == type }
+        sources.values.filter { source ->
+            source.contentType == type && isSourceVisibleLocked(source.id)
+        }
     }
 
-    fun source(id: String): ContentSource? = synchronized(lock) { sources[id] }
+    fun source(id: String): ContentSource? = synchronized(lock) {
+        if (!isSourceVisibleLocked(id)) null else sources[id]
+    }
+
+    private fun isSourceVisibleLocked(sourceId: String): Boolean {
+        val owner = sourceOwners[sourceId] ?: return true
+        return states[owner] == PluginState.INSTALLED
+    }
 
     fun removeSource(id: String) {
         val old = synchronized(lock) {
@@ -465,55 +560,61 @@ class SasaKernel(
         runCatching { old?.close() }
     }
 
-    /**
-     * 查某个源所属 HOST 是否提供自定义内容消费界面。
-     * 卸载 HOST 后 sourceOwners 已被清理，这里自然返回 null。
-     */
-    fun contentViewProviderFor(sourceId: String): HostContentViewProvider? = synchronized(lock) {
-        sourceOwners[sourceId]?.let { ownerId -> plugins[ownerId] as? HostContentViewProvider }
-    }
-
     // ────────────────────────────────────────────────
     // 查询与卸载
     // ────────────────────────────────────────────────
 
-    fun installed(): List<PluginManifest> =
-        synchronized(lock) { plugins.values.map { it.manifest } }
+    fun installed(): List<PluginManifest> = synchronized(lock) {
+        plugins.values
+            .filter { states[it.manifest.id] == PluginState.INSTALLED }
+            .map { it.manifest }
+    }
 
     fun manifest(pluginId: String): PluginManifest? =
         synchronized(lock) { plugins[pluginId]?.manifest }
 
-    fun plugin(pluginId: String): SasaPlugin? = synchronized(lock) { plugins[pluginId] }
+    fun plugin(pluginId: String): SasaPlugin? = synchronized(lock) {
+        if (states[pluginId] != PluginState.INSTALLED) null else plugins[pluginId]
+    }
 
     /** 按内容类型取主插件 */
     fun hostsOf(type: ContentType): List<HostPlugin> = synchronized(lock) {
-        plugins.values.filterIsInstance<HostPlugin>()
+        plugins.values
+            .filter { states[it.manifest.id] == PluginState.INSTALLED }
+            .filterIsInstance<HostPlugin>()
             .filter { it.manifest.contentType == type }
     }
 
     /** 顶层插件（无父插件） */
     fun roots(): List<PluginManifest> = synchronized(lock) {
-        plugins.values.map { it.manifest }.filter { it.isRoot }
+        plugins.values
+            .filter { states[it.manifest.id] == PluginState.INSTALLED }
+            .map { it.manifest }
+            .filter { it.isRoot }
     }
 
     /**
      * 卸载插件。会级联卸掉整棵子树（子插件、孙插件…）。
+     * 正在安装/卸载中的插件会被拒绝，避免与生命周期回调并发。
      */
     fun uninstall(pluginId: String): Boolean {
-        val target = synchronized(lock) { plugins[pluginId] } ?: return false
-
-        // 先反序卸载子树（叶子先走）
-        val subtree = subtreeOf(pluginId).drop(1).reversed()
-        subtree.forEach { id ->
-            val p = synchronized(lock) { plugins[id] }
-            uninstallOne(id, p)
+        val ids: List<String>
+        synchronized(lock) {
+            val state = states[pluginId]
+            if (state == PluginState.INSTALLING || state == PluginState.UNINSTALLING) {
+                return false
+            }
+            if (!plugins.containsKey(pluginId)) return false
+            // 先反序卸载子树（叶子先走），并一次性预留整棵子树
+            ids = subtreeOf(pluginId).drop(1).reversed() + pluginId
+            ids.forEach { id -> states[id] = PluginState.UNINSTALLING }
         }
-        uninstallOne(pluginId, target)
+        ids.forEach { id -> uninstallOne(id) }
         return true
     }
 
-    private fun uninstallOne(pluginId: String, plugin: SasaPlugin?) {
-        synchronized(lock) {
+    private fun uninstallOne(pluginId: String) {
+        val instance = synchronized(lock) {
             // 清掉它作为提供方的绑定
             bindings.remove(pluginId)
             // 清掉它作为挂载方的绑定
@@ -523,11 +624,15 @@ class SasaKernel(
             // 清掉树上的边
             children.remove(pluginId)
             children.values.forEach { it.remove(pluginId) }
+            pluginFactories.remove(pluginId)
             plugins.remove(pluginId)
         }
-        cleanupResources(pluginId, plugin)
-        runCatching { plugin?.onUninstall() }
+        cleanupResources(pluginId, instance)
+        runCatching { instance?.onUninstall() }
             .onFailure { context.log(pluginId, "onUninstall 失败：${it.message}") }
+        synchronized(lock) {
+            if (states[pluginId] == PluginState.UNINSTALLING) states.remove(pluginId)
+        }
     }
 
     /**
@@ -563,7 +668,10 @@ class SasaKernel(
 
     /** 启用/停用走通用逻辑，供 UI 调用 */
     fun setEnabled(pluginId: String, enabled: Boolean) {
-        val p = synchronized(lock) { plugins[pluginId] } ?: return
+        val p = synchronized(lock) {
+            if (states[pluginId] != PluginState.INSTALLED) return
+            plugins[pluginId]
+        } ?: return
         runCatching { if (enabled) p.onEnable() else p.onDisable() }
             .onFailure { context.log(pluginId, "切换启用状态失败：${it.message}") }
     }

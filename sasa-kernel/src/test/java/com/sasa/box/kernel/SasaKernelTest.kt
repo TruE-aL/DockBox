@@ -23,6 +23,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 内核安装流程单测：清单反序列化、父子拓扑、扩展点契约与失败回滚。
@@ -443,6 +446,92 @@ class SasaKernelTest {
         assertEquals(listOf(runtime), kernel.runtimes())
         assertNull(kernel.runtime("missing"))
         assertTrue(kernel.installed().isEmpty())
+    }
+
+    // ────────────────────────────────────────────
+    // 并发与锁外生命周期
+    // ────────────────────────────────────────────
+
+    @Test
+    fun `onInstall callbacks run outside the kernel lock`() {
+        val kernel = kernel()
+        val queried = CountDownLatch(1)
+        val querySucceeded = AtomicBoolean(false)
+        val plugin = object : HostPlugin {
+            override val manifest = manifest(
+                "host.lockfree",
+                kind = PluginKind.HOST,
+                contentType = ContentType.COMIC,
+            )
+            override val sourceFactories: List<SourceFactory> = emptyList()
+            override fun onInstall(context: PluginContext) {
+                Thread({
+                    kernel.installed()
+                    kernel.manifestOf(manifest.id)
+                    querySucceeded.set(true)
+                    queried.countDown()
+                }, "kernel-query-during-install").start()
+                // 旧实现持锁调用 onInstall，这里查询线程会被阻塞并超时
+                if (!queried.await(3, TimeUnit.SECONDS)) {
+                    error("安装回调期间内核查询被锁阻塞")
+                }
+            }
+        }
+
+        val report = kernel.installAll(listOf(plugin))
+
+        assertTrue(report.isSuccess)
+        assertTrue("安装回调期间应能查询内核", querySucceeded.get())
+        assertNotNull(kernel.plugin("host.lockfree"))
+    }
+
+    @Test
+    fun `concurrent install and uninstall of the same id are rejected`() {
+        val kernel = kernel()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val slow = object : HostPlugin {
+            override val manifest = manifest(
+                "host.slow",
+                kind = PluginKind.HOST,
+                contentType = ContentType.COMIC,
+            )
+            override val sourceFactories: List<SourceFactory> = emptyList()
+            override fun onInstall(context: PluginContext) {
+                entered.countDown()
+                if (!release.await(5, TimeUnit.SECONDS)) error("等待释放超时")
+            }
+        }
+
+        var report: SasaKernel.InstallReport? = null
+        val installer = Thread {
+            report = kernel.installAll(listOf(slow))
+        }.apply { start() }
+
+        assertTrue(entered.await(3, TimeUnit.SECONDS))
+        // 安装进行中：查询不应长时间阻塞（超时放这里不合适，直接调用即可）
+        assertNull(kernel.plugin("host.slow"))
+
+        val second = kernel.installAll(
+            listOf(
+                object : HostPlugin {
+                    override val manifest = manifest(
+                        "host.slow",
+                        kind = PluginKind.HOST,
+                        contentType = ContentType.COMIC,
+                    )
+                    override val sourceFactories: List<SourceFactory> = emptyList()
+                    override fun onInstall(context: PluginContext) = Unit
+                },
+            ),
+        )
+        assertTrue(second.failures.any { it.reason.contains("正在安装或卸载中") })
+        assertTrue("安装中的插件不能被并发卸载", !kernel.uninstall("host.slow"))
+
+        release.countDown()
+        installer.join(5000)
+        assertTrue("首次安装应成功", report?.isSuccess == true)
+        assertNotNull(kernel.plugin("host.slow"))
     }
 
     // ────────────────────────────────────────────
