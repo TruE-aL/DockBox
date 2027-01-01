@@ -1,5 +1,7 @@
 package com.sasa.box.plugin.novel
 
+import android.content.Context
+import android.view.View
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -12,6 +14,9 @@ import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.model.MediaDetail
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.model.PagedResult
+import com.sasa.box.kernel.plugin.HostContentViewCallbacks
+import com.sasa.box.kernel.plugin.HostContentViewProvider
+import com.sasa.box.kernel.plugin.HostContentViewRequest
 import com.sasa.box.kernel.plugin.HostPlugin
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginKind
@@ -29,24 +34,26 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
-class NovelHostPlugin : HostPlugin {
+class NovelHostPlugin : HostPlugin, HostContentViewProvider {
     override val manifest = PluginManifest(
         id = "host.novel",
         name = "小说",
-        version = "1.0.0",
+        version = "1.1.0",
         kind = PluginKind.HOST,
         contentType = ContentType.NOVEL,
-        description = "小说阅读。支持 Legado 书源 JSON 的搜索、详情、目录与正文规则。",
+        description = "小说阅读。支持 Legado 书源 JSON 的搜索、详情、目录与正文规则，内置小说阅读器。",
         author = "DockBox",
         engine = "builtin",
         extensionPoints = StandardExtensions.ALL,
     )
 
     private var factories: List<SourceFactory> = emptyList()
+    private var pluginContext: PluginContext? = null
 
     override val sourceFactories: List<SourceFactory> get() = factories
 
     override fun onInstall(context: PluginContext) {
+        pluginContext = context
         val factory = LegadoSourceFactory(context)
         factories = listOf(factory)
         context.registerSourceFactory(factory)
@@ -55,6 +62,17 @@ class NovelHostPlugin : HostPlugin {
 
     override fun onUninstall() {
         factories = emptyList()
+        pluginContext = null
+    }
+
+    /** 宿主打开小说章节时，使用插件内置阅读器；不支持的场景交回宿主通用 TextViewer */
+    override fun createContentView(
+        context: Context,
+        request: HostContentViewRequest,
+        callbacks: HostContentViewCallbacks,
+    ): View? {
+        if (request.source.contentType != ContentType.NOVEL) return null
+        return NovelReaderView(context, request, callbacks, pluginContext)
     }
 }
 
