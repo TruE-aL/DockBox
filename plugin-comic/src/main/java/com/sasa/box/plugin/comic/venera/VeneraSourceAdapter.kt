@@ -14,6 +14,7 @@ import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.kernel.source.SourceAccountState
 import com.sasa.box.kernel.source.SourceField
 import com.sasa.box.kernel.source.SourceMeta
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -66,11 +67,9 @@ class VeneraSourceAdapter(
 
     override suspend fun home(): List<MediaItem> = withContext(Dispatchers.IO) {
         if (sourceMeta.explore.isEmpty()) return@withContext emptyList()
-        runCatching { engine.loadExplore(0, 1) }
-            .getOrNull()
-            ?.comics
-            ?.map { it.toMediaItem() }
-            .orEmpty()
+        logged("发现") { engine.loadExplore(0, 1) }
+            .comics
+            .map { it.toMediaItem() }
     }
 
     override suspend fun category(
@@ -87,129 +86,131 @@ class VeneraSourceAdapter(
         if (index !in sourceMeta.explore.indices) {
             return@withContext PagedResult(emptyList(), page, false)
         }
-        runCatching {
-            val result = engine.loadExplore(index, page)
+        val result = logged("分类") { engine.loadExplore(index, page) }
+        PagedResult(
+            items = result.comics.map { it.toMediaItem() },
+            page = page,
+            hasMore = pageHasMore(result.maxPage, page),
+        )
+    }
+
+    override suspend fun search(query: String, page: Int): PagedResult<MediaItem> =
+        withContext(Dispatchers.IO) {
+            val result = logged("搜索") { engine.search(query, page) }
             PagedResult(
                 items = result.comics.map { it.toMediaItem() },
                 page = page,
                 hasMore = pageHasMore(result.maxPage, page),
             )
-        }.getOrDefault(PagedResult(emptyList(), page, false))
-    }
-
-    override suspend fun search(query: String, page: Int): PagedResult<MediaItem> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val result = engine.search(query, page)
-                PagedResult(
-                    items = result.comics.map { it.toMediaItem() },
-                    page = page,
-                    hasMore = pageHasMore(result.maxPage, page),
-                )
-            }.getOrDefault(PagedResult(emptyList(), page, false))
         }
 
     override suspend fun detail(itemId: String): MediaDetail? = withContext(Dispatchers.IO) {
-        runCatching {
-            val detail = engine.loadDetail(itemId)
-            cachedDetailId = itemId
-            cachedDetail = detail
-            MediaDetail(
-                item = detail.comic.toMediaItem(),
-                chapters = detail.chapters.mapIndexed { index, chapter ->
-                    Chapter(
-                        id = chapter.id,
-                        title = chapter.title,
-                        order = index,
-                        group = chapter.group,
-                    )
-                },
-                chaptersReversed = false,
-                metadata = buildMap {
-                    detail.tagMap.forEach { (namespace, values) ->
-                        if (namespace.isNotBlank() && values.isNotEmpty()) {
-                            put(namespace, values.joinToString(" / "))
-                        }
-                    }
-                },
-            )
-        }.getOrNull()
-    }
-
-    override suspend fun chapters(itemId: String): List<Chapter> = withContext(Dispatchers.IO) {
-        runCatching {
-            val detail = cachedDetail.takeIf { cachedDetailId == itemId } ?: engine.loadDetail(itemId)
-            cachedDetailId = itemId
-            cachedDetail = detail
-            detail.chapters.mapIndexed { index, chapter ->
+        val detail = logged("详情") { engine.loadDetail(itemId) }
+        cachedDetailId = itemId
+        cachedDetail = detail
+        MediaDetail(
+            item = detail.comic.toMediaItem(),
+            chapters = detail.chapters.mapIndexed { index, chapter ->
                 Chapter(
                     id = chapter.id,
                     title = chapter.title,
                     order = index,
                     group = chapter.group,
                 )
-            }
-        }.getOrDefault(emptyList())
+            },
+            chaptersReversed = false,
+            metadata = buildMap {
+                detail.tagMap.forEach { (namespace, values) ->
+                    if (namespace.isNotBlank() && values.isNotEmpty()) {
+                        put(namespace, values.joinToString(" / "))
+                    }
+                }
+            },
+        )
+    }
+
+    override suspend fun chapters(itemId: String): List<Chapter> = withContext(Dispatchers.IO) {
+        val detail = cachedDetail.takeIf { cachedDetailId == itemId }
+            ?: logged("章节") { engine.loadDetail(itemId) }
+        cachedDetailId = itemId
+        cachedDetail = detail
+        detail.chapters.mapIndexed { index, chapter ->
+            Chapter(
+                id = chapter.id,
+                title = chapter.title,
+                order = index,
+                group = chapter.group,
+            )
+        }
     }
 
     override suspend fun content(itemId: String, chapterId: String): ContentPayload =
         withContext(Dispatchers.IO) {
-            runCatching {
-                val pages = engine.loadPages(itemId, chapterId)
-                if (pages.urls.isEmpty() && pages.keys.isEmpty()) {
-                    return@runCatching ContentPayload.Images(emptyList())
-                }
-                if (!pages.hasImageLoader) {
-                    ContentPayload.Images(
-                        urls = filterImages(pages.urls),
-                        headers = emptyMap(),
-                        needProxy = false,
-                    )
+            val pages = logged("章节图片") { engine.loadPages(itemId, chapterId) }
+            if (pages.urls.isEmpty() && pages.keys.isEmpty()) {
+                return@withContext ContentPayload.Images(emptyList())
+            }
+            if (!pages.hasImageLoader) {
+                ContentPayload.Images(
+                    urls = filterImages(pages.urls),
+                    headers = emptyMap(),
+                    needProxy = false,
+                )
+            } else {
+                val keys = if (pages.keys.size == pages.urls.size && pages.keys.any { it.isNotEmpty() }) {
+                    pages.keys
                 } else {
-                    val keys = if (pages.keys.size == pages.urls.size && pages.keys.any { it.isNotEmpty() }) {
-                        pages.keys
-                    } else {
-                        pages.urls
-                    }
-                    val fallbackUrls = pages.urls
-                    val resolvedCache = ConcurrentHashMap<String, VeneraResolvedImage>()
-                    val resolve: suspend (Int) -> ImagePage? = { index ->
-                        val rawKey = keys.getOrNull(index) ?: fallbackUrls.getOrNull(index)
-                        if (rawKey.isNullOrEmpty()) {
-                            null
-                        } else {
-                            val resolved = resolvedCache[rawKey]
-                                ?: engine.resolveImage(itemId, chapterId, rawKey).also {
-                                    resolvedCache[rawKey] = it
-                                }
-                            val transform: (suspend (ByteArray) -> ByteArray?)? =
-                                if (resolved.hasTransform || !resolved.modifyImage.isNullOrBlank()) {
-                                    { bytes ->
-                                        engine.applyImageTransform(
-                                            imageKey = rawKey,
-                                            bytes = bytes,
-                                            applyOnResponse = resolved.hasTransform,
-                                            modifyImageScript = resolved.modifyImage,
-                                        )
-                                    }
-                                } else {
-                                    null
-                                }
-                            ImagePage(
-                                url = resolved.url,
-                                headers = resolved.headers,
-                                transform = transform,
-                            )
-                        }
-                    }
-                    ContentPayload.Images(
-                        urls = keys,
-                        headers = emptyMap(),
-                        needProxy = false,
-                        resolveImage = resolve,
-                    )
+                    pages.urls
                 }
-            }.getOrElse { ContentPayload.Images(emptyList()) }
+                val fallbackUrls = pages.urls
+                val resolvedCache = ConcurrentHashMap<String, VeneraResolvedImage>()
+                val resolve: suspend (Int) -> ImagePage? = { index ->
+                    val rawKey = keys.getOrNull(index) ?: fallbackUrls.getOrNull(index)
+                    if (rawKey.isNullOrEmpty()) {
+                        null
+                    } else {
+                        val resolved = resolvedCache[rawKey]
+                            ?: logged("图片配置") {
+                                engine.resolveImage(itemId, chapterId, rawKey)
+                            }.also {
+                                resolvedCache[rawKey] = it
+                            }
+                        val transform: (suspend (ByteArray) -> ByteArray?)? =
+                            if (resolved.hasTransform || !resolved.modifyImage.isNullOrBlank()) {
+                                { bytes ->
+                                    engine.applyImageTransform(
+                                        imageKey = rawKey,
+                                        bytes = bytes,
+                                        applyOnResponse = resolved.hasTransform,
+                                        modifyImageScript = resolved.modifyImage,
+                                    )
+                                }
+                            } else {
+                                null
+                            }
+                        ImagePage(
+                            url = resolved.url,
+                            headers = resolved.headers,
+                            transform = transform,
+                        )
+                    }
+                }
+                ContentPayload.Images(
+                    urls = keys,
+                    headers = emptyMap(),
+                    needProxy = false,
+                    resolveImage = resolve,
+                )
+            }
+        }
+
+    /** 执行引擎调用：失败时记录日志并把真实错误抛给 UI，而不是伪装成「没有内容」。 */
+    private inline fun <T> logged(what: String, block: () -> T): T =
+        try {
+            block()
+        } catch (t: Throwable) {
+            runCatching { pluginContext?.log(hostId, "Venera ${sourceMeta.name} $what 失败：${t.message}") }
+            throw t
         }
 
     override suspend fun configFields(): List<SourceField> = withContext(Dispatchers.IO) {
@@ -295,9 +296,14 @@ class VeneraSourceAdapter(
         if (filters.isEmpty()) return urls
         var result = urls
         filters.forEach { filter ->
-            result = runCatching { filter.filterImages(result) }
-                .onFailure { context.log(hostId, "内容过滤 ${filter.displayName} 失败：${it.message}") }
-                .getOrDefault(result)
+            result = try {
+                filter.filterImages(result)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                context.log(hostId, "内容过滤 ${filter.displayName} 失败：${t.message}")
+                result
+            }
         }
         return result
     }

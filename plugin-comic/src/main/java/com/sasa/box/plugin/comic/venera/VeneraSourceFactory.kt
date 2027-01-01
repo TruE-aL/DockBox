@@ -61,29 +61,46 @@ class VeneraSourceFactory(
                 context.log("host.comic", "Venera 源格式无效：找不到 extends ComicSource 的类")
             }
 
-        var key = findKey(script)
-        if (key == null) {
+        val extractedKey = findKey(script)
+        val key: String = if (extractedKey != null) {
+            extractedKey
+        } else {
             // 极端情况下 key 由计算得出：先用临时引擎实例化读取 key，再重建
             val tempDir = File(context.cacheDir(), "venera-probe").apply { mkdirs() }
             val tempEngine = VeneraJsEngine("probe_${System.currentTimeMillis()}", tempDir, context)
-            key = runCatching { tempEngine.loadSource(script, className).key }
+            val probed = runCatching { tempEngine.loadSource(script, className).key }
                 .onFailure { context.log("host.comic", "Venera 源解析失败：${it.message}") }
                 .getOrNull()
             tempEngine.close()
-            if (key.isNullOrBlank()) return@withContext emptyList()
+            if (probed.isNullOrBlank()) return@withContext emptyList()
+            probed
         }
-        if (!KEY_PATTERN.matches(key)) {
+        if (!KEY_VALUE_PATTERN.matches(key)) {
             context.log("host.comic", "Venera 源 key 非法：$key")
             return@withContext emptyList()
         }
 
-        val engine = VeneraJsEngine(key, baseDir(), context)
-        val meta = try {
+        var sourceKey = key
+        var engine = VeneraJsEngine(sourceKey, baseDir(), context)
+        var meta = try {
             engine.loadSource(script, className)
         } catch (e: Throwable) {
             engine.close()
-            context.log("host.comic", "Venera 源加载失败（$key）：${e.message}")
+            context.log("host.comic", "Venera 源加载失败（$sourceKey）：${e.message}")
             return@withContext emptyList()
+        }
+        // 以引擎实际读取到的 key 为准（正则可能误命中脚本里的同名局部变量）
+        if (meta.key.isNotBlank() && meta.key != sourceKey && KEY_VALUE_PATTERN.matches(meta.key)) {
+            engine.close()
+            sourceKey = meta.key
+            engine = VeneraJsEngine(sourceKey, baseDir(), context)
+            meta = try {
+                engine.loadSource(script, className)
+            } catch (e: Throwable) {
+                engine.close()
+                context.log("host.comic", "Venera 源加载失败（$sourceKey）：${e.message}")
+                return@withContext emptyList()
+            }
         }
         val adapter = VeneraSourceAdapter(
             engine = engine,
@@ -143,7 +160,11 @@ class VeneraSourceFactory(
         private val CLASS_PATTERN =
             Regex("""class\s+([A-Za-z_$][A-Za-z0-9_$]*)\s+extends\s+ComicSource""")
 
+        /** 从源脚本里提取 `key = "xxx"` 这一行 */
         private val KEY_PATTERN =
             Regex("""^\s*key\s*=\s*["'`]([A-Za-z0-9_]+)["'`]""", RegexOption.MULTILINE)
+
+        /** 校验提取出来的 key 值（与 Venera 的 `^[a-zA-Z0-9_]+$` 规则一致） */
+        private val KEY_VALUE_PATTERN = Regex("""^[A-Za-z0-9_]+$""")
     }
 }

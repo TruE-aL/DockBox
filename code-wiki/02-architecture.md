@@ -268,6 +268,6 @@ host.test (HOST, MUSIC, HostUiProvider)       外部 DEX 测试主插件
 | 批次内依赖失败 | `installAll` 预检隔离依赖失败者，依赖它的插件标记失败且不提交 |
 | 插件清单 Gson 字段缺失 | `PluginManifest.gson()` 专用反序列化器归一化默认值，坏字段抛 `JsonParseException` |
 | 源仓库/导入失败 | `SourceRepository` 返回 `Outcome(ok=false, message)`，UI 以 Toast 展示；临时文件清理 |
-| 内容源方法异常 | 适配器普遍用 `runCatching` 包裹并返回空结果（`ZeroSource`/Mihon 适配器），避免单源炸 UI |
+| 内容源方法异常 | 适配器记录日志并把真实异常抛给 UI 错误态（支持重试）；取消异常（`CancellationException`）原样重抛，不显示为错误。`ZeroSource` 等空实现仍返回空结果 |
 | Python 运行时不可用 | `RemotePythonRuntime` 先 `PythonRuntimeProbe.inspect`，失败返回明确中文原因；主线程调用直接返回不可用 |
 | 内容过滤插件异常 | `MihonSourceAdapter.filterImages` 按插件 `runCatching`，失败保留当前列表并记日志 |

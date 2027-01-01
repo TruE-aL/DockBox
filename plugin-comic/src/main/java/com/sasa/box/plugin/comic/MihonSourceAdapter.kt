@@ -35,6 +35,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -91,16 +92,16 @@ class MihonSourceAdapter(
     // 内核接口
     // ────────────────────────────────────────────────
 
-    override suspend fun home(): List<MediaItem> = runCatching {
+    override suspend fun home(): List<MediaItem> = sourceCall("发现") {
         val page = source.getPopularManga(1)
         page.mangas.map { it.toMediaItem() }
-    }.getOrDefault(emptyList())
+    }
 
     override suspend fun category(
         categoryId: String,
         page: Int,
         filter: Map<String, String>,
-    ): PagedResult<MediaItem> = runCatching {
+    ): PagedResult<MediaItem> = sourceCall("分类") {
         // categoryId 用 "popular" / "latest" 区分
         val result = when (categoryId) {
             "latest" -> source.getLatestUpdates(page)
@@ -111,19 +112,20 @@ class MihonSourceAdapter(
             page = page,
             hasMore = result.hasNextPage,
         )
-    }.getOrDefault(PagedResult(emptyList(), page, false))
+    }
 
-    override suspend fun search(query: String, page: Int): PagedResult<MediaItem> = runCatching {
-        val filters = runCatching { source.getFilterList() }.getOrDefault(FilterList())
-        val result = source.getSearchManga(page, query, filters)
-        PagedResult(
-            items = result.mangas.map { it.toMediaItem() },
-            page = page,
-            hasMore = result.hasNextPage,
-        )
-    }.getOrDefault(PagedResult(emptyList(), page, false))
+    override suspend fun search(query: String, page: Int): PagedResult<MediaItem> =
+        sourceCall("搜索") {
+            val filters = catchingNonCancellation(FilterList()) { source.getFilterList() }
+            val result = source.getSearchManga(page, query, filters)
+            PagedResult(
+                items = result.mangas.map { it.toMediaItem() },
+                page = page,
+                hasMore = result.hasNextPage,
+            )
+        }
 
-    override suspend fun detail(itemId: String): MediaDetail? = runCatching {
+    override suspend fun detail(itemId: String): MediaDetail? = sourceCall("详情") {
         val stub = SManga.create().apply {
             url = itemId
             title = itemId
@@ -147,16 +149,16 @@ class MihonSourceAdapter(
                 }
             },
         )
-    }.getOrNull()
+    }
 
-    override suspend fun chapters(itemId: String): List<Chapter> = runCatching {
+    override suspend fun chapters(itemId: String): List<Chapter> = sourceCall("章节") {
         val stub = SManga.create().apply {
             url = itemId
             title = itemId
         }
         source.getMangaUpdate(stub, emptyList(), false, true).chapters()
             .mapIndexed { index, ch -> ch.toChapter(index) }
-    }.getOrDefault(emptyList())
+    }
 
     private fun SChapter.toChapter(index: Int): Chapter = Chapter(
         // 章节 id 直接用 Mihon 的 url，content() 时还原
@@ -172,30 +174,30 @@ class MihonSourceAdapter(
     )
 
     override suspend fun content(itemId: String, chapterId: String): ContentPayload =
-        runCatching {
+        sourceCall("章节图片") {
             val stub = SChapter.create().apply {
                 url = chapterId
                 name = chapterId
             }
             val pages = source.getPageList(stub)
-            if (pages.isEmpty()) return@runCatching ContentPayload.Images(emptyList())
+            if (pages.isEmpty()) return@sourceCall ContentPayload.Images(emptyList<String>())
 
             val imageUrls = pages.map { page ->
                 page.imageUrl?.takeIf { it.isNotBlank() }
-                    ?: runCatching { (source as? HttpSource)?.getImageUrl(page) }.getOrNull()
+                    ?: catchingNonCancellationOrNull { (source as? HttpSource)?.getImageUrl(page) }
                         ?.takeIf { it.isNotBlank() }
                     ?: page.url
             }
 
-            // 请求头：每页优先使用 HttpSource.imageRequest(page)（防盗链 / 登录 Cookie），
-            // 旧接口 getImageRequest(chapter) 作为兜底
-            val chapterRequest = runCatching { source.getImageRequest(stub) }.getOrNull()
+            // 请求头：旧接口 getImageRequest(chapter) 优先（老扩展常在这里放防盗链头），
+            // 新扩展走 HttpSource.imageRequest(page)（按页提供防盗链 / 登录 Cookie）
+            val chapterRequest = catchingNonCancellationOrNull { source.getImageRequest(stub) }
             val pageHeaders = pages.map { page ->
-                runCatching {
+                catchingNonCancellation(emptyMap<String, String>()) {
                     // 旧扩展用 getImageRequest(chapter)，新扩展按页覆写 imageRequest(page)
                     val request = chapterRequest ?: resolveImageRequest(page)
                     request?.headers?.names()?.associateWith { request.header(it) ?: "" }.orEmpty()
-                }.getOrDefault(emptyMap())
+                }
             }
             val headers = pageHeaders.firstOrNull { it.isNotEmpty() } ?: emptyMap()
 
@@ -205,7 +207,7 @@ class MihonSourceAdapter(
                 needProxy = headers.isNotEmpty(),
                 imageHeaders = pageHeaders,
             )
-        }.getOrElse { ContentPayload.Images(emptyList()) }
+        }
 
     // ────────────────────────────────────────────────
     // 源设置与网页登录（Mihon ConfigurableSource + Cookie 同步）
@@ -443,13 +445,47 @@ class MihonSourceAdapter(
 
         var result = urls
         filters.forEach { filter ->
-            result = runCatching { filter.filterImages(result) }
-                .onFailure { context.log(hostId, "内容过滤 ${filter.displayName} 失败：${it.message}") }
-                .getOrDefault(result)
+            result = try {
+                filter.filterImages(result)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                context.log(hostId, "内容过滤 ${filter.displayName} 失败：${t.message}")
+                result
+            }
         }
         context.log(hostId, "内容过滤完成：${urls.size} -> ${result.size} 张图片")
         return result
     }
+
+    /** 执行源调用：失败时记录日志并把真实错误抛给 UI；取消异常原样向上传播。 */
+    private inline fun <T> sourceCall(what: String, block: () -> T): T =
+        try {
+            block()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            runCatching { pluginContext?.log(hostId, "Mihon ${source.name} $what 失败：${t.message}") }
+            throw t
+        }
+
+    private inline fun <T> catchingNonCancellation(default: T, block: () -> T): T =
+        try {
+            block()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            default
+        }
+
+    private inline fun <T> catchingNonCancellationOrNull(block: () -> T): T? =
+        try {
+            block()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            null
+        }
 
     override fun close() {
         // Mihon Source 没有 close 方法，网络资源由共享 client 管理

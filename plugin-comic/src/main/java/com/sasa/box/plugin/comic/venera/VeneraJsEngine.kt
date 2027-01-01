@@ -1164,7 +1164,12 @@ class VeneraJsEngine(
         if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
             headers["User-Agent"] = DEFAULT_UA
         }
-        headers.remove("http_client")
+        // 源脚本常手动写 `Accept-Encoding: gzip, deflate, br, zstd`。
+        // 若原样透传，OkHttp 不会做透明解压，JS 侧拿到的会是压缩字节导致解析失败；
+        // 移除后由 OkHttp 自行协商并透明解压 gzip。
+        headers.keys
+            .filter { it.equals("Accept-Encoding", ignoreCase = true) || it.equals("http_client", ignoreCase = true) }
+            .forEach { headers.remove(it) }
         val contentType = headers.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value
             ?: headers.entries.firstOrNull { it.key.equals("content-type", ignoreCase = true) }?.value
         val data = message["data"]

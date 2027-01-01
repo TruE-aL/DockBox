@@ -7,6 +7,32 @@
  * with Venera's asynchronous source API.
  */
 
+function __dockboxIsMap(value) {
+    return typeof Map !== 'undefined' && value instanceof Map;
+}
+
+function __dockboxIsMapLike(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+    return __dockboxIsMap(value) || Object.prototype.toString.call(value) === '[object Object]';
+}
+
+function __dockboxEntries(value) {
+    var out = [];
+    if (!value || typeof value !== 'object') return out;
+    if (__dockboxIsMap(value)) {
+        value.forEach(function (v, k) {
+            out.push([k, v]);
+        });
+        return out;
+    }
+    if (Array.isArray(value)) return out;
+    var keys = Object.keys(value);
+    for (var i = 0; i < keys.length; i++) {
+        out.push([keys[i], value[keys[i]]]);
+    }
+    return out;
+}
+
 function __dockboxNormalizeComic(c) {
     if (!c || typeof c !== 'object') return null;
     var coverUrl = c.cover == null ? '' : String(c.cover);
@@ -159,22 +185,42 @@ async function __dockboxLoadExplore(index, page) {
     var type = p.type;
     var out = [];
     var maxPage = null;
+    var currentPage = page == null ? 1 : page;
     if (type === 'multiPageComicList') {
         var res;
         if (typeof p.load === 'function') {
-            res = await p.load(page == null ? 1 : page);
+            res = await p.load(currentPage);
+            if (res) {
+                out = __dockboxNormalizeComics(res.comics || []);
+                if (res.maxPage != null) maxPage = res.maxPage;
+                else if (res.next != null) maxPage = currentPage + 1;
+            }
         } else if (typeof p.loadNext === 'function') {
-            res = await p.loadNext(String(page));
+            // loadNext 用上一页返回的 next token 翻页，首屏传 null（与 Venera 一致）
+            var cache = globalThis.__dockboxExploreNext || (globalThis.__dockboxExploreNext = {});
+            var state = cache[index];
+            var token = null;
+            if (currentPage > 1 && state && state.page === currentPage - 1) {
+                token = state.next;
+            }
+            res = await p.loadNext(token);
+            if (res) {
+                out = __dockboxNormalizeComics(res.comics || []);
+                var nextToken = res.next == null ? null : res.next;
+                if (res.maxPage != null) {
+                    maxPage = res.maxPage;
+                } else {
+                    maxPage = nextToken != null ? currentPage + 1 : currentPage;
+                }
+                cache[index] = { page: currentPage, next: nextToken };
+            }
         } else {
             throw 'Explore page has no loader';
         }
-        if (res) {
-            out = __dockboxNormalizeComics(res.comics || []);
-            if (res.maxPage != null) maxPage = res.maxPage;
-            else if (res.next != null) maxPage = res.next;
-        }
     } else if (type === 'mixed') {
-        var res = await p.load(page == null ? 0 : page);
+        // mixed 的 page 参数是 0-based 的索引
+        var pageIndex = Math.max(0, currentPage - 1);
+        var res = await p.load(pageIndex);
         var data = (res && Array.isArray(res.data)) ? res.data : [];
         for (var i = 0; i < data.length; i++) {
             var part = data[i];
@@ -203,11 +249,11 @@ async function __dockboxLoadExplore(index, page) {
                 }
             }
         } else if (res && typeof res === 'object') {
-            var keys = Object.keys(res);
-            for (var k = 0; k < keys.length; k++) {
-                var cs = __dockboxNormalizeComics(res[keys[k]] || []);
+            var entries = __dockboxEntries(res);
+            for (var k = 0; k < entries.length; k++) {
+                var cs = __dockboxNormalizeComics(entries[k][1] || []);
                 for (var j = 0; j < cs.length; j++) {
-                    cs[j].category = keys[k];
+                    cs[j].category = String(entries[k][0]);
                     out.push(cs[j]);
                 }
             }
@@ -225,7 +271,13 @@ function __dockboxSearchDefaultOptions() {
         var list = Array.isArray(item.options) ? item.options : [];
         var def = item.default;
         if (def == null) {
-            def = list.length > 0 ? String(list[0]).split('-')[0] : '';
+            var first = list.length > 0 ? String(list[0]) : '';
+            var dash = first.indexOf('-');
+            def = dash >= 0 ? first.substring(0, dash) : first;
+        } else if (typeof def === 'object') {
+            try { def = JSON.stringify(def); } catch (e) { def = String(def); }
+        } else {
+            def = String(def);
         }
         options.push(String(def));
     }
@@ -236,11 +288,27 @@ async function __dockboxSearch(keyword, page) {
     var s = globalThis.__source.search;
     if (!s) throw 'Search not supported';
     var options = __dockboxSearchDefaultOptions();
+    var currentPage = page == null ? 1 : page;
     var res;
     if (typeof s.load === 'function') {
-        res = await s.load(keyword, options, page == null ? 1 : page);
+        res = await s.load(keyword, options, currentPage);
     } else if (typeof s.loadNext === 'function') {
-        res = await s.loadNext(keyword, options, String(page));
+        var cache = globalThis.__dockboxSearchNext || (globalThis.__dockboxSearchNext = {});
+        var token = null;
+        if (currentPage > 1 && cache.keyword === keyword && cache.page === currentPage - 1) {
+            token = cache.next;
+        }
+        res = await s.loadNext(keyword, options, token);
+        if (res) {
+            var nextToken = res.next == null ? null : res.next;
+            globalThis.__dockboxSearchNext = { keyword: keyword, page: currentPage, next: nextToken };
+            return {
+                comics: __dockboxNormalizeComics(res.comics || []),
+                maxPage: res.maxPage != null ? res.maxPage
+                    : (nextToken != null ? currentPage + 1 : currentPage)
+            };
+        }
+        return { comics: [], maxPage: null };
     } else {
         throw 'Search not supported';
     }
@@ -251,63 +319,69 @@ async function __dockboxSearch(keyword, page) {
     };
 }
 
+function __dockboxNormalizeChapters(ch) {
+    var chapters = [];
+    if (!ch || typeof ch !== 'object') return chapters;
+    if (Array.isArray(ch)) {
+        for (var i = 0; i < ch.length; i++) {
+            var e = ch[i];
+            if (e && typeof e === 'object') {
+                chapters.push({
+                    id: String(e.id != null ? e.id : i),
+                    title: String(e.title != null ? e.title : (e.name != null ? e.name : '')),
+                    group: e.group == null ? null : String(e.group)
+                });
+            }
+        }
+        return chapters;
+    }
+    var entries = __dockboxEntries(ch);
+    for (var i = 0; i < entries.length; i++) {
+        var k = entries[i][0];
+        var v = entries[i][1];
+        if (__dockboxIsMapLike(v)) {
+            var inner = __dockboxEntries(v);
+            for (var j = 0; j < inner.length; j++) {
+                chapters.push({
+                    id: String(inner[j][0]),
+                    title: inner[j][1] == null ? '' : String(inner[j][1]),
+                    group: String(k)
+                });
+            }
+        } else {
+            chapters.push({
+                id: String(k),
+                title: v == null ? '' : String(v),
+                group: null
+            });
+        }
+    }
+    return chapters;
+}
+
 async function __dockboxLoadDetail(id) {
     var c = globalThis.__source.comic;
     if (!c || typeof c.loadInfo !== 'function') throw 'Comic details not supported';
     var r = await c.loadInfo(id);
     if (!r || typeof r !== 'object') throw 'Empty comic details';
-    var chapters = [];
-    var ch = r.chapters;
-    if (ch && typeof ch === 'object') {
-        if (Array.isArray(ch)) {
-            for (var i = 0; i < ch.length; i++) {
-                var e = ch[i];
-                if (e && typeof e === 'object') {
-                    chapters.push({
-                        id: String(e.id != null ? e.id : i),
-                        title: String(e.title != null ? e.title : (e.name != null ? e.name : '')),
-                        group: e.group == null ? null : String(e.group)
-                    });
-                }
-            }
-        } else {
-            var keys = Object.keys(ch);
-            for (var i = 0; i < keys.length; i++) {
-                var k = keys[i];
-                var v = ch[k];
-                if (v && typeof v === 'object' && !Array.isArray(v)) {
-                    var gkeys = Object.keys(v);
-                    for (var j = 0; j < gkeys.length; j++) {
-                        var k2 = gkeys[j];
-                        chapters.push({
-                            id: String(k2),
-                            title: v[k2] == null ? '' : String(v[k2]),
-                            group: String(k)
-                        });
-                    }
-                } else {
-                    chapters.push({
-                        id: String(k),
-                        title: v == null ? '' : String(v),
-                        group: null
-                    });
-                }
-            }
-        }
-    }
+    var chapters = __dockboxNormalizeChapters(r.chapters);
     var tags = [];
     var tagMap = {};
     if (r.tags && typeof r.tags === 'object') {
-        var tkeys = Object.keys(r.tags);
-        for (var i = 0; i < tkeys.length; i++) {
-            var ns = tkeys[i];
-            var vals = r.tags[ns];
-            if (!Array.isArray(vals)) continue;
+        var tagEntries = __dockboxEntries(r.tags);
+        for (var i = 0; i < tagEntries.length; i++) {
+            var ns = tagEntries[i][0];
+            var vals = tagEntries[i][1];
             var clean = [];
-            for (var j = 0; j < vals.length; j++) {
-                if (vals[j] != null) clean.push(String(vals[j]));
+            if (Array.isArray(vals)) {
+                for (var j = 0; j < vals.length; j++) {
+                    if (vals[j] != null) clean.push(String(vals[j]));
+                }
+            } else if (vals != null) {
+                clean.push(String(vals));
             }
-            tagMap[ns] = clean;
+            if (clean.length === 0) continue;
+            tagMap[String(ns)] = clean;
             for (var j = 0; j < clean.length; j++) tags.push(clean[j]);
         }
     }

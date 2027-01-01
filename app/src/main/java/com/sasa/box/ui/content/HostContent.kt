@@ -77,6 +77,7 @@ import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.model.MediaDetail
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.source.ContentSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -129,13 +130,17 @@ fun HostDiscoverTab(
         val source = selectedSource ?: return@LaunchedEffect
         loading = true
         error = null
-        runCatching { withContext(Dispatchers.IO) { source.home() } }
-            .onSuccess { items = it }
-            .onFailure {
-                error = it.message ?: it.javaClass.simpleName
-                items = emptyList()
-            }
-        loading = false
+        try {
+            items = withContext(Dispatchers.IO) { source.home() }
+            loading = false
+        } catch (ce: CancellationException) {
+            // 离开 composition / 切换源 / 刷新导致的取消不是错误，交给协程正常结束
+            throw ce
+        } catch (t: Throwable) {
+            error = t.message ?: t.javaClass.simpleName
+            items = emptyList()
+            loading = false
+        }
     }
 
     if (sources.isEmpty()) {
@@ -331,18 +336,24 @@ fun HostSearchTab(
         error = null
         searched = true
         scope.launch {
-            val found = runCatching {
+            val found = try {
                 coroutineScope {
                     searchable.map { source ->
                         async(Dispatchers.IO) {
-                            runCatching {
+                            try {
                                 source.search(keyword, 1).items.map { source to it }
-                            }.getOrDefault(emptyList())
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (t: Throwable) {
+                                emptyList()
+                            }
                         }
                     }.awaitAll().flatten()
                 }
-            }.getOrElse {
-                error = it.message ?: it.javaClass.simpleName
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                error = t.message ?: t.javaClass.simpleName
                 emptyList()
             }
             results = found
@@ -1141,20 +1152,22 @@ fun ContentDetailDialog(
     LaunchedEffect(source.id, item.id, reload) {
         loading = true
         error = null
-        runCatching {
-            withContext(Dispatchers.IO) {
-                val loadedDetail = source.detail(item.id)
-                val loadedChapters = loadedDetail?.chapters?.takeIf { it.isNotEmpty() }
+        try {
+            val (loadedDetail, loadedChapters) = withContext(Dispatchers.IO) {
+                val detailResult = source.detail(item.id)
+                val chaptersResult = detailResult?.chapters?.takeIf { it.isNotEmpty() }
                     ?: source.chapters(item.id)
-                loadedDetail to loadedChapters
+                detailResult to chaptersResult
             }
-        }.onSuccess { (loadedDetail, loadedChapters) ->
             detail = loadedDetail
             chapters = loadedChapters
-        }.onFailure {
-            error = it.message ?: it.javaClass.simpleName
+            loading = false
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            error = t.message ?: t.javaClass.simpleName
+            loading = false
         }
-        loading = false
     }
 
     Dialog(

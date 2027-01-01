@@ -198,7 +198,7 @@ UI 结构：
 
 | Composable | 职责 |
 |---|---|
-| `HostDiscoverTab(kernel, hostId, hostName, hostDescription, contentType, revision, onOpenSources)` | 读取 `SourceRepository.sourcesOf(contentType)`；顶部横向选择源；`source.home()` 拉取列表并展示卡片网格/列表；无源时展示 `EmptySourcesHint`（引导去导入源）；点击条目打开 `ContentDetailDialog` |
+| `HostDiscoverTab(kernel, hostId, hostName, hostDescription, contentType, revision, onOpenSources)` | 读取 `SourceRepository.sourcesOf(contentType)`；顶部横向选择源；`source.home()` 拉取列表并展示卡片网格/列表；无源时展示 `EmptySourcesHint`（引导去导入源）；点击条目打开 `ContentDetailDialog`；`LaunchedEffect` 内对 `CancellationException` 重抛，切换源/刷新/离开页面时不把协程取消显示成错误 |
 | `HostSearchTab(...)` | 汇总所有 `Capability.SEARCH` 源，`coroutineScope { sources.map { async(IO) { source.search(keyword, 1) } }.awaitAll() }` 并行搜索并合并结果；支持 IME 搜索键；点击进入详情 |
 | `HostSourcesTab(kernel, hostId, contentType, revision, onOpenDiscover)` | 源管理页：按 `factory.engine` 渲染导入入口（`mihon` 文件/网络/仓库；`venera` 文件/网络/仓库；`legado` 文件/网络；`hipy` 地址/内联代码）；已导入源支持「设置/登录」与移除；仓库对话框按当前 engine 展示内置仓库（Keiyoushi 或 Venera 官方），支持浏览/搜索/安装与自定义仓库地址 |
 | `ContentDetailDialog(kernel, source, item, onDismiss)` | 进入即拉取 `source.detail(item.id)` 与章节（优先 `detail.chapters`，否则 `source.chapters`）；展示封面（带 `coverHeaders`）、标题、副标题、来源、`metadata`、简介、标签、章节列表；点击章节打开 `ContentViewerDialog` 并传入 `kernel.contentViewProviderFor(source.id)`；加载失败提供重试 |

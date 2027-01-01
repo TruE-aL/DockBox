@@ -74,6 +74,7 @@ import com.sasa.box.kernel.plugin.HostContentViewCallbacks
 import com.sasa.box.kernel.plugin.HostContentViewProvider
 import com.sasa.box.kernel.plugin.HostContentViewRequest
 import com.sasa.box.kernel.source.ContentSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -128,8 +129,13 @@ fun CoverImage(
     var state by remember(url, headers) { mutableStateOf<BitmapState>(BitmapState.Loading) }
     LaunchedEffect(url, headers) {
         state = BitmapState.Loading
-        state = runCatching { withContext(Dispatchers.IO) { loadBitmap(url, headers) } }
-            .fold({ BitmapState.Ready(it) }, { BitmapState.Failed })
+        state = try {
+            BitmapState.Ready(withContext(Dispatchers.IO) { loadBitmap(url, headers) })
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            BitmapState.Failed
+        }
     }
     when (val current = state) {
         BitmapState.Loading -> Box(modifier, contentAlignment = Alignment.Center) {
@@ -213,15 +219,16 @@ fun ContentViewerDialog(
         }
         loading = true
         error = null
-        runCatching {
-            withContext(Dispatchers.IO) { source.content(item.id, chapter.id) }
-        }.onSuccess {
-            payload = it
-        }.onFailure {
-            error = it.message ?: it.javaClass.simpleName
+        try {
+            payload = withContext(Dispatchers.IO) { source.content(item.id, chapter.id) }
+            loading = false
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            error = t.message ?: t.javaClass.simpleName
             payload = ContentPayload.Empty
+            loading = false
         }
-        loading = false
     }
 
     Dialog(
@@ -371,8 +378,13 @@ private fun ComicPageImage(url: String, headers: Map<String, String>) {
 
     LaunchedEffect(url, headers, attempt) {
         state = BitmapState.Loading
-        state = runCatching { withContext(Dispatchers.IO) { loadBitmap(url, headers) } }
-            .fold({ BitmapState.Ready(it) }, { BitmapState.Failed })
+        state = try {
+            BitmapState.Ready(withContext(Dispatchers.IO) { loadBitmap(url, headers) })
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            BitmapState.Failed
+        }
     }
 
     when (val current = state) {

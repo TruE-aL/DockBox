@@ -100,9 +100,9 @@ abstract class HttpSource : CatalogueSource {
     override fun fetchMangaDetails(manga: SManga): Observable<SManga> =
         client.newCall(mangaDetailsRequest(manga))
             .asObservableSuccess()
-            .map { response -> mangaDetailsParse(response) }
+            .map { response -> mangaDetailsParse(response).apply { initialized = true } }
 
-    open fun mangaDetailsRequest(manga: SManga): Request = GET("$baseUrl/${manga.url}", headers)
+    open fun mangaDetailsRequest(manga: SManga): Request = GET(baseUrl + manga.url, headers)
 
     protected open fun mangaDetailsParse(response: Response): SManga = throw UnsupportedOperationException()
 
@@ -111,7 +111,7 @@ abstract class HttpSource : CatalogueSource {
             .asObservableSuccess()
             .map { response -> chapterListParse(response) }
 
-    protected open fun chapterListRequest(manga: SManga): Request = mangaDetailsRequest(manga)
+    protected open fun chapterListRequest(manga: SManga): Request = GET(baseUrl + manga.url, headers)
 
     protected open fun chapterListParse(response: Response): List<SChapter> =
         throw UnsupportedOperationException()
@@ -126,7 +126,7 @@ abstract class HttpSource : CatalogueSource {
             .map { response -> pageListParse(response) }
 
     protected open fun pageListRequest(chapter: SChapter): Request =
-        GET("$baseUrl/${chapter.url}", headers)
+        GET(baseUrl + chapter.url, headers)
 
     protected open fun pageListParse(response: Response): List<Page> =
         throw UnsupportedOperationException()

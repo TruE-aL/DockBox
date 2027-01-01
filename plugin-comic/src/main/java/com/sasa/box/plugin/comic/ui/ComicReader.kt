@@ -90,6 +90,7 @@ import com.sasa.box.kernel.model.ImagePage
 import com.sasa.box.kernel.plugin.HostContentViewCallbacks
 import com.sasa.box.kernel.plugin.HostContentViewRequest
 import com.sasa.box.kernel.plugin.PluginContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -185,7 +186,13 @@ fun ComicReaderScreen(
         if (targets.isNotEmpty()) {
             launch(Dispatchers.IO) {
                 targets.forEach { index ->
-                    runCatching { ReaderImageCache.load(payload, index) }
+                    try {
+                        ReaderImageCache.load(payload, index)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        // 预加载失败不影响当前阅读页
+                    }
                 }
             }
         }
@@ -528,9 +535,13 @@ private fun ZoomableReaderPage(
     LaunchedEffect(payload, index, attempt) {
         if (page != null && attempt == 0) return@LaunchedEffect
         error = null
-        runCatching { ReaderImageCache.load(payload, index) }
-            .onSuccess { page = it }
-            .onFailure { error = it.message ?: it.javaClass.simpleName }
+        try {
+            page = ReaderImageCache.load(payload, index)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            error = t.message ?: t.javaClass.simpleName
+        }
     }
 
     val zoomed = scale > 1.01f
@@ -919,7 +930,13 @@ private object ReaderImageCache {
         val fallback = fallbackPage(payload, index)
         val resolver = payload.resolveImage ?: return fallback
         return withContext(Dispatchers.IO) {
-            runCatching { resolver(index) }.getOrNull()
+            try {
+                resolver(index)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                null
+            }
         } ?: fallback
     }
 }

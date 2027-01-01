@@ -87,7 +87,7 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 | `contentType` | `COMIC` |
 | `capabilities` | `HOME`、`SEARCH`、`DETAIL`、`CHAPTERS`、`CONTENT`；`source.supportsLatest == true` 时增加 `CATEGORY` |
 | `meta` | `SourceMeta(engine="mihon", iconUrl, lang, group=lang, extra={mihonId, supportsLatest})` |
-| `home()` | `source.getPopularManga(1)` → `MediaItem` 列表（整体 `runCatching`，异常返回空） |
+| `home()` | `source.getPopularManga(1)` → `MediaItem` 列表；异常记录日志并交给 UI 错误态，取消异常原样重抛（其他源方法同样处理） |
 | `category(categoryId, page, filter)` | `categoryId == "latest"` 走 `getLatestUpdates(page)`，否则 `getPopularManga(page)`；映射 `hasNextPage` |
 | `search(query, page)` | 使用 `source.getFilterList()` 的默认筛选器调 `getSearchManga(page, query, filters)` |
 | `detail(itemId)` | 以 `SManga.create().apply { url = itemId; title = itemId }` 为桩，调用 `getMangaUpdate(stub, emptyList(), true, true)` 一次拿详情与章节；`chapters` 直接返回（`chapters()` 仍保留直连查询）；`metadata` 写入作者/画师/类型/状态（中文状态映射） |
@@ -111,7 +111,7 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 | 文件 | 内容 |
 |---|---|
 | `source/Source.kt` | `Source` 接口（`id/name/lang/language/iconUrl/supportsLatest`、`getFilterList`、suspend 方法 `getPopularManga/getLatestUpdates/getSearchManga/getMangaDetails/getChapterList/getMangaUpdate/getPageList/getImageRequest`，以及旧版 `fetch*` Observable 方法默认抛 `UnsupportedOperationException`）；`CatalogueSource`（默认实现委托 `fetch*().awaitSingle()`，并 `supervisorScope` 并行取详情与章节）；`SourceFactory { createSources() }`；`ResolvableSource` |
-| `source/online/HttpSource.kt` | 抽象基类，`network: NetworkHelper`、`baseUrl`、`id`（MD5 生成）、`headers`、`client`；旧式 `*Request`/`*Parse`（`protected open`，默认抛 `UnsupportedOperationException`）通过 `client.newCall(...).asObservableSuccess().map { parse(response) }` 串起；`getImageUrl(page)`、`getImage(page, existingSize)`、`getImageRequest` 等辅助；`SChapter/SManga.setUrlWithoutDomain` 扩展 |
+| `source/online/HttpSource.kt` | 抽象基类，`network: NetworkHelper`、`baseUrl`、`id`（MD5 生成）、`headers`、`client`；旧式 `*Request`/`*Parse`（`protected open`，默认抛 `UnsupportedOperationException`）通过 `client.newCall(...).asObservableSuccess().map { parse(response) }` 串起；默认详情/章节请求按 Mihon 约定拼 `baseUrl + manga.url` / `baseUrl + chapter.url`（不额外补 `/`），解析详情后标记 `initialized = true`；`getImageUrl(page)`、`getImage(page, existingSize)`、`getImageRequest` 等辅助；`SChapter/SManga.setUrlWithoutDomain` 扩展 |
 | `source/online/ParsedHttpSource.kt` | 解析型 HttpSource 抽象 |
 | `source/model/Models.kt` | `SManga`、`SChapter` 为**接口**（`create()` 返回 `SMangaImpl`/`SChapterImpl`），字段对齐 Mihon extensions-lib 1.6/1.7 并保留 0.21.x 属性默认值；`Page`、`MangasPage`、`ChaptersPage`、`PagesPage`、`Filter<T>`、`FilterList`、`SMangaUpdate` 等 |
 | `network/NetworkHelper.kt` | 共享 OkHttpClient：CookieJar、默认 UA、Cloudflare/UA 拦截器、日志等 |
@@ -139,15 +139,16 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 | `VeneraJsInit.kt` | 内嵌压缩后的 Venera `init.js`（GPL-3.0，仅将 `setTimeout` 改为同步）+ `dockbox.js` 辅助函数；源码保留在 `plugin-comic/src/main/venera/` |
 | `VeneraSourceStore.kt` | 按源 key 持久化 `<key>.json`（等价 Venera `.data`）：账号、token、settings、`_localStorage` 等 |
 | `VeneraSourceAdapter.kt` | `ComicSource` → 内核 `ContentSource`：首页（first explore）、搜索、详情/章节、取图（`resolveImage` 按需解析 `onImageLoad`、`onResponse` 与 `modifyImage` 变换）、设置/登录委托 |
-| `VeneraSourceFactory.kt` | `engine = "venera"`；从 JS 文本/URL 解析类名与 key，加载脚本并生成适配器；内置官方仓库 `venera-app/venera-configs` |
+| `VeneraSourceFactory.kt` | `engine = "venera"`；从 JS 文本/URL 解析类名与 key（提取 key 后按 `^[A-Za-z0-9_]+$` 校验值，并以引擎实际 `meta.key` 为准），加载脚本并生成适配器；内置官方仓库 `venera-app/venera-configs` |
 
 原生桥 `sendMessage` 同步实现：
-- `http`：OkHttp（带每源 `PersistentCookieJar`），支持字符串/字节/JSON/表单 body 与自定义 headers；
+- `http`：OkHttp（带每源 `PersistentCookieJar`），支持字符串/字节/JSON/表单 body 与自定义 headers；会移除源脚本手写的 `Accept-Encoding`，交由 OkHttp 自动协商并透明解压 gzip（避免 JS 侧拿到压缩字节导致解析失败）；
 - `html`：基于 jsoup 的 `HtmlDocument` / `HtmlElement` / `HtmlNode`（querySelector、attributes、text、innerHTML、children、siblings、node 类型等）；
 - `convert`：UTF-8/GBK/Base64、MD5/SHA1/SHA256/SHA512、HMAC、AES ECB/CBC/CFB/OFB、RSA；
 - `load_data` / `save_data` / `delete_data` / `load_setting` / `isLogged` / `cookie` / `random` / `uuid` / `delay` / `compute` / `UI` / `getLocale` / `getPlatform` 等。
 - `init()` 延迟到首次使用源时执行，避免启动恢复已安装源时被源脚本的初始化网络请求阻塞；包装层容忍源脚本自身未处理的 Promise 拒绝。
 - 登录：密码 `account.login`、Cookie 字段 `account.loginWithCookies.validate`、WebView `checkStatus` / `onLoginSuccess`（`completeWebLogin` 同步 Cookie 与 localStorage 并写 `account="ok"`）；`logout` 调用源回调并清除账号标记。
+- 解析兼容：`dockbox.js` 支持 `Map`/分组 `Map` 的 `chapters` 与 `Map` 标签；`multiPageComicList` 的 `loadNext(next)` 会缓存上一页 token（首屏传 `null`），`mixed` 的页参数按 0-based 传入，搜索默认选项按 Venera `optionList` 规则生成。
 
 ### 5.1.7 内置漫画阅读器（`plugin-comic/.../ui/ComicReader.kt`）
 
