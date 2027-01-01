@@ -42,7 +42,9 @@ class NovelHostPlugin : HostPlugin, HostContentViewProvider {
         contentType = ContentType.NOVEL,
         description = "小说阅读。兼容 Legado 书源：Rhino JS、CSS/JSONPath/XPath/正则、变量、Cookie、多页目录与正文，内置阅读器。",
         author = "DockBox",
-        engine = "builtin",
+        engine = "dex",
+        entryClass = "com.sasa.box.plugin.novel.NovelHostPlugin",
+        minKernel = "1.0.0",
         extensionPoints = StandardExtensions.ALL,
     )
 

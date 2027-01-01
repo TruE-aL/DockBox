@@ -86,7 +86,7 @@ jobs:
           DOCKBOX_KEYSTORE_PASSWORD: ${{ secrets.DOCKBOX_KEYSTORE_PASSWORD }}
           DOCKBOX_KEY_ALIAS: ${{ secrets.DOCKBOX_KEY_ALIAS }}
           DOCKBOX_KEY_PASSWORD: ${{ secrets.DOCKBOX_KEY_PASSWORD }}
-        run: ./gradlew :sasa-kernel:testDebugUnitTest :plugin-comic:testDebugUnitTest :app:assembleDebug :runtime-python:assembleDebug :plugin-comic:packageSasap --no-daemon --stacktrace
+        run: ./gradlew :sasa-kernel:testDebugUnitTest :plugin-comic:testDebugUnitTest :plugin-novel:testDebugUnitTest :app:assembleDebug :runtime-python:assembleDebug :plugin-comic:packageSasap :plugin-novel:packageSasap --no-daemon --stacktrace
 
       - name: Collect APK
         id: collect
@@ -104,6 +104,9 @@ jobs:
           # 漫画主插件（外部 .sasap，需在控制台手动导入）
           cp plugin-comic/build/outputs/sasap/plugin-comic.sasap \
              "out/plugin-comic_${DATE}_${SHA}.sasap"
+          # 小说主插件（外部 .sasap，需在控制台手动导入）
+          cp plugin-novel/build/outputs/sasap/plugin-novel.sasap \
+             "out/plugin-novel_${DATE}_${SHA}.sasap"
           ls -lh out/
 
           # 输出给后续步骤用
@@ -154,7 +157,6 @@ jobs:
             echo ""
             echo "| 插件 | 类型 | 说明 |"
             echo "|---|---|---|"
-            echo "| \`host.novel\` | HOST | 小说模块（内置） |"
             echo "| \`host.video\` | HOST | 影视模块（内置，需要 Python 运行时 APK） |"
             echo "| \`addon.video.testfilter\` | ADDON | DEX 加载链路验证（内置） |"
             echo ""
@@ -163,13 +165,15 @@ jobs:
             echo "| 包 | 说明 |"
             echo "|---|---|"
             echo "| \`plugin-comic_*_debug.sasap\` | 漫画主插件 \`host.comic\`，在「插件」页导入后生效（含 Mihon 兼容层） |"
+            echo "| \`plugin-novel_*_debug.sasap\` | 小说主插件 \`host.novel\`，在「插件」页导入后生效（完整 Legado 规则引擎） |"
             echo ""
             echo "### 安装说明"
             echo ""
             echo "1. 下载并安装 \`dockbox_*_debug.apk\`（主程序）"
             echo "2. 需要影视 Python 源时，再安装 \`dockbox_python_runtime_*_debug.apk\`（独立运行时，同签名）"
             echo "3. 需要漫画模块时，下载 \`plugin-comic_*_debug.sasap\` 并在应用内导入"
-            echo "4. 允许「安装未知来源应用」后打开应用"
+            echo "4. 需要小说模块时，下载 \`plugin-novel_*_debug.sasap\` 并在应用内导入"
+            echo "5. 允许「安装未知来源应用」后打开应用"
             echo ""
             echo "> 这是自动构建的 debug 包，未签名正式发布；两个 APK 需来自同一次构建才能绑定。"
           } > release_notes.md
