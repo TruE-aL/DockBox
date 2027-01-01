@@ -24,12 +24,26 @@ android {
         }
     }
 
+    signingConfigs {
+        val keystoreFile = providers.environmentVariable("DOCKBOX_KEYSTORE_FILE").orNull
+        if (!keystoreFile.isNullOrBlank() && file(keystoreFile).isFile) {
+            create("dockbox") {
+                storeFile = file(keystoreFile)
+                storePassword = providers.environmentVariable("DOCKBOX_KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("DOCKBOX_KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("DOCKBOX_KEY_PASSWORD").orNull
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("dockbox") ?: signingConfigs.getByName("debug")
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("dockbox")
         }
     }
 

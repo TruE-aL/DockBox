@@ -65,7 +65,27 @@ jobs:
       - name: chmod gradlew
         run: chmod +x gradlew
 
+      # 固定签名：配置了这些 Secrets 后，每次构建都用同一把密钥签名，
+      # 才能覆盖安装升级（主 APK 与 Python 运行时 APK 签名必须一致）。
+      #   DOCKBOX_KEYSTORE_BASE64 / DOCKBOX_KEYSTORE_PASSWORD / DOCKBOX_KEY_ALIAS / DOCKBOX_KEY_PASSWORD
+      # 未配置时退回临时 debug 签名，仅适合首次安装测试。
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.DOCKBOX_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/dockbox.jks"
+            echo "DOCKBOX_KEYSTORE_FILE=$RUNNER_TEMP/dockbox.jks" >> "$GITHUB_ENV"
+            echo "已载入固定签名密钥"
+          else
+            echo "未配置固定签名密钥，本次构建使用临时 debug 签名"
+          fi
+
       - name: Build debug APK
+        env:
+          DOCKBOX_KEYSTORE_PASSWORD: ${{ secrets.DOCKBOX_KEYSTORE_PASSWORD }}
+          DOCKBOX_KEY_ALIAS: ${{ secrets.DOCKBOX_KEY_ALIAS }}
+          DOCKBOX_KEY_PASSWORD: ${{ secrets.DOCKBOX_KEY_PASSWORD }}
         run: ./gradlew :sasa-kernel:testDebugUnitTest :plugin-comic:testDebugUnitTest :app:assembleDebug :runtime-python:assembleDebug :plugin-comic:packageSasap --no-daemon --stacktrace
 
       - name: Collect APK
