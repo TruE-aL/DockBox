@@ -30,7 +30,12 @@ android {
         multiDexEnabled = true
 
         // Chaquopy 已拆分到独立侧载的运行时 APK（:runtime-python），
-        // 主 App 不再包含 CPython 原生库，因此不再需要固定 ABIs。
+        // 主 App 不再包含 CPython 原生库。
+        // QuickJS 原生库只保留手机常见 ABI，去掉 x86/x86_64 模拟器库，
+        // APK 内 .so 不压缩，可少约 2.8MB。
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -101,14 +106,12 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.gson)
-    // Mihon 扩展兼容层运行期依赖（由宿主 classloader 提供给外部漫画插件）
+    // Mihon 扩展兼容层中必须由已安装宿主 APK 提供的能力：
+    // - jsoup 同时被内置小说插件使用
+    // - androidx.preference 依赖宿主资源表，不能放进无资源的 DEX 插件
+    // - QuickJS native 库不能从可写数据目录 dlopen，只能随已安装 APK 分发；
+    //   漫画插件专属的 rxjava / serialization / brotli 等已移到 plugin-comic 自身
     implementation(libs.jsoup)
-    implementation(libs.rxjava)
-    implementation(libs.kotlinx.serialization.json)
-    implementation(libs.kotlinx.serialization.json.okio)
-    implementation(libs.okhttp.brotli)
-    implementation(libs.okhttp.zstd)
-    implementation(libs.okhttp.logging)
     implementation(libs.androidx.preference)
     // Venera JS 源引擎：宿主提供 QuickJS native 与 Java 封装，漫画插件经父 classloader 使用
     implementation(libs.quickjs.wrapper.android)

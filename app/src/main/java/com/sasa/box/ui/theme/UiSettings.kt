@@ -16,7 +16,6 @@ object UiSettings {
     private const val PREFS = "dockbox_ui"
     private const val KEY_DYNAMIC_COLOR = "dynamic_color"
     private const val KEY_PURE_BLACK = "pure_black"
-    private const val KEY_READER_MODE = "reader_mode"
 
     private var prefs: android.content.SharedPreferences? = null
 
@@ -28,17 +27,12 @@ object UiSettings {
     var pureBlack by mutableStateOf(false)
         private set
 
-    /** 漫画阅读模式：vertical（纵向连续）/ ltr（左开）/ rtl（日漫右翻）。 */
-    var readerMode by mutableStateOf("vertical")
-        private set
-
     fun attach(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
         dynamicColor = p.getBoolean(KEY_DYNAMIC_COLOR, true)
         pureBlack = p.getBoolean(KEY_PURE_BLACK, false)
-        readerMode = p.getString(KEY_READER_MODE, "vertical") ?: "vertical"
     }
 
     fun updateDynamicColor(value: Boolean) {
@@ -49,10 +43,5 @@ object UiSettings {
     fun updatePureBlack(value: Boolean) {
         pureBlack = value
         prefs?.edit()?.putBoolean(KEY_PURE_BLACK, value)?.apply()
-    }
-
-    fun updateReaderMode(value: String) {
-        readerMode = value
-        prefs?.edit()?.putString(KEY_READER_MODE, value)?.apply()
     }
 }

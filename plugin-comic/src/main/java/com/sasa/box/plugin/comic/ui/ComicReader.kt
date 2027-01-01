@@ -1,8 +1,10 @@
-package com.sasa.box.ui.content
+package com.sasa.box.plugin.comic.ui
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import android.view.View
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -38,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,7 +70,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,7 +80,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sasa.box.kernel.model.ContentPayload
 import com.sasa.box.kernel.model.ImagePage
-import com.sasa.box.ui.theme.UiSettings
+import com.sasa.box.kernel.plugin.HostContentViewCallbacks
+import com.sasa.box.kernel.plugin.HostContentViewRequest
+import com.sasa.box.kernel.plugin.PluginContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -111,7 +119,7 @@ fun ComicReaderScreen(
     var currentPage by remember { mutableStateOf(0) }
     var sliderValue by remember { mutableStateOf<Float?>(null) }
 
-    val mode = UiSettings.readerMode
+    val mode = ComicReaderSettings.readerMode
     val pageCount = payload.urls.size
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount.coerceAtLeast(1) })
     val listState = rememberLazyListState()
@@ -377,12 +385,12 @@ fun ComicReaderScreen(
                 }
                 TextButton(
                     onClick = {
-                        val next = when (UiSettings.readerMode) {
+                        val next = when (ComicReaderSettings.readerMode) {
                             "vertical" -> "ltr"
                             "ltr" -> "rtl"
                             else -> "vertical"
                         }
-                        UiSettings.updateReaderMode(next)
+                        ComicReaderSettings.update(next)
                     },
                 ) {
                     Text(
@@ -677,5 +685,112 @@ private object ReaderImageCache {
         return withContext(Dispatchers.IO) {
             runCatching { resolver(index) }.getOrNull()
         } ?: fallback
+    }
+}
+
+/**
+ * 阅读模式由漫画插件自己保存（通过 PluginContext 写入宿主配置），
+ * 不再依赖宿主 app 的 UiSettings。
+ */
+internal object ComicReaderSettings {
+
+    private const val CONFIG_KEY = "host.comic.reader_mode"
+    private val MODES = setOf("vertical", "ltr", "rtl")
+
+    private var pluginContext: PluginContext? = null
+
+    var readerMode by mutableStateOf("vertical")
+        private set
+
+    fun attach(context: PluginContext) {
+        pluginContext = context
+        readerMode = runCatching { context.config(CONFIG_KEY) }.getOrNull()
+            ?.takeIf { it in MODES } ?: "vertical"
+    }
+
+    fun update(value: String) {
+        readerMode = value
+        pluginContext?.putConfig(CONFIG_KEY, value)
+    }
+}
+
+/**
+ * 插件内置漫画阅读器的入口：承担原先宿主 ContentViewerDialog 中的
+ * 章节切换、取图加载/失败重试逻辑。
+ */
+@Composable
+private fun ComicReaderRoute(
+    request: HostContentViewRequest,
+    callbacks: HostContentViewCallbacks,
+) {
+    var index by remember(request) {
+        mutableIntStateOf(
+            request.initialIndex.coerceIn(0, (request.chapters.size - 1).coerceAtLeast(0)),
+        )
+    }
+    val chapter = request.chapters.getOrNull(index)
+
+    var loading by remember(request.source.id, request.item.id, chapter?.id) { mutableStateOf(true) }
+    var error by remember(request.source.id, request.item.id, chapter?.id) { mutableStateOf<String?>(null) }
+    var payload by remember(request.source.id, request.item.id, chapter?.id) { mutableStateOf<ContentPayload?>(null) }
+    var reload by remember(request.source.id, request.item.id, chapter?.id) { mutableIntStateOf(0) }
+
+    LaunchedEffect(request.source.id, request.item.id, chapter?.id, reload) {
+        if (chapter == null) {
+            payload = ContentPayload.Empty
+            error = null
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        error = null
+        runCatching {
+            withContext(Dispatchers.IO) { request.source.content(request.item.id, chapter.id) }
+        }.onSuccess {
+            payload = it
+        }.onFailure {
+            error = it.message ?: it.javaClass.simpleName
+            payload = ContentPayload.Empty
+        }
+        loading = false
+    }
+
+    ComicReaderScreen(
+        payload = (payload as? ContentPayload.Images) ?: ContentPayload.Images(emptyList()),
+        itemTitle = request.item.title,
+        chapterTitle = chapter?.title.orEmpty(),
+        chapterPosition = if (request.chapters.size > 1) "${index + 1}/${request.chapters.size}" else null,
+        loading = loading,
+        error = error,
+        onRetry = { reload += 1 },
+        onBack = { callbacks.onDismiss() },
+        onPreviousChapter = if (index > 0) {
+            { index -= 1 }
+        } else {
+            null
+        },
+        onNextChapter = if (index < request.chapters.lastIndex) {
+            { index += 1 }
+        } else {
+            null
+        },
+    )
+}
+
+/**
+ * 给宿主 [HostContentViewProvider] 返回的原生 View。
+ * 内部用 ComposeView 复用宿主 classloader 中的 Compose 运行时；
+ * 插件打包时只带自己的代码，不重复打包 Compose。
+ */
+fun createComicReaderView(
+    context: Context,
+    request: HostContentViewRequest,
+    callbacks: HostContentViewCallbacks,
+): View = ComposeView(context).apply {
+    setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
+    setContent {
+        MaterialTheme(colorScheme = darkColorScheme()) {
+            ComicReaderRoute(request, callbacks)
+        }
     }
 }

@@ -2,6 +2,9 @@ package com.sasa.box.plugin.comic
 
 import com.sasa.box.kernel.extension.StandardExtensions
 import com.sasa.box.kernel.model.ContentType
+import com.sasa.box.kernel.plugin.HostContentViewCallbacks
+import com.sasa.box.kernel.plugin.HostContentViewProvider
+import com.sasa.box.kernel.plugin.HostContentViewRequest
 import com.sasa.box.kernel.plugin.HostPlugin
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginKind
@@ -10,6 +13,8 @@ import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.kernel.source.SourceConfig
 import com.sasa.box.kernel.source.SourceFactory
 import com.sasa.box.kernel.source.SourceRepository
+import com.sasa.box.plugin.comic.ui.ComicReaderSettings
+import com.sasa.box.plugin.comic.ui.createComicReaderView
 import com.sasa.box.plugin.comic.venera.VeneraSourceFactory
 import dalvik.system.DexClassLoader
 import eu.kanade.tachiyomi.source.Source
@@ -17,6 +22,8 @@ import eu.kanade.tachiyomi.source.SourceFactory as MihonSourceFactoryApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uy.kohesive.injekt.MihonInjektHolder
+import android.content.Context
+import android.view.View
 import java.io.File
 import java.lang.reflect.Modifier
 
@@ -30,15 +37,15 @@ import java.lang.reflect.Modifier
  *
  * 它声明了全部标准扩展点，所以翻译、图片增强、去广告等子插件都能挂上来。
  */
-class ComicHostPlugin : HostPlugin {
+class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 
     override val manifest = PluginManifest(
         id = "host.comic",
         name = "漫画",
-        version = "1.5.0",
+        version = "1.6.0",
         kind = PluginKind.HOST,
         contentType = ContentType.COMIC,
-        description = "漫画阅读。支持 Mihon 源 APK、Venera JS 源与 Legado 源，内置 Mihon / Venera 官方源仓库与源登录。",
+        description = "漫画阅读。支持 Mihon 源 APK、Venera JS 源与 Legado 源，内置 Mihon / Venera 官方源仓库、源登录与漫画阅读器。",
         author = "DockBox",
         engine = "dex",
         entryClass = "com.sasa.box.plugin.comic.ComicHostPlugin",
@@ -67,6 +74,7 @@ class ComicHostPlugin : HostPlugin {
         veneraFactory = venera
         factories = listOf(MihonSourceFactory(loader), venera)
         factories.forEach { context.registerSourceFactory(it) }
+        ComicReaderSettings.attach(context)
         context.log(manifest.id, "漫画主插件已安装")
     }
 
@@ -82,6 +90,16 @@ class ComicHostPlugin : HostPlugin {
     /** 暴露给 UI：列出已加载的 Mihon 源 */
     fun loadedMihonSources(): List<ContentSource> =
         mihonLoader?.loadedSources().orEmpty()
+
+    /** 宿主打开漫画章节时，使用插件内置阅读器而不是宿主通用图片列表 */
+    override fun createContentView(
+        context: Context,
+        request: HostContentViewRequest,
+        callbacks: HostContentViewCallbacks,
+    ): View? {
+        if (request.source.contentType != ContentType.COMIC) return null
+        return createComicReaderView(context, request, callbacks)
+    }
 }
 
 /**

@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,8 +69,10 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.sasa.box.kernel.model.Chapter
 import com.sasa.box.kernel.model.ContentPayload
-import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.model.MediaItem
+import com.sasa.box.kernel.plugin.HostContentViewCallbacks
+import com.sasa.box.kernel.plugin.HostContentViewProvider
+import com.sasa.box.kernel.plugin.HostContentViewRequest
 import com.sasa.box.kernel.source.ContentSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -155,7 +158,37 @@ fun ContentViewerDialog(
     chapters: List<Chapter>,
     initialIndex: Int,
     onDismiss: () -> Unit,
+    /** 所属 HOST 可选提供的自定义消费界面（如漫画插件内置阅读器） */
+    customViewProvider: HostContentViewProvider? = null,
 ) {
+    val context = LocalContext.current
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val pluginView = remember(
+        source.id,
+        item.id,
+        initialIndex,
+        customViewProvider,
+    ) {
+        customViewProvider?.let { provider ->
+            runCatching {
+                provider.createContentView(
+                    context,
+                    HostContentViewRequest(
+                        source = source,
+                        item = item,
+                        chapters = chapters,
+                        initialIndex = initialIndex,
+                    ),
+                    object : HostContentViewCallbacks {
+                        override fun onDismiss() {
+                            currentOnDismiss()
+                        }
+                    },
+                )
+            }.getOrNull()
+        }
+    }
+
     var index by remember(chapters, initialIndex) {
         mutableStateOf(initialIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0)))
     }
@@ -166,7 +199,12 @@ fun ContentViewerDialog(
     var payload by remember(source.id, item.id, chapter?.id) { mutableStateOf<ContentPayload?>(null) }
     var reload by remember(source.id, item.id, chapter?.id) { mutableStateOf(0) }
 
-    LaunchedEffect(source.id, item.id, chapter?.id, reload) {
+    LaunchedEffect(source.id, item.id, chapter?.id, reload, pluginView) {
+        if (pluginView != null) {
+            loading = false
+            error = null
+            return@LaunchedEffect
+        }
         if (chapter == null) {
             payload = ContentPayload.Empty
             error = null
@@ -186,11 +224,6 @@ fun ContentViewerDialog(
         loading = false
     }
 
-    val isComicReader = source.contentType == ContentType.COMIC && when (payload) {
-        null, ContentPayload.Empty, is ContentPayload.Images -> true
-        else -> false
-    }
-
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -199,30 +232,11 @@ fun ContentViewerDialog(
         ),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            if (isComicReader) {
-                key(chapter?.id ?: "empty") {
-                    ComicReaderScreen(
-                        payload = (payload as? ContentPayload.Images)
-                            ?: ContentPayload.Images(emptyList()),
-                        itemTitle = item.title,
-                        chapterTitle = chapter?.title.orEmpty(),
-                        chapterPosition = if (chapters.size > 1) "${index + 1}/${chapters.size}" else null,
-                        loading = loading,
-                        error = error,
-                        onRetry = { reload += 1 },
-                        onBack = onDismiss,
-                        onPreviousChapter = if (index > 0) {
-                            { index -= 1 }
-                        } else {
-                            null
-                        },
-                        onNextChapter = if (index < chapters.lastIndex) {
-                            { index += 1 }
-                        } else {
-                            null
-                        },
-                    )
-                }
+            if (pluginView != null) {
+                AndroidView(
+                    factory = { pluginView },
+                    modifier = Modifier.fillMaxSize(),
+                )
             } else {
                 Column(Modifier.fillMaxSize()) {
                 Row(

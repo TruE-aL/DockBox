@@ -237,6 +237,7 @@ fun HostDiscoverTab(
 
     detailTarget?.let { (source, item) ->
         ContentDetailDialog(
+            kernel = kernel,
             source = source,
             item = item,
             onDismiss = { detailTarget = null },
@@ -472,6 +473,7 @@ fun HostSearchTab(
 
     detailTarget?.let { (source, item) ->
         ContentDetailDialog(
+            kernel = kernel,
             source = source,
             item = item,
             onDismiss = { detailTarget = null },
@@ -1124,6 +1126,7 @@ private fun EmptySourcesHint(
 
 @Composable
 fun ContentDetailDialog(
+    kernel: SasaKernel,
     source: ContentSource,
     item: MediaItem,
     onDismiss: () -> Unit,
@@ -1345,6 +1348,9 @@ fun ContentDetailDialog(
         }
     }
 
+    val customViewProvider = remember(source.id, kernel) {
+        kernel.contentViewProviderFor(source.id)
+    }
     viewerIndex?.let { idx ->
         ContentViewerDialog(
             source = source,
@@ -1352,6 +1358,7 @@ fun ContentDetailDialog(
             chapters = chapters,
             initialIndex = idx,
             onDismiss = { viewerIndex = null },
+            customViewProvider = customViewProvider,
         )
     }
 }

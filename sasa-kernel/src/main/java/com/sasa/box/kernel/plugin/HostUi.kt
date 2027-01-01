@@ -2,6 +2,9 @@ package com.sasa.box.kernel.plugin
 
 import android.content.Context
 import android.view.View
+import com.sasa.box.kernel.model.Chapter
+import com.sasa.box.kernel.model.MediaItem
+import com.sasa.box.kernel.source.ContentSource
 
 /**
  * 可选的主插件 UI 扩展。
@@ -18,6 +21,34 @@ import android.view.View
 interface HostUiProvider {
     /** 宿主会为每个 screen 追加一个底部导航入口 */
     fun customScreens(): List<HostCustomScreen>
+}
+
+/**
+ * 可选：主插件自定义内容消费界面（如漫画插件内置的阅读器）。
+ *
+ * 宿主在打开某个源的内容时，先询问该源所属 HOST 是否提供自定义 View：
+ * - 返回非空 View：宿主全屏嵌入该 View，由插件自行处理章节切换、加载、缩放等
+ * - 返回 null 或抛异常：宿主回退到通用 [ContentViewer]（图片列表 / 文本 / 播放器 / WebView）
+ *
+ * 与 [HostUiProvider] 一样只暴露原生 View，不把 Compose 类型写进插件契约。
+ */
+interface HostContentViewProvider {
+    fun createContentView(
+        context: Context,
+        request: HostContentViewRequest,
+        callbacks: HostContentViewCallbacks,
+    ): View?
+}
+
+data class HostContentViewRequest(
+    val source: ContentSource,
+    val item: MediaItem,
+    val chapters: List<Chapter>,
+    val initialIndex: Int,
+)
+
+interface HostContentViewCallbacks {
+    fun onDismiss()
 }
 
 /**

@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
 }
 
 /**
@@ -49,6 +50,7 @@ android {
     // 只要 dex，不要资源处理开销
     buildFeatures {
         buildConfig = false
+        compose = true
     }
 
     packaging {
@@ -79,14 +81,31 @@ dependencies {
         testImplementation(project(":sasa-kernel"))
     }
 
-    // 宿主 classloader 已提供这些库：协程、OkHttp、Jsoup、RxJava、
-    // kotlinx-serialization、androidx.preference（扩展用到的 API 类型）
+    // 宿主 classloader 已提供这些库/资源：协程、OkHttp、Jsoup（随内置小说插件进入宿主）、
+    // androidx.preference（依赖宿主资源表）、Compose 运行时（插件内置阅读器只编译期引用）。
     compileOnly(libs.kotlinx.coroutines.android)
     compileOnly(libs.okhttp)
     compileOnly(libs.jsoup)
-    compileOnly(libs.rxjava)
-    compileOnly(libs.kotlinx.serialization.json)
     compileOnly(libs.androidx.preference)
+    compileOnly(platform(libs.androidx.compose.bom))
+    compileOnly(libs.androidx.compose.ui)
+    compileOnly(libs.androidx.compose.foundation)
+    compileOnly(libs.androidx.compose.material3)
+    compileOnly(libs.androidx.compose.material.icons.extended)
+    // 漫画插件专属运行期依赖：随 .sasap 打进插件 APK，不再占用宿主体积
+    implementation(libs.rxjava)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.serialization.json.okio) {
+        // okio 由宿主 OkHttp 提供，避免插件里再带一份旧版本
+        exclude(group = "com.squareup.okio")
+    }
+    implementation(libs.okhttp.brotli) {
+        // OkHttp 核心由宿主 classloader 提供，只把 brotli 拦截器打进插件
+        exclude(group = "com.squareup.okhttp3")
+    }
+    implementation(libs.okhttp.logging) {
+        exclude(group = "com.squareup.okhttp3")
+    }
     // QuickJS Java 封装：native 库与 QuickJSLoader 在宿主 APK 中初始化，
     // 插件仅通过宿主 classloader 使用 com.whl.quickjs.wrapper.* 类。
     compileOnly(libs.quickjs.wrapper.java)
@@ -95,6 +114,9 @@ dependencies {
     testImplementation(libs.jsoup)
     testImplementation(libs.rxjava)
     testImplementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.kotlinx.serialization.json.okio)
+    testImplementation(libs.okhttp.brotli)
+    testImplementation(libs.okhttp.logging)
     testImplementation(libs.androidx.preference)
     testImplementation(libs.quickjs.wrapper.java)
     testImplementation(libs.junit)
