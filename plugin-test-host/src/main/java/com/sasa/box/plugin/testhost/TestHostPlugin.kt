@@ -1,5 +1,12 @@
 package com.sasa.box.plugin.testhost
 
+import android.content.Context
+import android.graphics.Color
+import android.view.View
+import android.widget.Button
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
 import com.sasa.box.kernel.extension.StandardExtensions
 import com.sasa.box.kernel.model.Capability
 import com.sasa.box.kernel.model.Chapter
@@ -8,12 +15,12 @@ import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.model.MediaDetail
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.model.PagedResult
-import com.sasa.box.kernel.plugin.HostCustomScreen
+import com.sasa.box.kernel.plugin.HostDockProvider
 import com.sasa.box.kernel.plugin.HostPlugin
-import com.sasa.box.kernel.plugin.HostUiProvider
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
+import com.sasa.box.kernel.plugin.PluginUiHint
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.kernel.source.SourceConfig
 import com.sasa.box.kernel.source.SourceFactory
@@ -27,8 +34,9 @@ import com.sasa.box.kernel.source.SourceMeta
  * - onInstall 通过 PluginContext 注册源工厂
  * - 安装后内核/UI 动态出现「测试主插件」导航
  * - 卸载后导航消失，且它拥有的 Source 会被内核 close 并移除
+ * - 实现 HostDockProvider：整页自定义 Dock 替换默认四 Tab 骨架，底栏隐藏
  */
-class TestHostPlugin : HostPlugin, HostUiProvider {
+class TestHostPlugin : HostPlugin, HostDockProvider {
 
     override val manifest = PluginManifest(
         id = "host.test",
@@ -42,6 +50,7 @@ class TestHostPlugin : HostPlugin, HostUiProvider {
         entryClass = "com.sasa.box.plugin.testhost.TestHostPlugin",
         minKernel = "1.0.0",
         extensionPoints = StandardExtensions.ALL,
+        uiHint = PluginUiHint(title = "测试主插件", accentColor = "#FF8A65"),
     )
 
     private var factories: List<SourceFactory> = emptyList()
@@ -63,46 +72,80 @@ class TestHostPlugin : HostPlugin, HostUiProvider {
         factories = emptyList()
     }
 
-    /** 第二层：提供自定义原生界面，验证 HOST 插件可以扩展底部导航页面。 */
-    override fun customScreens(): List<HostCustomScreen> = listOf(
-        HostCustomScreen(
-            id = "testhost-native",
-            title = "插件页",
-            createView = { context, pluginContext ->
-                android.widget.LinearLayout(context).apply {
-                    orientation = android.widget.LinearLayout.VERTICAL
-                    setPadding(64, 64, 64, 64)
+    /** 整页自定义 Dock：风格与宿主默认骨架截然不同，并包含横向滚动组件验证手势不冲突。 */
+    override fun createDockView(context: Context, pluginContext: PluginContext): View? {
+        val pad = (20 * context.resources.displayMetrics.density).toInt()
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#1B2430"))
+            setPadding(pad, pad * 2, pad, pad)
+
+            addView(
+                TextView(context).apply {
+                    text = "自定义 Dock 页"
+                    textSize = 26f
+                    setTextColor(Color.WHITE)
+                },
+            )
+            addView(
+                TextView(context).apply {
+                    text = "该页面由 host.test 插件通过 HostDockProvider 整页提供；底栏已隐藏。"
+                    textSize = 14f
+                    setTextColor(Color.parseColor("#B0BEC5"))
+                    setPadding(0, 12, 0, 20)
+                },
+            )
+
+            // 横向滚动组件：验证横向拖动优先被插件 View 消费，不会误触宿主切页
+            addView(
+                HorizontalScrollView(context).apply {
+                    isHorizontalScrollBarEnabled = false
                     addView(
-                        android.widget.TextView(context).apply {
-                            text = "这是外部 DEX 主插件提供的原生 Android View"
-                            textSize = 20f
-                        },
-                    )
-                    val counter = android.widget.TextView(context).apply {
-                        text = "点击次数：0"
-                        textSize = 16f
-                    }
-                    var count = 0
-                    addView(
-                        android.widget.Button(context).apply {
-                            text = "点我"
-                            setOnClickListener {
-                                count++
-                                counter.text = "点击次数：$count"
+                        LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            for (i in 1..12) {
+                                addView(
+                                    TextView(context).apply {
+                                        text = "卡片 $i"
+                                        textSize = 16f
+                                        setTextColor(Color.WHITE)
+                                        setBackgroundColor(Color.parseColor("#37474F"))
+                                        setPadding(28, 18, 28, 18)
+                                    },
+                                )
                             }
                         },
                     )
-                    addView(counter)
-                    addView(
-                        android.widget.TextView(context).apply {
-                            text = "插件数据目录：${pluginContext.pluginDataDir("host.test")}"
-                            textSize = 14f
-                        },
-                    )
-                }
-            },
-        ),
-    )
+                },
+            )
+
+            val counter = TextView(context).apply {
+                text = "点击次数：0"
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                setPadding(0, 28, 0, 0)
+            }
+            var count = 0
+            addView(
+                Button(context).apply {
+                    text = "点我"
+                    setOnClickListener {
+                        count++
+                        counter.text = "点击次数：$count"
+                    }
+                },
+            )
+            addView(counter)
+            addView(
+                TextView(context).apply {
+                    text = "插件数据目录：${pluginContext.pluginDataDir("host.test")}"
+                    textSize = 13f
+                    setTextColor(Color.parseColor("#90A4AE"))
+                    setPadding(0, 20, 0, 0)
+                },
+            )
+        }
+    }
 }
 
 private class TestHostSourceFactory : SourceFactory {

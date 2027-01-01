@@ -24,6 +24,21 @@ interface HostUiProvider {
 }
 
 /**
+ * 可选：HOST 提供整个 Dock 页 UI。
+ *
+ * 返回非空原生 View 时，宿主用它整页替换默认骨架（发现/搜索/源/设置四 Tab + 底栏），
+ * 该 HOST 的底部导航隐藏、子 Tab 状态停用；返回 null 或抛异常时回退宿主默认骨架。
+ * 顶栏始终由宿主统一持有（导航一致性、切页手势、导入入口不被插件覆盖）。
+ *
+ * 手势约定：插件内部若有横向滚动组件（HorizontalScrollView / ViewPager2 / RecyclerView），
+ * 需要自行消费横向触摸（或在横向拖拽开始时调用 `requestDisallowInterceptTouchEvent(true)`），
+ * 避免与宿主顶层横向翻页手势冲突。
+ */
+interface HostDockProvider {
+    fun createDockView(context: Context, pluginContext: PluginContext): View?
+}
+
+/**
  * 可选：主插件自定义内容消费界面（如漫画插件内置的阅读器）。
  *
  * 宿主在打开某个源的内容时，先询问该源所属 HOST 是否提供自定义 View：

@@ -88,6 +88,9 @@ data class PluginManifest(
 
     /** 运行时类型：dex / js / builtin / 资源包 */
     val engine: String = "dex",
+
+    /** 可选：宿主顶栏/底栏的轻度定制（标题、强调色等） */
+    val uiHint: PluginUiHint? = null,
 ) {
     companion object {
         private val ID_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
@@ -173,7 +176,27 @@ data class PluginManifest(
         if (engine == "dex" && entryClass.isNullOrBlank()) {
             errors += "dex 插件必须声明 entryClass"
         }
+        uiHint?.let { errors += it.validate() }
         return errors
+    }
+}
+
+/** 插件清单里的可选界面提示；不改变 apiVersion。 */
+data class PluginUiHint(
+    /** #RRGGBB 或 #AARRGGBB */
+    val accentColor: String? = null,
+    /** 宿主顶栏展示的标题，优先级高于 name */
+    val title: String? = null,
+    val icon: String? = null,
+) {
+    fun validate(): List<String> {
+        val list = mutableListOf<String>()
+        accentColor?.takeIf { it.isNotBlank() }?.let { value ->
+            if (!Regex("#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?").matches(value)) {
+                list += "uiHint.accentColor 必须是 #RRGGBB 或 #AARRGGBB"
+            }
+        }
+        return list
     }
 }
 
@@ -244,6 +267,19 @@ private object PluginManifestDeserializer : JsonDeserializer<PluginManifest> {
                 }
                 ?: emptyList()
 
+        fun uiHint(): PluginUiHint? {
+            val element = obj.get("uiHint")?.takeUnless { it.isJsonNull } ?: return null
+            if (!element.isJsonObject) {
+                throw JsonParseException("plugin.json 的 uiHint 必须是对象")
+            }
+            val hint = element.asJsonObject
+            return PluginUiHint(
+                accentColor = hint.get("accentColor")?.takeUnless { it.isJsonNull }?.asString,
+                title = hint.get("title")?.takeUnless { it.isJsonNull }?.asString,
+                icon = hint.get("icon")?.takeUnless { it.isJsonNull }?.asString,
+            )
+        }
+
         val kind = runCatching {
             PluginKind.valueOf(requiredString("kind").uppercase())
         }.getOrElse {
@@ -271,6 +307,7 @@ private object PluginManifestDeserializer : JsonDeserializer<PluginManifest> {
             icon = optionalString("icon"),
             entryClass = optionalString("entryClass"),
             engine = optionalString("engine") ?: "dex",
+            uiHint = uiHint(),
         )
     }
 }

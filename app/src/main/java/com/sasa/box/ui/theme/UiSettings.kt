@@ -16,6 +16,7 @@ object UiSettings {
     private const val PREFS = "dockbox_ui"
     private const val KEY_DYNAMIC_COLOR = "dynamic_color"
     private const val KEY_PURE_BLACK = "pure_black"
+    private const val KEY_EDGE_ONLY_SWIPE = "edge_only_page_swipe"
 
     private var prefs: android.content.SharedPreferences? = null
 
@@ -27,12 +28,17 @@ object UiSettings {
     var pureBlack by mutableStateOf(false)
         private set
 
+    /** 仅左右边缘起手才切 Dock 页（兜底模式，默认全页可滑）。 */
+    var edgeOnlyPageSwipe by mutableStateOf(false)
+        private set
+
     fun attach(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
         dynamicColor = p.getBoolean(KEY_DYNAMIC_COLOR, true)
         pureBlack = p.getBoolean(KEY_PURE_BLACK, false)
+        edgeOnlyPageSwipe = p.getBoolean(KEY_EDGE_ONLY_SWIPE, false)
     }
 
     fun updateDynamicColor(value: Boolean) {
@@ -43,5 +49,10 @@ object UiSettings {
     fun updatePureBlack(value: Boolean) {
         pureBlack = value
         prefs?.edit()?.putBoolean(KEY_PURE_BLACK, value)?.apply()
+    }
+
+    fun updateEdgeOnlyPageSwipe(value: Boolean) {
+        edgeOnlyPageSwipe = value
+        prefs?.edit()?.putBoolean(KEY_EDGE_ONLY_SWIPE, value)?.apply()
     }
 }
