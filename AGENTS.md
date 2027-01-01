@@ -188,26 +188,20 @@ CollectionsKt.collectionSizeOrDefault
 `PluginManifest.gson()`，不能各自 `GsonBuilder().create()`。
 给清单新增可选字段时，也要同步更新 `PluginManifestDeserializer`。
 
-### 2.8 运行时服务（方案 A：独立侧载 APK）
+### 2.8 内置运行时服务（不是插件）
 
-Python 运行时已从主 App 拆出，不再是内置编译模块，也不是普通插件：
+Chaquopy/CPython 被定性为**宿主编译期内置的运行时服务**，放在 `:runtime-python`：
 
-- `:runtime-python-api`：轻量契约模块（`PythonRuntimeService` + AIDL `IPythonRuntime` + `PythonRuntimeCodec`），
-  不依赖 `sasa-kernel`、不包含 Chaquopy；主 App 与 `plugin-video-zero` 都只依赖它。
-- `:runtime-python`：独立 `applicationId=com.sasa.box.runtime.python` 的 APK，是唯一应用 Chaquopy 的模块
-  （CPython 3.11 + pip + pyc，arm64-v8a）；通过 `PythonRuntimeHostService` 暴露 AIDL，受签名权限
-  `com.sasa.box.permission.PYTHON_RUNTIME` 保护。
-- 主 App 不再依赖 Chaquopy、不再声明 `abiFilters arm64-v8a`，APK 不含 `libpython`/pyc。
-- `PluginBootstrap` 注册 `RemotePythonRuntime`（`app/.../runtime/python/RemotePythonRuntime.kt`），
-  它同时实现 `PythonRuntimeService` 与内核 `RuntimeService`（`builtin=false`）；首次调用时通过
-  `bindService` 连接显式组件 `com.sasa.box.runtime.python/.PythonRuntimeHostService`，Binder 调用是同步的，
-  因此只能在后台线程调用（主线程调用会直接返回不可用）。
-- app manifest 声明了 `<permission ... protectionLevel="signature">`、对应 `uses-permission`，以及
-  `<queries><package android:name="com.sasa.box.runtime.python"/></queries>`。
-- 两个 APK 必须同一次构建/同一签名（CI 同时构建 `:app:assembleDebug` 与 `:runtime-python:assembleDebug`）；
-  CI 产物同时上传并发布这两个 APK。
-- 约束：Chaquopy 只能在运行时 APK 的构建期打包；Python 版本锁 3.11（匹配 pyc magic `a70d0d0a`），
-  升级 pip 依赖或解释器需重发运行时 APK，主 App 不受影响。
+- 它是全 App 唯一应用 Chaquopy 的模块；解释器、pip 依赖、pyc 资源都在编译期打进主 APK
+  （单 APK 合并方案，主包约 53 MB，arm64-v8a）。
+- 不占用插件 id、不进入插件树、不能被安装/卸载/启停。
+- 宿主启动时 `kernel.registerRuntime(ChaquopyPythonRuntime(appContext))`，内核用
+  `registerRuntime / runtime(id) / runtimes()` 管理；`PluginContext.runtime(id)` 也暴露给插件。
+- `:plugin-video-zero` 只做 CatVod 协议适配，通过 `context.runtime("python")` 注入的
+  `PythonRuntimeService` 调用运行时；卸载 `host.video` 不会关闭运行时。
+- 原生解释器要求宿主 `defaultConfig.ndk.abiFilters` 声明 ABI；当前仅 `arm64-v8a`。
+- 约束：不能用运行时切换第二套 Chaquopy 模块；Python 版本锁 3.11（匹配原版 pyc magic
+  `a70d0d0a`），升级 pip 依赖或解释器需要重发主 APK。
 
 ### 2.9 主插件热插拔与第二层 UI 扩展
 

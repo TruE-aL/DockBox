@@ -1,19 +1,15 @@
 package com.sasa.box.runtime.python
 
-/**
- * 内置/侧载 Python 运行时服务契约。
- *
- * 现在它不再要求运行时编译进主 APK：
- * - 主 App 中的 RemotePythonRuntime 通过 AIDL 连接独立运行时 APK
- * - 运行时 APK 中的 ChaquopyPythonRuntime 在本进程内实现同样的接口
- * 因此影视插件只依赖本接口即可，不感知 Chaquopy 与进程边界。
- */
-interface PythonRuntimeService {
+import com.sasa.box.kernel.runtime.RuntimeService
 
-    val id: String
-    val name: String
-    val version: String
-    val description: String
+/**
+ * 内置 Python 运行时服务契约。
+ *
+ * 由 Chaquopy 在编译期提供 CPython 解释器与依赖，运行期只负责执行
+ * hipy / CatVod 系的 Python 源。它不参与插件树，不能被卸载或替换，
+ * 因此 HOST 插件必须把它当作宿主能力来依赖，而不是当作可下载插件。
+ */
+interface PythonRuntimeService : RuntimeService {
 
     data class StartResult(
         val ok: Boolean,
@@ -32,9 +28,11 @@ interface PythonRuntimeService {
 
     /**
      * 启动 Python 并完成 setup，幂等。
+     * Python.start() 是重量级操作，宿主应在首次真正需要源时才调用。
      */
     fun start(port: Int = DEFAULT_PORT): StartResult
 
+    /** 是否已经启动并完成 setup */
     val isReady: Boolean
 
     /** 加载一个 spider，返回它的显示名 */
@@ -62,7 +60,10 @@ interface PythonRuntimeService {
     fun setRecentPyKey(key: String?): Result<Unit>
 
     companion object {
+        /** 运行时服务 id，用于 kernel.runtime("python") 查询 */
         const val RUNTIME_ID = "python"
+
+        /** hipy 默认端口，与 base/localProxy.pyc 里的 `_proxy_port = 9978` 一致 */
         const val DEFAULT_PORT = 9978
     }
 }

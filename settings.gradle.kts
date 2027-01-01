@@ -46,9 +46,7 @@ rootProject.name = "DockBox"
 // 内核：不含任何内容能力，可被多个前端复用
 include(":sasa-kernel")
 
-// Python 运行时：轻量 API/AIDL 契约模块
-include(":runtime-python-api")
-// 独立侧载的 Python 运行时 APK（Chaquopy 只在这里应用，不再打进主 App）
+// 内置运行时服务：Chaquopy 提供的 CPython 运行时（编译期打进主 APK，不可卸载）
 include(":runtime-python")
 
 // 主程序：插件宿主 + UI 骨架
