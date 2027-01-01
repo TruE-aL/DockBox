@@ -92,13 +92,6 @@ interface SManga : Serializable {
         it.memo = memo
     }
 
-    @Suppress("unused")
-    fun getGenres(): List<String>? {
-        if (genres.isNotEmpty()) return genres
-        if (genre.isNullOrBlank()) return null
-        return genre?.split(", ")?.map { it.trim() }?.filterNot { it.isBlank() }?.distinct()
-    }
-
     class Rating(
         val score: Int,
         val votes: Int? = null,
@@ -217,9 +210,7 @@ class SMangaImpl : SManga {
 
     override var initialized: Boolean = false
 
-    override var memo: JsonObject = JsonObject.EMPTY
-
-    override fun getGenres(): List<String>? = genres.ifEmpty { null }
+    override var memo: JsonObject = JsonObject(emptyMap())
 }
 
 interface SChapter : Serializable {
@@ -343,7 +334,7 @@ class SChapterImpl : SChapter {
 
     override var hasMusic: Boolean = false
 
-    override var memo: JsonObject = JsonObject.EMPTY
+    override var memo: JsonObject = JsonObject(emptyMap())
 
     override var thumbnail: SChapter.Thumbnail? = null
 }
