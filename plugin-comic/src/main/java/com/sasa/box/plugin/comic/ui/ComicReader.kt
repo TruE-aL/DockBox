@@ -593,21 +593,43 @@ private fun ZoomableReaderPage(
                         val event = awaitPointerEvent()
                         val pressedCount = event.changes.count { it.pressed }
                         if (pressedCount > 1) {
+                            val oldScale = scale
                             val zoomChange = event.calculateZoom()
-                            val panChange = event.calculatePan()
-                            val newScale = (scale * zoomChange).coerceIn(1f, MAX_READER_ZOOM)
+                            val newScale = (oldScale * zoomChange).coerceIn(1f, MAX_READER_ZOOM)
                             if (newScale <= 1.001f) {
                                 scale = 1f
                                 offset = Offset.Zero
                             } else {
                                 val maxX = (newScale - 1f) * size.width / 2f
                                 val maxY = (newScale - 1f) * size.height / 2f
-                                val merged = offset + panChange
-                                offset = Offset(
-                                    merged.x.coerceIn(-maxX, maxX),
-                                    merged.y.coerceIn(-maxY, maxY),
-                                )
+                                val centerX = size.width / 2f
+                                val centerY = size.height / 2f
+                                val active = event.changes.filter { it.pressed && it.previousPressed }
+                                val newOffset = if (active.isNotEmpty() && oldScale > 0f) {
+                                    val count = active.size.toFloat()
+                                    val previous = active.fold(Offset.Zero) { acc, change ->
+                                        acc + change.previousPosition
+                                    } / count
+                                    val current = active.fold(Offset.Zero) { acc, change ->
+                                        acc + change.position
+                                    } / count
+                                    val pageX = (previous.x - centerX - offset.x) / oldScale + centerX
+                                    val pageY = (previous.y - centerY - offset.y) / oldScale + centerY
+                                    Offset(
+                                        (current.x - centerX - (pageX - centerX) * newScale)
+                                            .coerceIn(-maxX, maxX),
+                                        (current.y - centerY - (pageY - centerY) * newScale)
+                                            .coerceIn(-maxY, maxY),
+                                    )
+                                } else {
+                                    val merged = offset + event.calculatePan()
+                                    Offset(
+                                        merged.x.coerceIn(-maxX, maxX),
+                                        merged.y.coerceIn(-maxY, maxY),
+                                    )
+                                }
                                 scale = newScale
+                                offset = newOffset
                             }
                             event.changes.forEach { it.consume() }
                         } else if (scale > 1.01f) {
