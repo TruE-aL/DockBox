@@ -9,7 +9,7 @@
 
 ### 4.1.1 `SasaApp`（`base/SasaApp.kt`）
 
-- `onCreate()`：保存单例 `instance`，启动名为 `sasa-kernel-boot` 的线程执行 `PluginBootstrap.init(this)`，失败仅打日志。
+- `onCreate()`：保存单例 `instance`，调用 `QuickJSLoader.init()` 加载 QuickJS native（失败仅记日志，供 Venera JS 源使用），再启动名为 `sasa-kernel-boot` 的线程执行 `PluginBootstrap.init(this)`。
 - 刻意保持极简：不初始化 KV、HTTP 客户端池、EPG、播放器等；这些应属于插件。
 
 ### 4.1.2 `MainActivity`（`ui/MainActivity.kt`）
@@ -116,23 +116,25 @@ data class ImportOutcome(val success: Boolean, val message: String, val pluginId
 | `factoriesOf(hostId)` | `(kernel.plugin(hostId) as? HostPlugin)?.sourceFactories` |
 | `sourcesOf(type)` | `kernel.sourcesOf(type)` |
 | `importRaw(hostId, engine, raw)` | 找到对应 engine 工厂 → `factory.createAll(raw)` → 逐个 `kernel.registerSource(it, hostId)` → 写配置文件与记录（并从 disabled 中移除这些 id）→ `revision += 1`。返回 `Outcome(ok, message, count)` |
-| `importFromUri(hostId, engine, uri, displayName)` | `mihon`：复制 APK 到 `files/mihon-sources/<ts>-<safeName>` 再 `importRaw(path)`；其他 engine：按 UTF-8 文本读取再 `importRaw(text)` |
-| `importFromUrl(hostId, engine, url)` | `mihon`：OkHttp 下载 APK 到私有目录再 `importRaw(path)`；其他：直接把 URL 作为 raw 交给工厂 |
-| `importFromRepository(hostId, entry)` | 下载 `entry.apkUrl` 后走 `importRaw(hostId, "mihon", path)` |
+| `importFromUri(hostId, engine, uri, displayName)` | `mihon`：复制 APK 到 `files/mihon-sources/<ts>-<safeName>` 再 `importRaw(path)`；其他 engine（含 `venera` 的 `.js`、`legado` JSON）：按 UTF-8 文本读取再 `importRaw(text)` |
+| `importFromUrl(hostId, engine, url)` | `mihon`：OkHttp 下载 APK 到私有目录再 `importRaw(path)`；`venera`：下载 JS 文本后 `importRaw(hostId, "venera", text)`（离线可恢复）；其他：直接把 URL 作为 raw 交给工厂 |
+| `importFromRepository(hostId, entry)` | 按 `entry.engine` 分发：`venera` 下载 JS 文本 → `importRaw(hostId, "venera", script)`；`mihon` 下载 APK 到私有目录 → `importRaw(hostId, "mihon", path)` |
 | `remove(sourceId)` | `kernel.removeSource(sourceId)`；把 id 加入 disabled；刷新 revision |
 
-### 4.4.3 Mihon 扩展仓库（Keiyoushi）支持
+### 4.4.3 扩展仓库（Mihon / Keiyoushi 与 Venera 官方仓库）
 
-- 数据类 `RemoteExtension(name, packageName, lang, version, apkUrl, sources, nsfw)`、`RemoteExtensionRepo(name, entries)`。
-- `fetchExtensionRepo(indexUrl, mirrorUrl?)`：按候选地址顺序尝试，兼容：
-  - 新版 `index.json`：`extensionList.extensions[]`，字段 `resources.apkUrl`、`sources[].language/name`、`contentWarning` 含 NSFW；
-  - 旧版 `index.min.json`：顶层数组，`apk` 相对/绝对路径、`pkg`、`lang`、`version`、`nsfw=1`。
+- 数据类 `RemoteExtension(name, packageName, lang, version, apkUrl, sources, nsfw, engine, description)`、`RemoteExtensionRepo(name, entries, engine)`。
+- `fetchExtensionRepo(indexUrl, mirrorUrl?)`：按候选地址顺序尝试，自动识别三种索引格式：
+  - Mihon 新版 `index.json`：`extensionList.extensions[]`，字段 `resources.apkUrl`、`sources[].language/name`、`contentWarning` 含 NSFW；
+  - Mihon 旧版 `index.min.json`：顶层数组，`apk` 相对/绝对路径、`pkg`、`lang`、`version`、`nsfw=1`；
+  - Venera `venera-configs/index.json`：顶层数组，字段 `name` / `fileName` / `key` / `version` / `description`，下载地址由索引 URL 所在目录拼接。
+- 内置来源：`MihonSourceFactory.defaultRepository`（Keiyoushi）与 `VeneraSourceFactory.defaultRepository`（Venera 官方源仓库）；UI 按工厂 engine 切到对应默认仓库。
 - 删除/恢复：`restoreRecord` 重新调用工厂 `createAll(raw)`，跳过 `disabled` 中的源 id。
 - `onHostInstalled(hostId)`：热安装 HOST 后按其 hostId 过滤 `records` 恢复。
 
 ---
 
-## 4.5 主导航与插件控制台（`ui/SasaBoxApp.kt`，1571 行）
+## 4.5 主导航与插件控制台（`ui/SasaBoxApp.kt`）
 
 ### 4.5.1 页面模型
 
@@ -185,40 +187,57 @@ UI 结构：
   - 否则 `darkColorScheme()/lightColorScheme()`；
   - `pureBlack && darkTheme` 时映射为纯黑背景；
   - 状态栏/导航栏透明、图标深浅随主题。
-- `UiSettings`：SharedPreferences `dockbox_ui` 保存 `dynamic_color`（默认 true）与 `pure_black`（默认 false），Compose `mutableStateOf` 驱动重组。
+- `UiSettings`：SharedPreferences `dockbox_ui` 保存 `dynamic_color`（默认 true）、`pure_black`（默认 false）与 `reader_mode`（`vertical` / `ltr` / `rtl`），Compose `mutableStateOf` 驱动重组。
 - `Color.kt` / `Type.kt`：种子红与字体排版。
 
 ---
 
 ## 4.6 内容消费 UI（`ui/content/`）
 
-### 4.6.1 `HostContent.kt`（1293 行）
+### 4.6.1 `HostContent.kt`
 
 | Composable | 职责 |
 |---|---|
 | `HostDiscoverTab(kernel, hostId, hostName, hostDescription, contentType, revision, onOpenSources)` | 读取 `SourceRepository.sourcesOf(contentType)`；顶部横向选择源；`source.home()` 拉取列表并展示卡片网格/列表；无源时展示 `EmptySourcesHint`（引导去导入源）；点击条目打开 `ContentDetailDialog` |
 | `HostSearchTab(...)` | 汇总所有 `Capability.SEARCH` 源，`coroutineScope { sources.map { async(IO) { source.search(keyword, 1) } }.awaitAll() }` 并行搜索并合并结果；支持 IME 搜索键；点击进入详情 |
-| `HostSourcesTab(kernel, hostId, contentType, revision, onOpenDiscover)` | 源管理页：按 `factory.engine` 渲染导入入口（`mihon` 支持文件/网络/仓库；`legado` 支持文件/网络；`hipy` 输入地址/内联代码）；展示已导入源（名称、engine、能力数、id）与移除按钮；实现 Mihon 扩展仓库浏览/搜索/安装对话框、自定义仓库地址加载；文件导入通过 `ActivityResultContracts.OpenDocument` + `SourceRepository.importFromUri` |
-| `ContentDetailDialog(source, item, onDismiss)` | 进入即并行/串行拉取 `source.detail(item.id)` 与章节（优先 `detail.chapters`，否则 `source.chapters`）；展示封面、标题、副标题、来源、`metadata`、简介、标签、章节列表；点击章节打开 `ContentViewerDialog`；加载失败提供重试 |
-| `CoverImage(url, modifier)`（在 `ContentViewer.kt`） | 通过 OkHttp 拉取并解码封面 Bitmap，带 Loading/Failed/Ready 三态 |
+| `HostSourcesTab(kernel, hostId, contentType, revision, onOpenDiscover)` | 源管理页：按 `factory.engine` 渲染导入入口（`mihon` 文件/网络/仓库；`venera` 文件/网络/仓库；`legado` 文件/网络；`hipy` 地址/内联代码）；已导入源支持「设置/登录」与移除；仓库对话框按当前 engine 展示内置仓库（Keiyoushi 或 Venera 官方），支持浏览/搜索/安装与自定义仓库地址 |
+| `ContentDetailDialog(source, item, onDismiss)` | 进入即拉取 `source.detail(item.id)` 与章节（优先 `detail.chapters`，否则 `source.chapters`）；展示封面（带 `coverHeaders`）、标题、副标题、来源、`metadata`、简介、标签、章节列表；点击章节打开 `ContentViewerDialog`；加载失败提供重试 |
+| `CoverImage(url, modifier, headers)`（在 `ContentViewer.kt`） | 通过 OkHttp 拉取并解码封面 Bitmap（支持请求头），带 Loading/Failed/Ready 三态 |
 
-### 4.6.2 `ContentViewer.kt`（486 行）
+### 4.6.2 `ContentViewer.kt`
 
 `ContentViewerDialog(source, item, chapters, initialIndex, onDismiss)`：
 
-- 维护章节索引、加载态、错误、`payload`；切换章节时在 `Dispatchers.IO` 调 `source.content(item.id, chapter.id)`。
-- 顶栏：返回、标题、当前章节名、上一章/下一章与 `index/total`。
+- 维护章节索引、加载态、错误、`payload` 与重试计数；切换章节时在 `Dispatchers.IO` 调 `source.content(item.id, chapter.id)`。
+- 漫画源（`COMIC` 且载荷为 `Images`/加载中/空）直接进入 `ComicReaderScreen`（全屏阅读器，内含顶/底栏与章节切换）；其他载荷保留原顶栏 + `PayloadView`。
 - `PayloadView(payload)` 按类型分发：
 
 | 载荷 | 渲染器 | 实现 |
 |---|---|---|
-| `Images` | `ImagesViewer` | `LazyColumn` 逐张 `ComicPageImage`（OkHttp + `BitmapFactory` 解码，支持自定义 headers，失败可点击重试，显示 `captions`） |
+| `Images` | `ComicReaderScreen`（漫画源）/ `ImagesViewer`（其他类型兜底） | 漫画阅读器详见 4.6.3；兜底仍为 `LazyColumn` 逐张解码 |
 | `Text` | `TextViewer` | `isHtml=true`：禁用 JS 的 WebView + `wrapHtml` 注入深/浅色样式；否则 `SelectionContainer + Text` 可滚动阅读 |
 | `Video` / `Audio` | `VideoPlayer` | Media3 `ExoPlayer`：`DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers).setAllowCrossProtocolRedirects(true)`；`.m3u8` 走 `HlsMediaSource`，其余 `DefaultMediaSourceFactory`；`PlayerView` 包装，`DisposableEffect` 中 prepare/release，底部显示错误 |
 | `Web` | `WebViewer` | 开启 JS/DOM Storage 的 WebView；有 headers 时 `loadUrl(url, headers)` |
 | `Empty` | — | 提示「源没有返回可显示的内容」 |
 
 > `needProxy` 字段当前在 UI 中未消费（适配器会设置，但 `VideoPlayer` 直接用 `headers` 注入 ExoPlayer；本地代理能力尚未接入）。
+
+### 4.6.3 `ComicReader.kt`（漫画阅读器）
+
+- 模式：`UiSettings.readerMode` = `vertical`（纵向连续）/ `ltr`（左翻）/ `rtl`（日漫右翻）；顶部按钮循环切换并持久化。
+- 翻页：点击左右 30% 区域、音量键（`Key.VolumeUp/Down`）、进度条跳页；左右区域在 `rtl` 下反向；中间轻点显示/隐藏控制栏。
+- 手势：`detectTapGestures`（单击/双击缩放）与 `detectTransformGestures`（双指缩放 1x–4x、拖动）；缩放时禁用 Pager/LazyColumn 滚动并在离开页面时重置。
+- 图片加载：`ReaderImageCache` 使用 OkHttp + `LruCache<Bitmap>`，支持每页 `imageHeaders`、`resolveImage` 按需解析、`ImagePage.transform` 字节变换；自动预加载当前页 ±1/±2，失败可重试；保持屏幕常亮。
+- 章节：上一章/下一章按钮、向后翻越边界自动切章、纵向模式末尾「下一章」按钮；切换章节时 `loading` 状态覆盖显示加载中。
+
+### 4.6.4 `SourceSettingsDialog.kt`（源设置与登录）
+
+- 打开时调用 `source.accountState()` / `source.configFields()`，用通用表单展示：
+  - 设置项：`TEXT` / `PASSWORD` / `MULTILINE` / `SWITCH` / `SELECT`，保存调用 `source.saveConfigField(key, value)`；分组标题来自 `SourceField.group`。
+  - 登录：`SourceLoginMethod.PASSWORD`（账号/密码 → `login`）、`COOKIES`（按 `cookieFields` 生成输入框 → `loginWithCookies`）、`WEBVIEW`（打开 `WebLoginDialog`）。
+- `WebLoginDialog`：全屏 WebView（JS/DOM Storage/第三方 Cookie）；`onPageFinished` 与 `onReceivedTitle` 回调 `source.checkWebLogin(url, title)` 自动判定；也可点「完成」手动触发。成功后读取 `CookieManager.getCookie(url)` 与 `window.localStorage`，调用 `source.completeWebLogin(url, cookies, localStorage)`。
+- Mihon 源：设置项来自 `ConfigurableSource.setupPreferenceScreen`（`PreferenceDataStore` 转发到持久化的 `SharedPreferences`）；登录区域提供网页登录同步 Cookie，Cookie 存入 `MihonCookieStore` / `PersistentCookieJar`。
+- Venera 源：设置项来自 `settings`；登录区域密码 / Cookie / 网页登录由 Venera 源脚本的 `account` 配置决定。
 
 ---
 
@@ -237,16 +256,18 @@ UI 结构：
 
 ---
 
-## 4.8 UI 文件规模（便于定位）
+## 4.8 UI 文件定位
 
-| 文件 | 行数 | 核心内容 |
-|---|---|---|
-| `ui/SasaBoxApp.kt` | 1571 | 主导航、侧边栏、通用页、插件控制台、HOST 页面装配 |
-| `ui/content/HostContent.kt` | 1293 | 发现 / 搜索 / 源管理 / 详情 |
-| `ui/content/ContentViewer.kt` | 486 | 图像/文本/视频/Web 查看器 |
-| `ui/content/SourceRepository.kt` | 467 | 源导入、仓库索引解析、持久化恢复 |
-| `plugin/PluginBootstrap.kt` | 588 | 初始化、导入/卸载、墓碑、补装、AndroidPluginContext |
-| `runtime/python/RemotePythonRuntime.kt` | 205 | Binder 客户端 |
-| `ui/theme/*.kt` | ~212 | 主题、颜色、字体、UiSettings |
-| `base/SasaApp.kt` | 31 | Application |
-| `ui/MainActivity.kt` | 32 | 唯一 Activity |
+| 文件 | 核心内容 |
+|---|---|
+| `ui/SasaBoxApp.kt` | 主导航、侧边栏、通用页、插件控制台、HOST 页面装配 |
+| `ui/content/HostContent.kt` | 发现 / 搜索 / 源管理 / 详情 |
+| `ui/content/ContentViewer.kt` | 统一查看器（文本/视频/Web 与漫画阅读器入口） |
+| `ui/content/ComicReader.kt` | 漫画阅读器（模式、缩放、翻页、预加载） |
+| `ui/content/SourceSettingsDialog.kt` | 源设置与登录（密码/Cookie/WebView） |
+| `ui/content/SourceRepository.kt` | 源导入、仓库索引解析（Mihon/Venera）、持久化恢复 |
+| `plugin/PluginBootstrap.kt` | 初始化、导入/卸载、墓碑、补装、AndroidPluginContext |
+| `runtime/python/RemotePythonRuntime.kt` | Binder 客户端 |
+| `ui/theme/*.kt` | 主题、颜色、字体、UiSettings |
+| `base/SasaApp.kt` | Application（含 QuickJS 初始化） |
+| `ui/MainActivity.kt` | 唯一 Activity |

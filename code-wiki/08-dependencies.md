@@ -7,10 +7,10 @@
 | 模块 | `sasa-kernel` | `runtime-python-api` | 其他模块 | 平台/三方依赖 |
 |---|---|---|---|---|
 | `sasa-kernel` | — | — | — | **A** `kotlinx-coroutines-android`、`gson`、`okhttp`；**T** `junit` |
-| `app` | **I** | **I** | **I** `plugin-novel`、`plugin-video-zero`；构建期 → `plugin-test-filter`、`plugin-test-host` 的 APK | 协程、OkHttp、Gson、Jsoup、RxJava、kotlinx-serialization(json/okio)、okhttp brotli/zstd/logging、androidx.preference、Media3(exoplayer/hls/datasource/ui)、core-ktx、activity-compose、materialkolor、Compose BOM + ui/foundation/material3/material-icons-extended、lifecycle compose、ui-tooling(-preview) |
+| `app` | **I** | **I** | **I** `plugin-novel`、`plugin-video-zero`；构建期 → `plugin-test-filter`、`plugin-test-host` 的 APK | 协程、OkHttp、Gson、Jsoup、RxJava、kotlinx-serialization(json/okio)、okhttp brotli/zstd/logging、androidx.preference、quickjs-wrapper-android（QuickJS native，供漫画插件 Venera JS 源）、Media3(exoplayer/hls/datasource/ui)、core-ktx、activity-compose、materialkolor、Compose BOM + ui/foundation/material3/material-icons-extended、lifecycle compose、ui-tooling(-preview) |
 | `runtime-python-api` | — | — | — | Gson |
 | `runtime-python` | — | **I** | — | Chaquopy 17.1.0（CPython 3.11 + pip 包）、Gson、JUnit |
-| `plugin-comic` | **C**（`sasaKernelFromRepo=true` 时远程 AAR）+ **T** | — | — | **C** 协程、OkHttp、Jsoup、RxJava、kotlinx-serialization-json、androidx.preference；**T** 同左 + JUnit |
+| `plugin-comic` | **C**（`sasaKernelFromRepo=true` 时远程 AAR）+ **T** | — | — | **C** 协程、OkHttp、Jsoup、RxJava、kotlinx-serialization-json、androidx.preference、quickjs-wrapper-java；**T** 同左 + JUnit |
 | `plugin-novel` | **I** | — | — | 协程、Gson、Jsoup、OkHttp；**T** JUnit |
 | `plugin-video-zero` | **I** | **I** | — | 协程、Gson、OkHttp；**T** JUnit |
 | `plugin-test-filter` | **C**（或远程 AAR） | — | — | **C** 协程 |
@@ -19,7 +19,7 @@
 
 补充：
 - `app` 通过 `implementation(project(":sasa-kernel"))` 引入内核；`kotlinx-coroutines-android` / `okhttp` / `gson` 在内核中是 `api`，会传递到 app。
-- `plugin-comic` 注释明确列出宿主 classloader 会提供的库：协程、OkHttp、Jsoup、RxJava、kotlinx-serialization、androidx.preference——因此它用 `compileOnly` 引用，运行时由宿主 classloader 解析。
+- `plugin-comic` 用 `compileOnly` 引用宿主 classloader 会提供的库：协程、OkHttp、Jsoup、RxJava、kotlinx-serialization、androidx.preference、`quickjs-wrapper-java`；QuickJS native 库（`wrapper-android`）由 app 打包提供，插件只依赖父加载器里的类。
 - AGP 9.4.1 + Gradle 9.8.2 + Kotlin 2.4.21；Chaquopy 插件仅在 `runtime-python` 中 `apply`（根 `build.gradle.kts` 声明 `apply false`）。
 
 ## 8.2 第三方依赖清单（按用途）
@@ -36,13 +36,14 @@
 | UI | Jetpack Compose BOM `2026.09.00`、Material3 `1.5.0-alpha29`、material-icons-extended、foundation、ui | `app` |
 | 动态取色 | materialkolor `5.0.1` | `SasaBoxTheme`（Android < 12 回退） |
 | 生命周期 | lifecycle-runtime-compose / viewmodel-compose `2.11.0` | `app` |
-| 偏好存储 | androidx.preference | app（同时在 classpath 提供给 Mihon 扩展） |
+| 偏好存储 | androidx.preference | app（同时在 classpath 提供给 Mihon 扩展）；plugin-comic compileOnly |
+| JS 引擎 | `wang.harlon.quickjs:wrapper-android` `3.2.3`（宿主 native）/ `wrapper-java`（插件 compileOnly） | Venera JS 源（`VeneraJsEngine`），宿主 `QuickJSLoader.init()` |
 | 嵌入式 Python | Chaquopy `17.1.0` | 仅 `runtime-python` |
 | Python pip 包 | `requests>=2.31,<2.33`、`urllib3>=2.0,<2.4`、`beautifulsoup4`、`lxml`、`pycryptodome`、`pyquery`、`cssselect<1.4.0`、`jsonpath-ng`、`cachetools<6.0.0` | `runtime-python`（实际由 `chaquopy.defaultConfig.pip.install` 安装） |
 | Python 依赖清单差异 | `assets/python-assets/requirements.txt` 额外列出 `js2py`、`ujson`、`jsonpath`、`json5`、`jinja2`，但未写入 `runtime-python/build.gradle.kts` 的 `pip.install` 块；两处需保持对齐 | `runtime-python` |
 | 测试 | JUnit 4.13.2 | 内核、插件单测 |
 
-版本目录中还有不少未在模块依赖里使用的条目（如 nanohttpd、room、mmkv、coil、autosize、danmaku、quickjs 等），应是历史遗留/预留，本 Wiki 不将其视为当前依赖。
+版本目录中还有不少未在模块依赖里使用的条目（如 nanohttpd、room、mmkv、coil、autosize、danmaku 等），应是历史遗留/预留；`quickjs-wrapper-android/java` 现已用于 Venera JS 源，不再是遗留条目。
 
 ## 8.3 关键类与函数索引
 
@@ -78,11 +79,13 @@
 | `BuiltinPluginExtractor` | `plugin/PluginBootstrap.kt` | `extract(context, pluginRoot, removedIds)` |
 | `OkHttpPluginHttp` | `plugin/PluginBootstrap.kt` | `PluginHttp` 的 OkHttp 实现 |
 | `RemotePythonRuntime` | `runtime/python/RemotePythonRuntime.kt` | Python 运行时 Binder 客户端 |
-| `SourceRepository`（UI 单例） | `ui/content/SourceRepository.kt` | `bind` / `factoriesOf` / `sourcesOf` / `importRaw` / `importFromUri` / `importFromUrl` / `importFromRepository` / `fetchExtensionRepo` / `remove` / `onHostInstalled` |
+| `SourceRepository`（UI 单例） | `ui/content/SourceRepository.kt` | `bind` / `factoriesOf` / `sourcesOf` / `importRaw` / `importFromUri` / `importFromUrl` / `importFromRepository` / `fetchExtensionRepo`（Mihon + Venera 索引）/ `remove` / `onHostInstalled` |
 | `SasaBoxApp` | `ui/SasaBoxApp.kt` | 应用根 Composable、动态导航 |
 | `HostDiscoverTab` / `HostSearchTab` / `HostSourcesTab` / `ContentDetailDialog` | `ui/content/HostContent.kt` | 通用内容发现/搜索/源管理/详情 |
-| `ContentViewerDialog` / `CoverImage` | `ui/content/ContentViewer.kt` | 通用内容查看器与封面加载 |
-| `SasaBoxTheme` / `UiSettings` | `ui/theme/*.kt` | 主题与界面开关 |
+| `ContentViewerDialog` / `CoverImage` | `ui/content/ContentViewer.kt` | 通用内容查看器与封面加载（支持封面 headers） |
+| `ComicReaderScreen` / `ReaderImageCache` | `ui/content/ComicReader.kt` | 漫画阅读器与图片缓存/预加载 |
+| `SourceSettingsDialog` / `WebLoginDialog` | `ui/content/SourceSettingsDialog.kt` | 源设置、账号登录与 WebView 登录 |
+| `SasaBoxTheme` / `UiSettings` | `ui/theme/*.kt` | 主题、界面开关与阅读模式 |
 
 ### 8.3.3 运行时与插件
 
@@ -96,7 +99,9 @@
 | `ChaquopyPythonRuntime` | `runtime-python/.../ChaquopyPythonRuntime.kt` | Chaquopy 实现（`start`/`loadSpider`/`invoke`/`proxyInvoke`/...） |
 | `zero_bridge.py` | `runtime-python/src/main/python/zero_bridge.py` | Python 胶水：`setup`、`get_spider`、`invoke`、`proxy_invoke`、`t4_api`、`selfcheck` |
 | `ComicHostPlugin` / `MihonSourceLoader` / `DexStrings` / `MihonSourceFactory` | `plugin-comic/.../ComicHostPlugin.kt` | 漫画 HOST 与 Mihon 源 APK 加载 |
-| `MihonSourceAdapter` | `plugin-comic/.../MihonSourceAdapter.kt` | Mihon `Source` → 内核 `ContentSource` |
+| `MihonSourceAdapter` | `plugin-comic/.../MihonSourceAdapter.kt` | Mihon `Source` → 内核 `ContentSource`，含源设置/网页登录 |
+| `VeneraJsEngine` / `VeneraJsInit` / `VeneraSourceStore` / `VeneraSourceAdapter` / `VeneraSourceFactory` | `plugin-comic/.../venera/` | Venera JS 源引擎、数据持久化、适配器与官方仓库 |
+| `PersistentCookieJar` / `MihonCookieStore` / `MihonCookieJar` | `plugin-comic/.../network/PersistentCookieJar.kt` | Mihon 与 Venera 共用的持久 Cookie 存储 |
 | `eu.kanade.tachiyomi.*` / `uy.kohesive.injekt.*` | `plugin-comic/src/main/java/...` | Mihon / Injekt 兼容层 |
 | `NovelHostPlugin` / `LegadoSourceFactory` / `LegadoBookSource` / `LegadoRuleSet` / `LegadoNovelSource` / `LegadoRuleEngine` | `plugin-novel/.../NovelHostPlugin.kt` | 小说 HOST 与 Legado 规则引擎 |
 | `VideoHostPlugin` / `ZeroSourceFactory` / `ZeroSource` | `plugin-video-zero/...` | 影视 HOST 与 CatVod/hipy 适配 |
@@ -109,8 +114,8 @@
 1. **漫画插件不在主 APK 内**：`app` 未依赖 `plugin-comic`，需手动导入 `.sasap`；`README.md` 旧示意图仍写 `app → plugin-comic`，应以 Gradle 为准。
 2. **`runtime-python/assets/python-assets` 缺少 hipy 资源**：当前仓库仅跟踪 `requirements.txt`；`zero_bridge.setup()` 依赖 `proxy_handler`、`spider_test` 等模块，缺失时运行时会启动失败。需在构建环境补齐（例如放入原版 pyc 资源），否则影视 Python 源不可用。
 3. **本地代理未实现完整链路**：`base.localProxy` / `t4_api` 仅提供端口与地址约定；仓库内未发现实际 HTTP 代理服务实现，`needProxy` 字段在 `ContentViewer` 中未消费。
-4. **Legado 规则引擎为子集**：仅支持 CSS 选择器 + 正则 `##` 替换，`@js` 规则被有意跳过（测试断言），复杂书源可能解析失败；Legado 漫画源未实现（`host.comic` 仅注册 `mihon` 工厂）。
-5. **Mihon 兼容层未用真实源 APK 全面验证**：`AGENTS.md` 记录真机验证了 DEX 装载、扩展点绑定与 `content.filter` 调用，但真实 Mihon 源 APK 的二进制兼容与运行效果仍需验证。
+4. **Legado 规则引擎为子集**：仅支持 CSS 选择器 + 正则 `##` 替换，`@js` 规则被有意跳过（测试断言），复杂书源可能解析失败；Legado 漫画源未实现（`host.comic` 现注册 `mihon` 与 `venera` 两个工厂）。
+5. **Mihon 兼容层与 Venera JS 源未真机全面验证**：`AGENTS.md` 记录真机验证了 DEX 装载、扩展点绑定与 `content.filter` 调用，但真实 Mihon 源 APK 的二进制兼容与运行效果仍需验证；Venera QuickJS 桥接、`onImageLoad`/`onResponse`、密码/Cookie/WebView 登录与 `ComicReader` 手势/音量键/进度条目前只通过编译、单测与 Node 模拟验证，仍需真机实测。
 6. **`plugin-test-filter` 命名语义不一致**：`addon.video.testfilter` 的 `parentId = host.comic`，建议改名 `addon.comic.testfilter`（`AGENTS.md` 待办）。
 7. **批量导入未实现**：`.sasap` 仅单插件（`plugin.json` + `plugin.apk`）；`SasaKernel.installAll` 支持批量拓扑安装，但 SAF 导入仍是单插件流程。
 8. **插件热替换/升级需重启或重建 classloader**：Android 无法可靠卸载已加载 DEX 类，且 `PluginInstaller.install(allowOverwrite=false)` 拒绝应用内覆盖同 id 插件。

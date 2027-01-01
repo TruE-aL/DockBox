@@ -65,7 +65,7 @@ flowchart LR
 
 - `sasa-kernel` **不依赖** `app`、`runtime-python-api` 或任何插件，仅通过 `api` 暴露 Coroutines、Gson、OkHttp（供插件编译期使用），测试依赖 JUnit。
 - `runtime-python-api` 只依赖 Gson；它既服务主 App 的 Binder 客户端，也服务影视插件的 `PythonRuntimeService` 类型。
-- `plugin-comic` 是独立应用模块，用 `compileOnly` 引内核及宿主已提供的库（协程、OkHttp、Jsoup、RxJava、kotlinx-serialization、androidx.preference）。支持 `sasaKernelFromRepo=true` 时改为从 GitHub Packages 拉 `com.sasa.box:sasa-kernel:<ver>`。
+- `plugin-comic` 是独立应用模块，用 `compileOnly` 引内核及宿主已提供的库（协程、OkHttp、Jsoup、RxJava、kotlinx-serialization、androidx.preference、QuickJS wrapper Java 类）。QuickJS native 与 `QuickJSLoader` 由宿主 App 的 `quickjs-wrapper-android` 提供。支持 `sasaKernelFromRepo=true` 时内核改为从 GitHub Packages 拉 `com.sasa.box:sasa-kernel:<ver>`。
 - `plugins-test-*` 同样 `compileOnly`，并且 APK 被主 App 构建任务复制进生成的 `assets/plugins/<id>/`。
 - `comic` 不在 `app` 的编译依赖中；它以 `.sasap` 运行时导入（与注释/README 图示存在差异，见 [01-overview.md](01-overview.md)）。
 
@@ -193,7 +193,7 @@ host.test (HOST, MUSIC, HostUiProvider)       外部 DEX 测试主插件
 | `PAYLOAD_POST` | `payload.post` | `PayloadPostProcessor` | `process(payload)` | 8 |
 | `SOURCE_ADAPTER` | `source.adapter` | `SourceAdapter` | `displayName` / `engine` | 16 |
 
-当前实际被调用的标准扩展点：`content.filter`（`MihonSourceAdapter.filterImages()` 会查询 `host.comic/content.filter` 并依次执行）。其余扩展点已定义但尚无消费方，属于预留能力。
+当前实际被调用的标准扩展点：`content.filter`（`MihonSourceAdapter.filterImages()` 与 `VeneraSourceAdapter` 都会查询 `host.comic/content.filter` 并依次执行）。其余扩展点已定义但尚无消费方，属于预留能力。
 
 ### 2.5.1 绑定校验（`SasaKernel.validateBinding`）
 

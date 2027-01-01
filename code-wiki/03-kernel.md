@@ -38,7 +38,7 @@ enum class Capability { HOME, CATEGORY, SEARCH, DETAIL, CHAPTERS, CONTENT, FILTE
 
 | 数据类 | 字段 |
 |---|---|
-| `MediaItem` | `id`、`title`、`cover?`、`subtitle?`、`description?`、`tags`、`extra: Map<String,String>`、`sourceId?` |
+| `MediaItem` | `id`、`title`、`cover?`、`subtitle?`、`description?`、`tags`、`extra: Map<String,String>`、`sourceId?`、`coverHeaders: Map<String,String>`（封面请求头） |
 | `Chapter` | `id`、`title`、`order=0`、`group?`（卷/季/线路）、`extra` |
 | `MediaDetail` | `item: MediaItem`、`chapters`、`chaptersReversed=false`、`metadata: Map<String,String>` |
 | `PagedResult<T>` | `items`、`page`、`hasMore` |
@@ -50,7 +50,8 @@ enum class Capability { HOME, CATEGORY, SEARCH, DETAIL, CHAPTERS, CONTENT, FILTE
 | 子类 | 字段 | 语义 |
 |---|---|---|
 | `Video` | `url`、`headers`、`subtitles`、`line?`、`needProxy=false` | 播放直链/HLS 与请求头 |
-| `Images` | `urls`、`headers`、`captions`、`needProxy=false` | 漫画/图集 |
+| `Images` | `urls`、`headers`、`captions`、`needProxy=false`、`imageHeaders`、`resolveImage: (suspend (Int) -> ImagePage?)?` | 漫画/图集；支持每页请求头与按需解析（Venera `onImageLoad`） |
+| `ImagePage`（辅助数据类） | `url`、`headers`、`transform: (suspend (ByteArray) -> ByteArray?)?` | 解析后的单张图片与可选字节变换（解密） |
 | `Text` | `content`、`isHtml=false`、`nextId?` | 正文 |
 | `Audio` | `url`、`headers`、`lyric?`、`durationMs=0` | 音频 |
 | `Web` | `url`、`headers` | 交给 WebView 兜底（如 CatVod `parse=1`） |
@@ -83,13 +84,26 @@ interface ContentSource {
     suspend fun filters(): List<Filter> = emptyList()
     fun close() {}
     fun supports(capability: Capability): Boolean = capability in capabilities
+
+    // 可选：源设置与登录（默认不支持）
+    suspend fun configFields(): List<SourceField> = emptyList()
+    suspend fun saveConfigField(key: String, value: String): Boolean = false
+    suspend fun accountState(): SourceAccountState? = null
+    suspend fun login(username: String, password: String): Result<String>? = null
+    suspend fun loginWithCookies(values: Map<String, String>): Result<String>? = null
+    suspend fun logout(): Result<Unit>? = null
+    suspend fun checkWebLogin(url: String, title: String): Boolean = false
+    suspend fun completeWebLogin(
+        url: String, cookies: List<Pair<String, String>>, localStorage: Map<String, String>,
+    ): Result<String>? = null
 }
 ```
 
 设计约定：
 - 所有方法有默认实现，源按 `capabilities` 声明支持范围。
 - 方法全为 `suspend`，源内部可自由切线程/协程。
-- `SourceMeta.engine` 标识实现类型（`builtin` / `mihon` / `legado` / `hipy` / `testhost` 等），`extra` 存放生态私有信息。
+- `SourceMeta.engine` 标识实现类型（`builtin` / `mihon` / `venera` / `legado` / `hipy` / `testhost` 等），`extra` 存放生态私有信息。
+- 源设置与登录通过 `SourceField` / `SourceFieldType` / `SourceAccountState` / `SourceLoginMethod` 做通用抽象：Venera 暴露 settings 与 account，Mihon 暴露 `ConfigurableSource` 偏好与网页登录 Cookie 同步；UI 不感知具体引擎。
 
 ### 3.3.2 `SourceFactory`、`SourceConfig`、`SourceRepository`（描述）
 

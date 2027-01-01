@@ -17,8 +17,8 @@
 ### 5.1.1 模块与清单
 
 - 模块类型：`com.android.application`，`namespace/applicationId = com.sasa.box.plugin.comic`，代码仅编译为 DEX，不装到系统。
-- `plugin.json` 与 `ComicHostPlugin.manifest` 一致：`id=host.comic`、`version=1.3.0`、`kind=HOST`、`contentType=COMIC`、`engine=dex`、`entryClass=com.sasa.box.plugin.comic.ComicHostPlugin`、`minKernel=1.0.0`。
-- 依赖：`compileOnly(project(":sasa-kernel"))`（或 `sasaKernelFromRepo=true` 时 `compileOnly("com.sasa.box:sasa-kernel:<ver>")`）以及 `compileOnly` 的协程、OkHttp、Jsoup、RxJava、kotlinx-serialization、androidx.preference（宿主 classloader 已提供这些库）。
+- `plugin.json` 与 `ComicHostPlugin.manifest` 一致：`id=host.comic`、`version=1.5.0`、`kind=HOST`、`contentType=COMIC`、`engine=dex`、`entryClass=com.sasa.box.plugin.comic.ComicHostPlugin`、`minKernel=1.0.0`。
+- 依赖：`compileOnly(project(":sasa-kernel"))`（或 `sasaKernelFromRepo=true` 时 `compileOnly("com.sasa.box:sasa-kernel:<ver>")`）以及 `compileOnly` 的协程、OkHttp、Jsoup、RxJava、kotlinx-serialization、androidx.preference、`quickjs-wrapper-java`（宿主 classloader 已提供；QuickJS native 由 app 的 `quickjs-wrapper-android` 提供）。
 - `packageSasap` 任务：`Zip` 打包 `outputs/apk/debug/*.apk` 重命名为 `plugin.apk`，加上 `plugin.json`，产出 `plugin-comic/build/outputs/sasap/plugin-comic.sasap`。
 
 ### 5.1.2 `ComicHostPlugin`
@@ -26,7 +26,7 @@
 ```kotlin
 class ComicHostPlugin : HostPlugin {
     override val manifest = PluginManifest(
-        id = "host.comic", name = "漫画", version = "1.3.0",
+        id = "host.comic", name = "漫画", version = "1.5.0",
         kind = PluginKind.HOST, contentType = ContentType.COMIC,
         engine = "dex", entryClass = "...ComicHostPlugin", minKernel = "1.0.0",
         extensionPoints = StandardExtensions.ALL,   // 声明全部 7 个标准扩展点
@@ -36,18 +36,20 @@ class ComicHostPlugin : HostPlugin {
         MihonInjektHolder.install(context.androidContext())
         val sourceRoot = File(context.cacheDir(), "mihon-sources")
         val loader = MihonSourceLoader(sourceRoot.absolutePath, context)
-        factories = listOf(MihonSourceFactory(loader))
+        factories = listOf(MihonSourceFactory(loader), VeneraSourceFactory(context))
         factories.forEach { context.registerSourceFactory(it) }
     }
-    override fun onUninstall() { mihonLoader?.closeAll(); factories = emptyList() }
+    override fun onUninstall() {
+        mihonLoader?.closeAll(); veneraFactory?.closeAll(); factories = emptyList()
+    }
     fun loadedMihonSources(): List<ContentSource>
 }
 ```
 
 注意：
 - 入口类**无参构造**，由 `DexPluginLoader` 反射实例化；依赖通过 `onInstall` 注入。
-- 注释提到支持 Legado 漫画源，但当前源码**只注册了 `MihonSourceFactory`（engine = `mihon`）**，Legado 漫画源未实现。
-- 声明 `StandardExtensions.ALL` 后，子插件可以挂翻译/图片增强/内容过滤等扩展点；当前实际被消费的是 `content.filter`。
+- 当前注册两个源工厂：`MihonSourceFactory`（engine = `mihon`）与 `VeneraSourceFactory`（engine = `venera`）。Legado 漫画源仍未实现（小说侧才有 Legado 规则引擎）。
+- 声明 `StandardExtensions.ALL` 后，子插件可以挂翻译/图片增强/内容过滤等扩展点；当前实际被消费的是 `content.filter`（Mihon 与 Venera 取图路径均会执行）。
 
 ### 5.1.3 `MihonSourceLoader`：零格式转换加载 Mihon 源 APK
 
@@ -78,10 +80,12 @@ class ComicHostPlugin : HostPlugin {
 | `meta` | `SourceMeta(engine="mihon", iconUrl, lang, group=lang, extra={mihonId, supportsLatest})` |
 | `home()` | `source.getPopularManga(1)` → `MediaItem` 列表（整体 `runCatching`，异常返回空） |
 | `category(categoryId, page, filter)` | `categoryId == "latest"` 走 `getLatestUpdates(page)`，否则 `getPopularManga(page)`；映射 `hasNextPage` |
-| `search(query, page)` | `getSearchManga(page, query, FilterList())` |
-| `detail(itemId)` | 以 `SManga.create().apply { url = itemId; title = itemId }` 为桩，调用 `getMangaUpdate(stub, emptyList(), true, false)`；`chapters` 留空（由 `chapters()` 单独拉取）；`metadata` 写入作者/画师/类型/状态（中文状态映射） |
+| `search(query, page)` | 使用 `source.getFilterList()` 的默认筛选器调 `getSearchManga(page, query, filters)` |
+| `detail(itemId)` | 以 `SManga.create().apply { url = itemId; title = itemId }` 为桩，调用 `getMangaUpdate(stub, emptyList(), true, true)` 一次拿详情与章节；`chapters` 直接返回（`chapters()` 仍保留直连查询）；`metadata` 写入作者/画师/类型/状态（中文状态映射） |
 | `chapters(itemId)` | `getMangaUpdate(stub, emptyList(), false, true).chapters()`；`Chapter(id = ch.url, title = ch.name, order = index, group = scanlator, extra={chapterNumber, dateUpload, scanlator})` |
-| `content(itemId, chapterId)` | 用 `SChapter.create().apply { url = chapterId }` 调 `getPageList(stub)`；图片 URL 优先级：`page.imageUrl` → `(source as? HttpSource)?.getImageUrl(page)` → `page.url`；请求头：先 `source.getImageRequest(stub)`，否则反射调用 `HttpSource.imageRequest(page)` 取 `Request.headers`；最后经 `filterImages()` 执行 `host.comic/content.filter` 扩展点，返回 `ContentPayload.Images(urls, headers, needProxy = headers.isNotEmpty())` |
+| `content(itemId, chapterId)` | 用 `SChapter.create().apply { url = chapterId }` 调 `getPageList(stub)`；图片 URL 优先级：`page.imageUrl` → `(source as? HttpSource)?.getImageUrl(page)` → `page.url`；请求头：旧扩展优先 `source.getImageRequest(stub)`，否则逐页反射调用 `HttpSource.imageRequest(page)` 取请求头，写入 `headers` 与每页 `imageHeaders`；最后经 `filterImages()` 执行 `host.comic/content.filter` 扩展点，返回 `ContentPayload.Images(urls, headers, needProxy, imageHeaders)` |
+| `configFields()` / `saveConfigField()` | 若源实现 `ConfigurableSource`，用 `PreferenceManager` + 自定义 `PreferenceDataStore`（转发到源持久化 SharedPreferences）调用 `setupPreferenceScreen`，把 `EditTextPreference` / `TwoStatePreference` / `ListPreference` 映射为 `SourceField`；保存时触发 `callChangeListener` 并持久化 |
+| `accountState()` / `completeWebLogin()` / `logout()` | 对 `HttpSource` 暴露网页登录入口（`baseUrl`）；成功后把 WebView Cookie 写入 `MihonCookieStore`（`PersistentCookieJar`）并记录 `_dockbox_logged_in`；退出登录删除该 URL 的 Cookie |
 | `close()` | 空实现（网络资源由共享 client 管理） |
 | 模型转换 | `SManga.toMediaItem()`：`id=url`、`title`、`cover=thumbnail_url`、`subtitle=author`、`description`、`tags=genres`（为空时解析 `genre`）、`extra={status}`、`sourceId=id` |
 
@@ -117,6 +121,24 @@ class ComicHostPlugin : HostPlugin {
 测试：
 - `MihonSourceValidationTest.kt`（3 个用例）：端到端跑 home/search/detail/chapters/pages；验证 `HttpSource` 位于规范包 `eu.kanade.tachiyomi.source.online`；验证二进制兼容红线（`*Parse` 参数为 okhttp Response、`SManga`/`SChapter` 独立等）。
 - `MihonSourceAdapterFilterTest.kt`（2 个用例）：用假源与假 `PluginContext` 验证 `content()` 会调用 `content.filter`、过滤 `banner` 图片并记录日志（2 -> 1）。
+
+### 5.1.6 Venera JS 源引擎（`plugin-comic/.../venera/`）
+
+| 文件 | 职责 |
+|---|---|
+| `VeneraJsEngine.kt` | 每个源一个 QuickJS 上下文与独立单线程执行器；负责 `init.js` 初始化、源脚本求值、`sendMessage` 原生桥、异步调用包装、图片解析/解密、账号与设置操作 |
+| `VeneraJsInit.kt` | 内嵌压缩后的 Venera `init.js`（GPL-3.0，仅将 `setTimeout` 改为同步）+ `dockbox.js` 辅助函数；源码保留在 `plugin-comic/src/main/venera/` |
+| `VeneraSourceStore.kt` | 按源 key 持久化 `<key>.json`（等价 Venera `.data`）：账号、token、settings、`_localStorage` 等 |
+| `VeneraSourceAdapter.kt` | `ComicSource` → 内核 `ContentSource`：首页（first explore）、搜索、详情/章节、取图（`resolveImage` 按需解析 `onImageLoad` 与 `onResponse` 字节变换）、设置/登录委托 |
+| `VeneraSourceFactory.kt` | `engine = "venera"`；从 JS 文本/URL 解析类名与 key，加载脚本并生成适配器；内置官方仓库 `venera-app/venera-configs` |
+
+原生桥 `sendMessage` 同步实现：
+- `http`：OkHttp（带每源 `PersistentCookieJar`），支持字符串/字节/JSON/表单 body 与自定义 headers；
+- `html`：基于 jsoup 的 `HtmlDocument` / `HtmlElement` / `HtmlNode`（querySelector、attributes、text、innerHTML、children、siblings、node 类型等）；
+- `convert`：UTF-8/GBK/Base64、MD5/SHA1/SHA256/SHA512、HMAC、AES ECB/CBC/CFB/OFB、RSA；
+- `load_data` / `save_data` / `delete_data` / `load_setting` / `isLogged` / `cookie` / `random` / `uuid` / `delay` / `compute` / `UI` / `getLocale` / `getPlatform` 等。
+- `init()` 延迟到首次使用源时执行，避免启动恢复已安装源时被源脚本的初始化网络请求阻塞；包装层容忍源脚本自身未处理的 Promise 拒绝。
+- 登录：密码 `account.login`、Cookie 字段 `account.loginWithCookies.validate`、WebView `checkStatus` / `onLoginSuccess`（`completeWebLogin` 同步 Cookie 与 localStorage 并写 `account="ok"`）；`logout` 调用源回调并清除账号标记。
 
 ---
 
@@ -267,6 +289,6 @@ JSON 字段映射（`toMediaItem`）：
 
 ## 5.5 插件间协作与扩展点现状
 
-- **已实际消费**：`host.comic` 的 `content.filter` ← `addon.video.testfilter`（`MihonSourceAdapter.filterImages`）。
+- **已实际消费**：`host.comic` 的 `content.filter` ← `addon.video.testfilter`（`MihonSourceAdapter` / `VeneraSourceAdapter` 的取图路径）。
 - **已声明未消费**：`translate`、`image.enhance`、`search.rank`、`downloader`、`payload.post`、`source.adapter`，各 HOST 通过 `StandardExtensions.ALL` 声明，供后续子插件挂载。
 - **插件间通信规则**：只能 `PluginContext.extensionsOf(pluginId, pointId, cls)` 获取契约实现，或 `childrenOf`/`manifestOf` 读元数据；不能持有其他插件实例。

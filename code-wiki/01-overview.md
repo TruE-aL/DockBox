@@ -43,11 +43,13 @@ DockBox（旧名 sasaBox）是一个 **Android 插件化内容聚合应用**。�
 │       ├── runtime/python/RemotePythonRuntime.kt # Python 运行时 Binder 客户端
 │       └── ui/
 │           ├── MainActivity.kt
-│           ├── SasaBoxApp.kt      # 主导航、插件控制台、HOST 页面装配（1571 行）
-│           ├── content/SourceRepository.kt  # 内容源导入/持久化/恢复/仓库解析
+│           ├── SasaBoxApp.kt      # 主导航、插件控制台、HOST 页面装配
+│           ├── content/SourceRepository.kt  # 内容源导入/持久化/恢复/仓库解析（Mihon + Venera 仓库）
 │           ├── content/HostContent.kt       # 发现 / 搜索 / 源管理 / 详情
-│           ├── content/ContentViewer.kt     # 统一内容查看器（图片/文本/视频/Web）
-│           └── theme/             # Material You 主题 + UiSettings
+│           ├── content/ContentViewer.kt     # 统一内容查看器（漫画阅读器/文本/视频/Web）
+│           ├── content/ComicReader.kt       # 漫画阅读器：三种阅读模式、缩放、音量键、预加载
+│           ├── content/SourceSettingsDialog.kt # 源设置 / 登录（密码、Cookie、WebView）
+│           └── theme/             # Material You 主题 + UiSettings（含阅读模式）
 │
 ├── runtime-python-api/            # ③ Python 运行时契约
 │   └── src/main/
@@ -67,6 +69,9 @@ DockBox（旧名 sasaBox）是一个 **Android 插件化内容聚合应用**。�
 ├── plugin-comic/                  # ⑥ 漫画 HOST（外部 .sasap）
 │   ├── plugin.json                # id=host.comic, engine=dex
 │   ├── src/main/java/com/sasa/box/plugin/comic/{ComicHostPlugin,MihonSourceAdapter}.kt
+│   │   ├── venera/                # Venera JS 源引擎（QuickJS 桥接、源工厂/适配器、数据存储）
+│   │   └── network/               # PersistentCookieJar / MihonCookieStore
+│   ├── src/main/venera/           # Venera init.js（GPL-3.0）+ DockBox 辅助 JS 源码
 │   └── src/main/java/eu/kanade/tachiyomi/**   # Mihon API 兼容层
 │       └── uy/kohesive/injekt/**              # Injekt 兼容层
 │
@@ -146,7 +151,9 @@ flowchart LR
     J --> K[ContentPayload.Images 渲染]
 ```
 
-关键点：UI 只依赖内核的 `ContentSource` / `ContentPayload`，不感知 Mihon、Legado 或 hipy 生态差异。
+关键点：UI 只依赖内核的 `ContentSource` / `ContentPayload`，不感知 Mihon、Venera、Legado 或 hipy 生态差异。
+
+Venera 路径与 Mihon 同构：`VeneraSourceFactory.createAll` 在 QuickJS 中实例化 `ComicSource` 脚本，`VeneraSourceAdapter` 把它们包装成 `ContentSource`；图片通过 `ContentPayload.Images.resolveImage` 按需解析 `onImageLoad` 与解密变换。QuickJS native 由宿主 App 的 `quickjs-wrapper-android` 提供。
 
 ## 1.6 设计原则与不变量
 

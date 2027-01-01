@@ -91,10 +91,11 @@ out/plugin-comic_<YYYYMMDD>_<sha>.sasap
    - 预置的 `addon.video.testfilter` 若因缺少 `host.comic` 在启动时警告，会在导入 `host.comic` 后由 `retryPendingPlugins` 自动补装。
 4. 影视（`host.video`）与小说（`host.novel`）为内置主插件，安装主 APK 后直接出现在侧边栏。
 5. 进入对应 HOST 页面 → 「源管理 / 书源 / 影视源」Tab 导入源：
-   - 漫画：选择 Mihon 源 APK 文件 / 输入 APK 直链 / 从内置 Keiyoushi 扩展仓库或自定义仓库安装；
+   - 漫画：Mihon 源选择 APK 文件 / 输入 APK 直链 / 从内置 Keiyoushi 扩展仓库或自定义仓库安装；Venera 源选择 `.js` 文件 / 输入脚本直链 / 从内置 Venera 官方源仓库安装；
+   - 源列表右侧齿轮进入「源设置与登录」：Mihon 可编辑 `ConfigurableSource` 偏好并网页登录同步 Cookie；Venera 可编辑 settings，并使用密码 / Cookie / 网页登录；
    - 小说：选择 Legado 书源 JSON 文件或输入订阅 URL；
    - 影视：输入 hipy 源地址、本地脚本路径或内联代码（支持 JSON 数组 `[{key,name}]` 或每行一个 key，`#` 注释）。
-6. 在「发现 / 搜索」中浏览内容，进入详情选择章节打开通用查看器（图片/文本/ExoPlayer/WebView）。
+6. 在「发现 / 搜索」中浏览内容，进入详情选择章节打开查看器：漫画进入全屏阅读器（纵向 / 左翻 / 右翻、缩放、音量键、进度条），其他类型使用文本 / ExoPlayer / WebView 查看器。
 7. 插件控制台可查看运行时服务状态（`PythonRuntimeProbe`），未安装/签名不一致时提示「打开下载页」（nightly Release）与「重新检测」。
 
 > 首次启动会自动释放 assets 内预置测试插件；在控制台卸载它们会写墓碑，重启不再出现。重新导入同 id 插件会清除墓碑。
@@ -163,7 +164,7 @@ out/plugin-comic_<YYYYMMDD>_<sha>.sasap
 | 测试文件 | 用例数 | 覆盖 |
 |---|---|---|
 | `sasa-kernel/src/test/java/com/sasa/box/kernel/SasaKernelTest.kt` | 20 | 清单反序列化/校验、拓扑安装、嵌套扩展点、契约校验、`maxBindings`、回滚、重复 id、依赖环、版本比较、HOST 资源清理、运行时服务 |
-| `plugin-comic/src/test/java/com/sasa/box/plugin/comic/MihonSourceValidationTest.kt` | 3 | Mihon 适配器端到端链路、`HttpSource` 规范包名、二进制兼容红线 |
+| `plugin-comic/src/test/java/com/sasa/box/plugin/comic/MihonSourceValidationTest.kt` | 3 | Mihon 适配器端到端链路、`HttpSource` 规范包名、二进制兼容红线（Venera JS 引擎目前通过编译 + Node 模拟桥接验证，无 JVM 单测） |
 | `plugin-comic/src/test/java/com/sasa/box/plugin/comic/MihonSourceAdapterFilterTest.kt` | 2 | `content.filter` 在取图链路中被调用与过滤效果 |
 | `plugin-novel/src/test/java/com/sasa/box/plugin/novel/LegadoSourceValidationTest.kt` | 6 | Legado 导入与全链路、exploreUrl、远程订阅、过滤非法源、畸形 JSON、`@js` 不执行 |
 | `runtime-python/src/test/python/test_bridge_runtime.py` | 脚本断言 | `zero_bridge` + 原版 hipy 资源在 CPython 3.11 下的桥接验证（不依赖 Android） |
