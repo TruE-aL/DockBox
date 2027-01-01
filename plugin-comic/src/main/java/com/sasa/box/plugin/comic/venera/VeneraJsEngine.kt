@@ -50,7 +50,7 @@ import kotlin.random.Random
 
 class VeneraJsException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-private const val MODIFY_IMAGE_WRAPPER = """
+private val MODIFY_IMAGE_WRAPPER = """
 (function() {
   globalThis.__dockboxModifyResult = null;
   globalThis.__dockboxModifyError = null;
