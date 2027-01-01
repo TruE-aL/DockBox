@@ -155,8 +155,16 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
     }
     val previewDestination = destinations.getOrNull(targetIndex) ?: currentDestination.value
 
+    val busyImporting = ui.importing || ui.preparingImport
     val openImport = {
-        if (ready != null && !ui.importing) importLauncher.launch(arrayOf("*/*"))
+        if (ready != null && !busyImporting) importLauncher.launch(arrayOf("*/*"))
+    }
+
+    LaunchedEffect(ui.notice) {
+        ui.notice?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.consumeNotice()
+        }
     }
 
     ModalNavigationDrawer(
@@ -219,8 +227,8 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
                         }
                     },
                     actions = {
-                        IconButton(onClick = openImport, enabled = ready != null && !ui.importing) {
-                            if (ui.importing) {
+                        IconButton(onClick = openImport, enabled = ready != null && !busyImporting) {
+                            if (busyImporting) {
                                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             } else {
                                 Icon(Icons.Default.Add, contentDescription = "导入插件包")
@@ -277,11 +285,11 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
                                         kernelVersion = ready.kernel.kernelVersion,
                                     )
                                     destination.kind == DestinationKind.AGGREGATE ->
-                                        AggregatePanel(manifests)
+                                        AggregatePanel(kernel = ready.kernel, revision = ready.revision)
                                     else -> PluginDashboard(
                                         ready = ready,
                                         manifests = manifests,
-                                        importing = ui.importing,
+                                        importing = busyImporting,
                                         onImport = openImport,
                                         onUninstall = viewModel::requestUninstall,
                                     )
@@ -304,16 +312,12 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
         }
     }
 
-    ui.pendingImport?.let { uri ->
+    ui.pendingImport?.let { prepared ->
         ImportConfirmDialog(
-            uri = uri,
+            prepared = prepared,
             importing = ui.importing,
             onDismiss = viewModel::dismissImportDialog,
-            onConfirm = {
-                viewModel.confirmImport { message ->
-                    scope.launch { snackbarHostState.showSnackbar(message) }
-                }
-            },
+            onConfirm = { expectedSha256 -> viewModel.confirmImport(expectedSha256) },
         )
     }
 
@@ -322,11 +326,7 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
             manifest = manifest,
             uninstalling = ui.uninstalling,
             onDismiss = viewModel::dismissUninstallDialog,
-            onConfirm = {
-                viewModel.confirmUninstall { message ->
-                    scope.launch { snackbarHostState.showSnackbar(message) }
-                }
-            },
+            onConfirm = viewModel::confirmUninstall,
         )
     }
 }

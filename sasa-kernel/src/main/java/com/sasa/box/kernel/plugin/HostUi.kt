@@ -64,6 +64,12 @@ data class HostContentViewRequest(
 
 interface HostContentViewCallbacks {
     fun onDismiss()
+
+    /**
+     * 可选：阅读器上报章节阅读进度（page 从 0 开始，total 为总页数）。
+     * 旧插件不会调用它，保持默认空实现即可；新插件调用后宿主可持久化书架/历史/进度。
+     */
+    fun onProgress(chapterId: String, page: Int, total: Int) {}
 }
 
 /**

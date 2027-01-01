@@ -113,21 +113,3 @@ internal fun SettingSwitch(
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
-
-@Composable
-internal fun AggregatePanel(manifests: List<PluginManifest>) {
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            HeroCard(
-                title = "聚合",
-                body = "把各主插件的内容聚合成一个入口。它本身也是一个插件，等 HOST 插件提供统一检索能力后接入。",
-                count = manifests.count { it.kind == PluginKind.HOST },
-                countLabel = "个可聚合主插件",
-            )
-        }
-        item { HintCard("聚合功能尚未实现：先完成 HOST 插件的发现/搜索接口，再在这里做跨插件聚合。") }
-    }
-}

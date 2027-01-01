@@ -122,6 +122,7 @@ fun ComicReaderScreen(
     onBack: () -> Unit,
     onPreviousChapter: (() -> Unit)?,
     onNextChapter: (() -> Unit)?,
+    onProgress: (page: Int, total: Int) -> Unit = { _, _ -> },
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -164,6 +165,10 @@ fun ComicReaderScreen(
             if (page in 0 until pageCount) currentPage = page
             zoomed = false
         }
+    }
+
+    LaunchedEffect(currentPage, pageCount) {
+        if (pageCount > 0) onProgress(currentPage, pageCount)
     }
 
     LaunchedEffect(mode, listState) {
@@ -1065,6 +1070,9 @@ private fun ComicReaderRoute(
             { index += 1 }
         } else {
             null
+        },
+        onProgress = { page, total ->
+            chapter?.let { callbacks.onProgress(it.id, page, total) }
         },
     )
 }

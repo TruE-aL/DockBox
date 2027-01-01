@@ -34,6 +34,78 @@ class PluginInstaller(
     )
 
     /**
+     * 只读取包内清单并校验，不落盘到插件目录（安全 L0 安装确认页用）。
+     */
+    fun inspect(packageFile: File): PluginManifest {
+        if (!packageFile.isFile) throw InstallError("安装包不存在：${packageFile.absolutePath}")
+        if (packageFile.length() > MAX_PACKAGE_BYTES) {
+            throw InstallError("安装包超过大小上限（${MAX_PACKAGE_BYTES / 1024 / 1024}MB）")
+        }
+        val extension = packageFile.extension.lowercase()
+        if (extension != "zip" && extension != "sasap") {
+            throw InstallError("只支持 .sasap 或 .zip 插件包（包内需包含 plugin.json）")
+        }
+        val manifestText = ZipFile(packageFile).use { zf ->
+            val entry = zf.getEntry(DexPluginLoader.MANIFEST_NAME)
+                ?: throw InstallError("安装包内缺少 ${DexPluginLoader.MANIFEST_NAME}")
+            if (entry.size > MAX_MANIFEST_BYTES) {
+                throw InstallError("plugin.json 超过大小上限")
+            }
+            zf.getInputStream(entry).use { input ->
+                val bytes = input.readAtMost(MAX_MANIFEST_BYTES + 1)
+                if (bytes.size > MAX_MANIFEST_BYTES) {
+                    throw InstallError("plugin.json 超过大小上限")
+                }
+                bytes.toString(Charsets.UTF_8)
+            }
+        }
+        val manifest = runCatching {
+            gson.fromJson(manifestText, PluginManifest::class.java)
+        }.getOrNull() ?: throw InstallError("plugin.json 格式错误")
+        val errors = manifest.validate()
+        if (errors.isNotEmpty()) {
+            throw InstallError("插件清单不合规：${errors.joinToString("；")}")
+        }
+        return manifest
+    }
+
+    /** 升级前备份旧插件目录（位于插件根目录下的隐藏目录，scan 会跳过）。 */
+    fun backup(pluginId: String): File? {
+        val dir = File(pluginRoot, sanitize(pluginId))
+        if (!dir.isDirectory) return null
+        val backup = File(pluginRoot, ".backup-${sanitize(pluginId)}-${System.currentTimeMillis()}")
+        dir.walkTopDown().forEach { runCatching { it.setWritable(true) } }
+        dir.copyRecursively(backup, overwrite = true)
+        logger("已备份旧插件 ${pluginId} → ${backup.name}")
+        return backup
+    }
+
+    /** 升级失败时把备份恢复到插件目录。 */
+    fun restoreBackup(pluginId: String, backup: File): Boolean {
+        val target = File(pluginRoot, sanitize(pluginId))
+        return runCatching {
+            if (target.exists()) {
+                target.walkTopDown().forEach { runCatching { it.setWritable(true) } }
+                target.deleteRecursively()
+            }
+            backup.copyRecursively(target, overwrite = true)
+            logger("已恢复旧插件 ${pluginId} ← ${backup.name}")
+            true
+        }.getOrElse {
+            logger("恢复旧插件 ${pluginId} 失败：${it.message}")
+            false
+        }
+    }
+
+    fun deleteBackup(backup: File?) {
+        if (backup == null) return
+        runCatching {
+            backup.walkTopDown().forEach { runCatching { it.setWritable(true) } }
+            backup.deleteRecursively()
+        }
+    }
+
+    /**
      * 安装一个已下载好的包文件。
      *
      * @param packageFile 下载好的 zip 或 dex
@@ -128,8 +200,16 @@ class PluginInstaller(
     // ────────────────────────────────────────────────
 
     private fun unzip(zip: File, dest: File) {
+        var totalUncompressed = 0L
+        var entryCount = 0
         ZipFile(zip).use { zf ->
-            zf.entries().asSequence().forEach { entry ->
+            val entries = zf.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                entryCount++
+                if (entryCount > MAX_ENTRY_COUNT) {
+                    throw InstallError("压缩包条目数超过上限（$MAX_ENTRY_COUNT）")
+                }
                 // 防 zip slip
                 val name = entry.name.replace('\\', '/')
                 if (name.startsWith("/") || name.contains("..")) {
@@ -138,18 +218,58 @@ class PluginInstaller(
                 val out = File(dest, name)
                 if (entry.isDirectory) {
                     out.mkdirs()
-                    return@forEach
+                    continue
+                }
+                if (entry.size > MAX_ENTRY_BYTES) {
+                    throw InstallError("压缩包内文件过大：${entry.name}")
                 }
                 out.parentFile?.mkdirs()
+                var entryBytes = 0L
                 zf.getInputStream(entry).use { input ->
-                    out.outputStream().use { output -> input.copyTo(output) }
+                    out.outputStream().use { output ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n <= 0) break
+                            entryBytes += n
+                            totalUncompressed += n
+                            if (entryBytes > MAX_ENTRY_BYTES) {
+                                throw InstallError("压缩包内文件过大：${entry.name}")
+                            }
+                            if (totalUncompressed > MAX_TOTAL_BYTES) {
+                                throw InstallError("压缩包解压后总大小超过上限（${MAX_TOTAL_BYTES / 1024 / 1024}MB）")
+                            }
+                            output.write(buffer, 0, n)
+                        }
+                    }
                 }
             }
         }
+    }
+
+    private fun java.io.InputStream.readAtMost(limit: Long): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var read = 0L
+        while (read < limit) {
+            val n = read(buffer, 0, minOf(buffer.size.toLong(), limit - read).toInt())
+            if (n <= 0) break
+            out.write(buffer, 0, n)
+            read += n
+        }
+        return out.toByteArray()
     }
 
     private fun sanitize(id: String): String =
         id.replace(Regex("[^A-Za-z0-9._-]"), "_")
 
     class InstallError(message: String) : Exception(message)
+
+    companion object {
+        const val MAX_PACKAGE_BYTES = 256L * 1024 * 1024
+        const val MAX_ENTRY_COUNT = 512
+        const val MAX_ENTRY_BYTES = 64L * 1024 * 1024
+        const val MAX_TOTAL_BYTES = 128L * 1024 * 1024
+        private const val MAX_MANIFEST_BYTES = 1024 * 1024
+    }
 }

@@ -66,7 +66,8 @@ class DexPluginLoader(
         }
 
         return pluginRoot.listFiles()
-            ?.filter { it.isDirectory }
+            // 跳过隐藏目录（.staging-* / .backup-*），避免把临时/备份目录当成插件
+            ?.filter { it.isDirectory && !it.name.startsWith(".") }
             ?.mapNotNull { dir -> readPlugin(dir) }
             ?.sortedBy { it.manifest.id }
             ?: emptyList()

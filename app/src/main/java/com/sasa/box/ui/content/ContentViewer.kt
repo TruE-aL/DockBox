@@ -100,13 +100,13 @@ private val imageClient: OkHttpClient by lazy {
         .build()
 }
 
-private sealed interface BitmapState {
+internal sealed interface BitmapState {
     data object Loading : BitmapState
     data class Ready(val bitmap: ImageBitmap) : BitmapState
     data object Failed : BitmapState
 }
 
-private suspend fun loadBitmap(url: String, headers: Map<String, String>): ImageBitmap {
+internal suspend fun loadBitmap(url: String, headers: Map<String, String>): ImageBitmap {
     val builder = Request.Builder().url(url)
     headers.forEach { (key, value) ->
         if (key.isNotBlank()) builder.header(key, value)
@@ -188,6 +188,19 @@ fun ContentViewerDialog(
                     object : HostContentViewCallbacks {
                         override fun onDismiss() {
                             currentOnDismiss()
+                        }
+
+                        override fun onProgress(chapterId: String, page: Int, total: Int) {
+                            runCatching {
+                                com.sasa.box.library.LibraryStore.saveProgress(
+                                    context = context,
+                                    sourceId = source.id,
+                                    itemId = item.id,
+                                    chapterId = chapterId,
+                                    page = page,
+                                    total = total,
+                                )
+                            }
                         }
                     },
                 )

@@ -28,15 +28,18 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,8 +52,10 @@ import com.sasa.box.kernel.model.Chapter
 import com.sasa.box.kernel.model.MediaDetail
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.source.ContentSource
+import com.sasa.box.library.LibraryStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -59,13 +64,30 @@ fun ContentDetailDialog(
     source: ContentSource,
     item: MediaItem,
     onDismiss: () -> Unit,
+    initialChapterId: String? = null,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var detail by remember(source.id, item.id) { mutableStateOf<MediaDetail?>(null) }
     var chapters by remember(source.id, item.id) { mutableStateOf<List<Chapter>>(emptyList()) }
     var loading by remember(source.id, item.id) { mutableStateOf(true) }
     var error by remember(source.id, item.id) { mutableStateOf<String?>(null) }
     var reload by remember(source.id, item.id) { mutableStateOf(0) }
     var viewerIndex by remember(source.id, item.id) { mutableStateOf<Int?>(null) }
+    var onShelf by remember(source.id, item.id) {
+        mutableStateOf(
+            runCatching { LibraryStore.isOnShelf(context, source.id, item.id) }.getOrDefault(false),
+        )
+    }
+    var restoredInitial by remember(source.id, item.id, initialChapterId) { mutableStateOf(false) }
+
+    LaunchedEffect(chapters, initialChapterId) {
+        if (!restoredInitial && !initialChapterId.isNullOrBlank() && chapters.isNotEmpty()) {
+            restoredInitial = true
+            val index = chapters.indexOfFirst { it.id == initialChapterId }
+            if (index >= 0) viewerIndex = index
+        }
+    }
 
     LaunchedEffect(source.id, item.id, reload) {
         loading = true
@@ -195,6 +217,34 @@ fun ContentDetailDialog(
                                 }
                             }
 
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            val target = !onShelf
+                                            onShelf = target
+                                            scope.launch(Dispatchers.IO) {
+                                                runCatching {
+                                                    LibraryStore.setOnShelf(
+                                                        context = context,
+                                                        item = shown,
+                                                        sourceId = source.id,
+                                                        contentType = source.contentType,
+                                                        sourceName = source.name,
+                                                        onShelf = target,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Text(if (onShelf) "移出书架" else "加入书架")
+                                    }
+                                }
+                            }
+
                             val description = shown.description
                             if (!description.isNullOrBlank()) {
                                 item {
@@ -239,7 +289,22 @@ fun ContentDetailDialog(
                                     Surface(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable { viewerIndex = idx },
+                                            .clickable {
+                                                scope.launch(Dispatchers.IO) {
+                                                    runCatching {
+                                                        LibraryStore.recordHistory(
+                                                            context = context,
+                                                            item = shown,
+                                                            sourceId = source.id,
+                                                            contentType = source.contentType,
+                                                            sourceName = source.name,
+                                                            chapterId = chapter.id,
+                                                            chapterTitle = chapter.title,
+                                                        )
+                                                    }
+                                                }
+                                                viewerIndex = idx
+                                            },
                                         shape = RoundedCornerShape(12.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainer,
                                     ) {

@@ -64,8 +64,26 @@ class AndroidPluginContext(
     }
 
     override fun pluginDataDir(pluginId: String): String {
-        val dir = File(appContext.filesDir, "plugins/${sanitize(pluginId)}")
-        if (!dir.exists()) dir.mkdirs()
+        val safe = sanitize(pluginId)
+        // 插件数据与插件安装目录分离：升级/覆盖安装替换代码目录时数据仍然保留
+        val dir = File(appContext.filesDir, "plugin-data/$safe")
+        if (!dir.exists()) {
+            dir.mkdirs()
+            // 兼容旧布局：数据曾经直接放在 files/plugins/<id> 内，迁移非代码文件
+            val legacy = File(appContext.filesDir, "plugins/$safe")
+            if (legacy.isDirectory) {
+                legacy.listFiles()?.forEach { child ->
+                    val isCode = child.name in setOf(
+                        "plugin.json", "plugin.apk", "classes.dex", "res", "lib",
+                    )
+                    if (!isCode) {
+                        runCatching {
+                            child.copyRecursively(File(dir, child.name), overwrite = true)
+                        }
+                    }
+                }
+            }
+        }
         return dir.absolutePath
     }
 
@@ -265,6 +283,21 @@ object PluginBootstrap {
         val pluginId: String? = null,
     )
 
+    /** 已解析清单、等待用户确认的插件包（缓存中的临时文件）。 */
+    data class PreparedPackage(
+        val packageFile: File,
+        val displayName: String,
+        val manifest: PluginManifest,
+        val sha256: String,
+        val sizeBytes: Long,
+        val installedVersion: String? = null,
+    ) {
+        val isUpgrade: Boolean get() = installedVersion != null
+        fun cleanup() {
+            runCatching { packageFile.delete() }
+        }
+    }
+
     private val operationLock = Any()
     private val mutableState = MutableStateFlow<State>(State.Initializing)
     val state: StateFlow<State> = mutableState.asStateFlow()
@@ -389,102 +422,262 @@ object PluginBootstrap {
     }
 
     /**
-     * 从 SAF 导入一个插件包。支持 `.sasap` / `.zip`，包根目录必须有 plugin.json。
-     * 导入与装载都在 IO 线程执行，并与初始化/其他导入串行化。
+     * 安全 L0：把所选插件包复制到缓存目录并解析清单，供安装确认页展示。
+     * 取消确认时调用 [PreparedPackage.cleanup] 清理临时文件，不修改插件目录。
      */
-    suspend fun importPackage(context: Context, uri: Uri): ImportOutcome =
+    suspend fun preparePackage(context: Context, uri: Uri): Result<PreparedPackage> =
         withContext(Dispatchers.IO) {
-            var restoreHostId: String? = null
-            val outcome = synchronized(operationLock) {
+            runCatching {
                 val ready = mutableState.value as? State.Ready
-                    ?: return@synchronized ImportOutcome(
-                        false,
-                        "内核尚未就绪，请稍后再试",
-                    )
-                val dexLoader = installedLoader
-                    ?: return@synchronized ImportOutcome(false, "DEX 加载器尚未就绪")
-
+                    ?: error("内核尚未就绪，请稍后再试")
                 val displayName = queryDisplayName(context, uri) ?: uri.lastPathSegment
-                if (displayName.isNullOrBlank()) {
-                    return@synchronized ImportOutcome(false, "无法确定所选文件名")
-                }
+                if (displayName.isNullOrBlank()) error("无法确定所选文件名")
                 val extension = displayName.substringAfterLast('.', "").lowercase()
                 if (extension !in setOf("sasap", "zip")) {
-                    return@synchronized ImportOutcome(
-                        false,
-                        "只支持 .sasap 或 .zip 插件包（包内需包含 plugin.json）",
-                    )
+                    error("只支持 .sasap 或 .zip 插件包（包内需包含 plugin.json）")
                 }
-
                 val importDir = File(context.cacheDir, "plugin-imports").apply { mkdirs() }
+                val cutoff = System.currentTimeMillis() - 24 * 3600 * 1000L
+                importDir.listFiles()?.forEach { stale ->
+                    if (stale.lastModified() < cutoff) runCatching { stale.delete() }
+                }
                 val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
                 val packageFile = File(importDir, "${System.currentTimeMillis()}-$safeName")
-
-                var installed: PluginInstaller.Result? = null
-                var loadedPlugin: SasaPlugin? = null
-                var committed = false
+                var copied = 0L
                 try {
+                    var opened = false
                     context.contentResolver.openInputStream(uri)?.use { input ->
-                        packageFile.outputStream().use { output -> input.copyTo(output) }
-                    } ?: return@synchronized ImportOutcome(false, "无法读取所选文件")
+                        opened = true
+                        packageFile.outputStream().use { output ->
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n <= 0) break
+                                copied += n
+                                if (copied > PluginInstaller.MAX_PACKAGE_BYTES) {
+                                    error("安装包超过大小上限（${PluginInstaller.MAX_PACKAGE_BYTES / 1024 / 1024}MB）")
+                                }
+                                output.write(buffer, 0, n)
+                            }
+                        }
+                    }
+                    if (!opened) error("无法读取所选文件")
 
                     val installer = installerFor(context)
-                    val installedResult = installer.install(packageFile, allowOverwrite = false)
-                    installed = installedResult
-                    val scanResult = dexLoader.scan()
-                        .firstOrNull {
-                            File(it.dir).canonicalPath == File(installedResult.dir).canonicalPath
+                    val manifest = installer.inspect(packageFile)
+                    val existing = ready.kernel.manifest(manifest.id)
+                    if (existing != null) {
+                        if (existing.engine != "dex") error("内置插件不能通过导入升级")
+                        if (SasaKernel.compareVersion(manifest.version, existing.version) < 0) {
+                            error("不允许降级：已安装 ${existing.version}，所选包为 ${manifest.version}")
                         }
-                        ?: throw IllegalStateException("安装后无法扫描到插件目录")
-
-                    loadedPlugin = dexLoader.load(scanResult).instance as? SasaPlugin
-                        ?: throw IllegalStateException("入口类未实现 SasaPlugin")
-                    val plugin = loadedPlugin
-                    val report = ready.kernel.installAll(listOf(plugin))
-                    if (!report.isSuccess || installedResult.pluginId !in report.installed) {
-                        throw IllegalStateException(
-                            report.failures.firstOrNull()?.reason ?: "内核拒绝安装",
-                        )
                     }
-
-                    committed = true
-                    // 手动重新导入后清除“已卸载预置插件”标记，避免下次启动又被跳过
-                    setBuiltinRemoved(context, installedResult.pluginId, false)
-                    // 新插件可能补齐此前缺失的父插件/依赖，补装挂起的子插件并刷新告警
-                    startupWarnings = retryPendingPlugins(ready.kernel, dexLoader, startupWarnings)
-                    // 记录待恢复的 HOST；suspend 调用放到临界区外执行
-                    restoreHostId = installedResult.pluginId
-                    revision += 1
-                    mutableState.value = State.Ready(ready.kernel, revision, startupWarnings)
-                    Log.i(
-                        "DockBox/Import",
-                        "已导入 ${installedResult.pluginId} v${installedResult.version}",
-                    )
-                    ImportOutcome(
-                        true,
-                        "已导入 ${loadedPlugin.manifest.name} v${loadedPlugin.manifest.version}",
-                        installedResult.pluginId,
+                    PreparedPackage(
+                        packageFile = packageFile,
+                        displayName = displayName,
+                        manifest = manifest,
+                        sha256 = DexPluginLoader.sha256(packageFile),
+                        sizeBytes = packageFile.length(),
+                        installedVersion = existing?.version,
                     )
                 } catch (e: Throwable) {
-                    ImportOutcome(false, e.message ?: e.javaClass.simpleName)
-                } finally {
-                    if (!committed) {
-                        val pluginId = installed?.pluginId ?: loadedPlugin?.manifest?.id
-                        if (pluginId != null) {
-                            ready.kernel.uninstall(pluginId)
-                            dexLoader.unload(pluginId)
-                            runCatching { installerFor(context).uninstall(pluginId) }
-                        }
-                    }
-                    packageFile.delete()
+                    runCatching { packageFile.delete() }
+                    throw e
                 }
             }
-            // 在锁外恢复该 HOST 之前保存的源配置（热安装场景）
-            restoreHostId?.let { hostId ->
+        }
+
+    /**
+     * 安全 L1：检查预期 sha256；为 null 时跳过（本地导入可选校验）。
+     * 市场/仓库渠道调用方应传 requireSha256 = true。
+     */
+    private fun verifySha256(
+        prepared: PreparedPackage,
+        expectedSha256: String?,
+        requireSha256: Boolean,
+    ): String? {
+        if (requireSha256 && expectedSha256.isNullOrBlank()) {
+            return "该渠道要求提供 SHA-256 校验值"
+        }
+        if (!expectedSha256.isNullOrBlank()) {
+            val normalized = expectedSha256.trim()
+                .removePrefix("sha256:")
+                .removePrefix("SHA256:")
+                .lowercase()
+            if (!normalized.equals(prepared.sha256, ignoreCase = true)) {
+                return "安装包校验失败：SHA-256 不匹配（实际 ${prepared.sha256}）"
+            }
+        }
+        return null
+    }
+
+    /**
+     * 导入已通过确认页的插件包。支持同 id 原地升级：
+     * 版本比较防降级 → 备份旧目录 → 级联卸载旧实例（保留 plugin-data 与源配置）
+     * → 装载新 DEX → 恢复源；中途失败回滚到旧目录并重新装载旧版。
+     */
+    suspend fun importPreparedPackage(
+        context: Context,
+        prepared: PreparedPackage,
+        expectedSha256: String? = null,
+        requireSha256: Boolean = false,
+    ): ImportOutcome = withContext(Dispatchers.IO) {
+        var restoreHostId: String? = null
+        var rollbackHostId: String? = null
+        val outcome = synchronized(operationLock) {
+            val ready = mutableState.value as? State.Ready
+                ?: return@synchronized ImportOutcome(false, "内核尚未就绪，请稍后再试")
+            val dexLoader = installedLoader
+                ?: return@synchronized ImportOutcome(false, "DEX 加载器尚未就绪")
+            val packageFile = prepared.packageFile
+            if (!packageFile.isFile) {
+                return@synchronized ImportOutcome(false, "临时安装包已失效，请重新选择文件")
+            }
+            verifySha256(prepared, expectedSha256, requireSha256)?.let { error ->
+                runCatching { prepared.cleanup() }
+                return@synchronized ImportOutcome(false, error)
+            }
+
+            val installer = installerFor(context)
+            val newManifest = prepared.manifest
+            val pluginId = newManifest.id
+            val existing = ready.kernel.manifest(pluginId)
+            if (existing != null) {
+                if (existing.engine != "dex") {
+                    runCatching { prepared.cleanup() }
+                    return@synchronized ImportOutcome(false, "内置插件不能通过导入升级")
+                }
+                if (SasaKernel.compareVersion(newManifest.version, existing.version) < 0) {
+                    runCatching { prepared.cleanup() }
+                    return@synchronized ImportOutcome(
+                        false,
+                        "不允许降级：已安装 ${existing.version}，所选包为 ${newManifest.version}",
+                    )
+                }
+                if (existing.kind != newManifest.kind) {
+                    runCatching { prepared.cleanup() }
+                    return@synchronized ImportOutcome(false, "插件类型变化（${existing.kind} → ${newManifest.kind}），请先卸载旧版本")
+                }
+            }
+
+            var backup: File? = null
+            var backupKept = false
+            var oldUninstalled = false
+            var committed = false
+            try {
+                if (existing != null) {
+                    backup = installer.backup(pluginId)
+                        ?: throw IllegalStateException("无法备份旧插件目录")
+                    // 级联卸载旧实例；插件数据目录（files/plugin-data/<id>）与源配置保留
+                    oldUninstalled = true
+                    ready.kernel.uninstall(pluginId)
+                    dexLoader.unload(pluginId)
+                }
+
+                val installedResult = installer.install(
+                    packageFile = packageFile,
+                    allowOverwrite = existing != null,
+                )
+                val scanResult = dexLoader.scan()
+                    .firstOrNull {
+                        File(it.dir).canonicalPath == File(installedResult.dir).canonicalPath
+                    }
+                    ?: throw IllegalStateException("安装后无法扫描到插件目录")
+
+                val loaded = dexLoader.load(scanResult).instance as? SasaPlugin
+                    ?: throw IllegalStateException("入口类未实现 SasaPlugin")
+                val report = ready.kernel.installAll(listOf(loaded))
+                if (!report.isSuccess || installedResult.pluginId !in report.installed) {
+                    throw IllegalStateException(
+                        report.failures.firstOrNull()?.reason ?: "内核拒绝安装",
+                    )
+                }
+
+                committed = true
+                installer.deleteBackup(backup)
+                backup = null
+                setBuiltinRemoved(context, installedResult.pluginId, false)
+                startupWarnings = retryPendingPlugins(ready.kernel, dexLoader, startupWarnings)
+                restoreHostId = installedResult.pluginId
+                revision += 1
+                mutableState.value = State.Ready(ready.kernel, revision, startupWarnings)
+                val message = if (existing != null) {
+                    "已升级 ${loaded.manifest.name} v${existing.version} → v${loaded.manifest.version}"
+                } else {
+                    "已导入 ${loaded.manifest.name} v${loaded.manifest.version}"
+                }
+                Log.i("DockBox/Import", message)
+                ImportOutcome(true, message, installedResult.pluginId)
+            } catch (e: Throwable) {
+                var message = e.message ?: e.javaClass.simpleName
+                if (oldUninstalled || existing == null) {
+                    // 清理可能半装的新版本
+                    runCatching { ready.kernel.uninstall(pluginId) }
+                    runCatching { dexLoader.unload(pluginId) }
+                    runCatching { installer.uninstall(pluginId) }
+                }
+                if (existing != null && oldUninstalled && backup != null) {
+                    val restored = installer.restoreBackup(pluginId, backup)
+                    if (restored) {
+                        backupKept = false
+                        runCatching {
+                            val scan = dexLoader.scan().firstOrNull { it.manifest.id == pluginId }
+                                ?: error("恢复后无法扫描旧插件")
+                            val oldPlugin = dexLoader.load(scan).instance as? SasaPlugin
+                                ?: error("旧插件入口类无效")
+                            val report = ready.kernel.installAll(listOf(oldPlugin))
+                            if (!report.isSuccess) {
+                                error(report.failures.firstOrNull()?.reason ?: "旧版重新安装失败")
+                            }
+                        }.onFailure {
+                            message += "；旧版恢复失败：${it.message}"
+                        }
+                        startupWarnings = runCatching {
+                            retryPendingPlugins(ready.kernel, dexLoader, startupWarnings)
+                        }.getOrDefault(startupWarnings)
+                        rollbackHostId = pluginId
+                        revision += 1
+                        mutableState.value = State.Ready(ready.kernel, revision, startupWarnings)
+                        message += "；已回滚到 v${existing.version}"
+                    } else {
+                        backupKept = true
+                        message += "；旧版备份保留在 ${backup.name}"
+                    }
+                }
+                Log.w("DockBox/Import", "导入/升级 $pluginId 失败：$message")
+                ImportOutcome(false, message)
+            } finally {
+                runCatching { prepared.cleanup() }
+                if (backupKept) {
+                    // 保留备份供人工恢复
+                } else {
+                    runCatching { installer.deleteBackup(backup) }
+                }
+            }
+        }
+        restoreHostId?.let { hostId ->
+            runCatching { SourceRepository.onHostInstalled(hostId) }
+        }
+        if (restoreHostId == null) {
+            rollbackHostId?.let { hostId ->
                 runCatching { SourceRepository.onHostInstalled(hostId) }
             }
-            outcome
         }
+        outcome
+    }
+
+    /** 兼容旧调用：准备 + 直接导入（无确认页场景）。 */
+    suspend fun importPackage(
+        context: Context,
+        uri: Uri,
+        expectedSha256: String? = null,
+        requireSha256: Boolean = false,
+    ): ImportOutcome {
+        val prepared = preparePackage(context, uri).getOrElse {
+            return ImportOutcome(false, it.message ?: it.javaClass.simpleName)
+        }
+        return importPreparedPackage(context, prepared, expectedSha256, requireSha256)
+    }
 
     /**
      * 卸载一个外部 DEX 插件。
@@ -504,12 +697,15 @@ object PluginBootstrap {
                     return@synchronized ImportOutcome(false, "内置插件不能从控制台卸载")
                 }
 
+                val subtree = ready.kernel.subtreeOf(pluginId)
                 val removed = ready.kernel.uninstall(pluginId)
-                installedLoader?.unload(pluginId)
-                runCatching { installerFor(context).uninstall(pluginId) }
-
                 if (!removed) {
                     return@synchronized ImportOutcome(false, "内核拒绝卸载 $pluginId")
+                }
+                subtree.forEach { id ->
+                    installedLoader?.unload(id)
+                    runCatching { installerFor(context).uninstall(id) }
+                    runCatching { pluginDataDirFor(context, id).deleteRecursively() }
                 }
                 // 预置插件卸载后记录墓碑，避免重启时 BuiltinPluginExtractor 又把它释放回来
                 if (isBundledPlugin(context, pluginId)) {
@@ -564,6 +760,12 @@ object PluginBootstrap {
         pluginRoot = pluginRoot(context),
         logger = { Log.i("DockBox/Import", it) },
     )
+
+    private fun pluginDataDirFor(context: Context, pluginId: String): File =
+        File(context.filesDir, "plugin-data/${sanitizeId(pluginId)}")
+
+    private fun sanitizeId(id: String): String =
+        id.replace(Regex("[^A-Za-z0-9._-]"), "_")
 
     private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching {
         val fromProvider = context.contentResolver.query(

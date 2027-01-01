@@ -91,6 +91,14 @@ object SourceRepository {
     fun sourcesOf(type: ContentType): List<ContentSource> =
         kernel?.sourcesOf(type).orEmpty()
 
+    /** 所有已注册源（跨内容类型，聚合搜索用）。 */
+    fun allSources(): List<ContentSource> {
+        val current = kernel ?: return emptyList()
+        return ContentType.entries
+            .flatMap { type -> current.sourcesOf(type) }
+            .distinctBy { it.id }
+    }
+
     /**
      * 以原始配置导入源。raw 的格式由 engine 决定：
      * mihon 为 APK 路径，legado 为 JSON 文本，hipy 为源地址 / 内联代码。

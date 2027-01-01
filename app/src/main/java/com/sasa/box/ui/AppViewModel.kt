@@ -21,10 +21,12 @@ data class AppUiState(
     val editingOrder: Boolean = false,
     val orderIds: List<String> = emptyList(),
     val hostSubTabs: Map<String, Int> = emptyMap(),
-    val pendingImport: Uri? = null,
+    val preparingImport: Boolean = false,
+    val pendingImport: PluginBootstrap.PreparedPackage? = null,
     val importing: Boolean = false,
     val pendingUninstall: PluginManifest? = null,
     val uninstalling: Boolean = false,
+    val notice: String? = null,
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -55,25 +57,55 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         it.copy(hostSubTabs = it.hostSubTabs + (hostId to index))
     }
 
-    fun requestImport(uri: Uri?) = _uiState.update { it.copy(pendingImport = uri) }
+    fun consumeNotice() = _uiState.update { it.copy(notice = null) }
+
+    /** 选中文件后先复制到缓存并解析清单，弹出安全确认页。 */
+    fun requestImport(uri: Uri?) {
+        if (uri == null || _uiState.value.preparingImport) return
+        _uiState.update { it.copy(preparingImport = true) }
+        viewModelScope.launch {
+            val result = PluginBootstrap.preparePackage(getApplication(), uri)
+            result.onSuccess { pkg ->
+                _uiState.update { it.copy(preparingImport = false, pendingImport = pkg) }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        preparingImport = false,
+                        notice = error.message ?: error.javaClass.simpleName,
+                    )
+                }
+            }
+        }
+    }
 
     fun dismissImportDialog() {
         if (_uiState.value.importing) return
+        _uiState.value.pendingImport?.cleanup()
         _uiState.update { it.copy(pendingImport = null) }
     }
 
-    fun confirmImport(onMessage: (String) -> Unit) {
-        val uri = _uiState.value.pendingImport ?: return
+    fun confirmImport(expectedSha256: String) {
+        val pkg = _uiState.value.pendingImport ?: return
         if (_uiState.value.importing) return
         _uiState.update { it.copy(importing = true) }
         viewModelScope.launch {
             val outcome = runCatching {
-                PluginBootstrap.importPackage(getApplication(), uri)
+                PluginBootstrap.importPreparedPackage(
+                    context = getApplication(),
+                    prepared = pkg,
+                    expectedSha256 = expectedSha256.trim().takeIf { it.isNotBlank() },
+                )
             }.getOrElse {
+                pkg.cleanup()
                 PluginBootstrap.ImportOutcome(false, it.message ?: it.javaClass.simpleName)
             }
-            _uiState.update { it.copy(importing = false, pendingImport = null) }
-            onMessage(outcome.message)
+            _uiState.update {
+                it.copy(
+                    importing = false,
+                    pendingImport = null,
+                    notice = outcome.message,
+                )
+            }
         }
     }
 
@@ -85,7 +117,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(pendingUninstall = null) }
     }
 
-    fun confirmUninstall(onMessage: (String) -> Unit) {
+    fun confirmUninstall() {
         val manifest = _uiState.value.pendingUninstall ?: return
         if (_uiState.value.uninstalling) return
         _uiState.update { it.copy(uninstalling = true) }
@@ -95,8 +127,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }.getOrElse {
                 PluginBootstrap.ImportOutcome(false, it.message ?: it.javaClass.simpleName)
             }
-            _uiState.update { it.copy(uninstalling = false, pendingUninstall = null) }
-            onMessage(outcome.message)
+            _uiState.update {
+                it.copy(
+                    uninstalling = false,
+                    pendingUninstall = null,
+                    notice = outcome.message,
+                )
+            }
         }
     }
 }
