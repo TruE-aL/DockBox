@@ -175,6 +175,7 @@ class VeneraJsEngine(
 
     private var metadata: VeneraSourceMeta? = null
     private val settingsDefaults = LinkedHashMap<String, Any?>()
+    private var sourceInitPending = false
 
     private val documents = LinkedHashMap<Int, HtmlDocumentState>()
 
@@ -256,10 +257,9 @@ class VeneraJsEngine(
             }
             settingsDefaults[setting.key] = value
         }
-        // init() 可能读取 settings（例如 happy 的 cacheTTL），因此放在默认设置准备好之后执行
-        runCatching {
-            callAsync("(typeof __source.init === 'function' ? __source.init() : null)")
-        }.onFailure { log("Venera 源 ${meta.name} init 失败：${cleanError(it)}") }
+        // init() 可能发起网络请求（例如拷贝源刷新 API 地址），延迟到首次使用源时执行，
+        // 避免启动恢复已安装源时被慢网络卡住。
+        sourceInitPending = true
         val minApp = meta.minAppVersion
         if (!minApp.isNullOrBlank() && compareVersion(minApp, APP_VERSION) > 0) {
             log("Venera 源 ${meta.name} 要求 App 版本 $minApp，当前模拟版本 $APP_VERSION，仍尝试加载")
@@ -346,8 +346,17 @@ class VeneraJsEngine(
     // 内容接口
     // ────────────────────────────────────────────────
 
+    private fun ensureSourceInit() {
+        if (!sourceInitPending) return
+        sourceInitPending = false
+        runCatching {
+            callAsync("(typeof __source.init === 'function' ? __source.init() : null)")
+        }.onFailure { log("Venera 源 init 失败：${cleanError(it)}") }
+    }
+
     fun loadExplore(index: Int, page: Int): VeneraPageResult = onEngine {
         ensureInit()
+        ensureSourceInit()
         val map = callAsync("__dockboxLoadExplore($index, $page)") as? Map<*, *> ?: return@onEngine VeneraPageResult(
             emptyList(),
             null,
@@ -360,6 +369,7 @@ class VeneraJsEngine(
 
     fun search(query: String, page: Int): VeneraPageResult = onEngine {
         ensureInit()
+        ensureSourceInit()
         val map = callAsync("__dockboxSearch(${jsString(query)}, $page)") as? Map<*, *> ?: return@onEngine VeneraPageResult(
             emptyList(),
             null,
@@ -372,6 +382,7 @@ class VeneraJsEngine(
 
     fun loadDetail(id: String): VeneraDetail = onEngine {
         ensureInit()
+        ensureSourceInit()
         val map = callAsync("__dockboxLoadDetail(${jsString(id)})") as? Map<*, *>
             ?: throw VeneraJsException("无法读取漫画详情")
         val rawChapters = map["chapters"] as? List<*>
@@ -410,6 +421,7 @@ class VeneraJsEngine(
 
     fun loadPages(comicId: String, epId: String): VeneraPages = onEngine {
         ensureInit()
+        ensureSourceInit()
         val list = callAsync("__dockboxLoadPages(${jsString(comicId)}, ${jsString(epId)})") as? List<*> ?: emptyList<Any?>()
         val keys = ArrayList<String>(list.size)
         val urls = ArrayList<String>(list.size)
@@ -426,6 +438,7 @@ class VeneraJsEngine(
 
     fun resolveImage(comicId: String, epId: String, imageKey: String): VeneraResolvedImage = onEngine {
         ensureInit()
+        ensureSourceInit()
         val map = callAsync(
             "__dockboxResolveImage(${jsString(comicId)}, ${jsString(epId)}, ${jsString(imageKey)})",
         ) as? Map<*, *> ?: return@onEngine VeneraResolvedImage(imageKey, emptyMap(), false)
@@ -546,6 +559,7 @@ class VeneraJsEngine(
 
     fun login(username: String, password: String): Result<String> = onEngine {
         ensureInit()
+        ensureSourceInit()
         runCatching {
             callAsync("__source.account.login(${jsString(username)}, ${jsString(password)})")
             dataStore.set("account", listOf(username, password))
@@ -557,6 +571,7 @@ class VeneraJsEngine(
 
     fun loginWithCookies(values: List<String>): Result<String> = onEngine {
         ensureInit()
+        ensureSourceInit()
         runCatching {
             val array = values.joinToString(prefix = "[", postfix = "]") { jsString(it) }
             val result = callAsync("__source.account.loginWithCookies.validate($array)")
@@ -582,6 +597,7 @@ class VeneraJsEngine(
 
     fun checkWebLogin(url: String, title: String): Boolean = onEngine {
         ensureInit()
+        ensureSourceInit()
         val account = metadata?.account ?: return@onEngine false
         if (!account.hasCheckStatus) return@onEngine false
         runCatching {
@@ -598,6 +614,7 @@ class VeneraJsEngine(
         localStorage: Map<String, String>,
     ): Result<String> = onEngine {
         ensureInit()
+        ensureSourceInit()
         runCatching {
             cookieJar.addPairs(url, cookies)
             dataStore.set("_localStorage", LinkedHashMap<String, Any?>(localStorage))

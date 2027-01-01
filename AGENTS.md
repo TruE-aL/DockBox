@@ -41,9 +41,12 @@
 │       └── SasaKernel.kt     注册中心（安装/拓扑排序/扩展点查询/卸载）
 │
 ├── plugin-comic/         ⭐ 漫画主插件（HOST）
-│   └── src/main/java/
-│       ├── com/sasa/box/plugin/comic/    ComicHostPlugin.kt / MihonSourceAdapter.kt
-│       └── eu/kanade/tachiyomi/          ⚠️ Mihon 兼容层（重建，非引用）
+│   └── src/main/
+│       ├── java/com/sasa/box/plugin/comic/  ComicHostPlugin.kt / MihonSourceAdapter.kt
+│       │   ├── venera/                      Venera JS 源引擎（QuickJS + 桥接 + 适配器）
+│       │   └── network/                     PersistentCookieJar（Mihon / Venera 共用持久 Cookie）
+│       ├── java/eu/kanade/tachiyomi/        ⚠️ Mihon 兼容层（重建，非引用）
+│       └── venera/                          Venera init.js（GPL-3.0）与 DockBox 辅助 JS
 │           ├── source/Source.kt          Source / CatalogueSource / HttpSource
 │           ├── source/model/Models.kt    SManga / SChapter / Page / Filter 系列
 │           └── network/NetworkHelper.kt
@@ -478,6 +481,7 @@ class XxxHostPlugin(
 | 生态 | 要重建的包 | 状态 |
 |---|---|---|
 | Mihon | `eu.kanade.tachiyomi.*` | ✅ 已完成，见 `plugin-comic` |
+| Venera | QuickJS 运行 `ComicSource`（官方 `init.js` + DockBox 桥接） | ✅ 已完成，见 `plugin-comic/.../venera` |
 | Legado（小说） | 规则引擎，参考 `HapeLee/legado-with-MD3` 的 `BookSource.kt`（40+ 字段、六套 Rule） | ⬜ 未开始 |
 | 洛雪（音乐） | `musicSdk/{bd,kg,kw,mg,tx,wy}` 的 ES module | ⬜ 未开始 |
 | CatVod（影视） | `Spider` 接口（`homeContent`/`categoryContent`/`detailContent`/`searchContent`/`playerContent`） | ⚠️ 曾实现过，清空 AVBox 时被删，需重建 |
@@ -500,7 +504,10 @@ CatVod 解析要点：`vod_play_from` / `vod_play_url` 用 `$$$` 分隔线路、
 | Compose 主题（工业纸张 + 锈红） | ✅ 去掉动态取色，衬线标题 + 等宽标签 |
 | 树形插件模型（`parentId` + `extensionPointId`） | ✅ 含拓扑排序、级联卸载 |
 | `DexPluginLoader` + `PluginInstaller` | ✅ 支持 zip/sasap/dex/APK |
-| `plugin-comic` + Mihon 兼容层 | ✅ 编译通过，**未用真实源 APK 验证** |
+| `plugin-comic` + Mihon 兼容层 | ✅ 编译与单测通过，**未用真实源 APK 真机验证** |
+| Venera JS 源（QuickJS） | ✅ 宿主提供 `wang.harlon.quickjs:wrapper-android`；源仓库、登录、设置、图片按需解析/解密已接入，**未真机验证** |
+| 源设置 / 登录 | ✅ Mihon ConfigurableSource 偏好持久化 + Venera 密码/Cookie/网页登录；Cookie 持久化 |
+| 漫画阅读器 | ✅ 纵向连续 / 左翻 / 右翻、双击与双指缩放、点击与音量键翻页、进度条、邻页预加载、章节切换 |
 | `plugin-test-filter`（APK 形态） | ✅ 产出，真机装载成功并挂载到 `host.comic/content.filter` |
 | 真机 DEX 插件链路 | ✅ Android 15 / SDK 35 上验证通过，详见下方 |
 | 清空 AVBox 业务代码 | ✅ 499 个 Kotlin 文件已删，备份在 `backup-avbox-full` |

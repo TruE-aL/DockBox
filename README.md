@@ -26,7 +26,7 @@ app ──→ plugin-comic ──→ sasa-kernel
 | `app` | 宿主：单 Activity + Compose，导入 / 安装 / 启停插件，导航由已装 HOST 动态生成 |
 | `runtime-python-api` | Python 运行时轻量契约：`PythonRuntimeService` 接口 + AIDL + JSON 编解码 |
 | `runtime-python` | **独立侧载运行时 APK**：唯一应用 Chaquopy 的模块（CPython 3.11 + pyc），通过 AIDL Service 向主 App 提供能力 |
-| `plugin-comic` | 漫画主插件（HOST），内置 Mihon 源兼容层 |
+| `plugin-comic` | 漫画主插件（HOST）：Mihon 源兼容层 + Venera JS 源（QuickJS）+ 官方源仓库 + 源登录 + 新版阅读器 |
 | `plugin-novel` | 小说主插件（HOST），Legado 书源规则引擎 |
 | `plugin-video-zero` | 影视主插件（HOST），CatVod / hipy Python 源适配；依赖内置 Python 运行时服务 |
 | `pyramid` | 归零box Python 层的明文重建源码，供 `runtime-python` 通过 Chaquopy 引入 |
@@ -246,7 +246,7 @@ DockBox/
 ├── app/                  宿主：Compose UI + PluginBootstrap（SAF 导入）
 ├── runtime-python/       内置运行时服务：Chaquopy CPython 3.11 + pyc + Python 桥接
 ├── pyramid/              归零box Python 明文重建源码
-├── plugin-comic/         漫画主插件 + eu.kanade.tachiyomi.* 兼容层
+├── plugin-comic/         漫画主插件：Mihon 兼容层 + Venera JS 源 + eu.kanade.tachiyomi.*
 ├── plugin-novel/         小说主插件 + Legado 基础规则
 ├── plugin-video-zero/    影视主插件（CatVod / hipy，依赖内置 Python 运行时服务）
 ├── plugin-test-filter/   示例子插件（APK 形态的 DEX 插件）
@@ -265,7 +265,10 @@ DockBox/
 - ✅ App 内 SAF 导入 `.sasap` / `.zip`
 - ✅ 内容消费层：发现 / 搜索 / 源导入 / 详情 / 图片·文本·视频·Web 查看器
 - ✅ 内置运行时服务：Chaquopy CPython 独立为 `runtime-python`，供 `host.video` 使用
-- ⬜ 真实 Mihon 源 APK 兼容性验证
+- ✅ Venera JS 源引擎：QuickJS + 官方源仓库（`venera-configs`）、源设置与登录（密码 / Cookie / 网页）
+- ✅ Mihon 源设置偏好持久化 + 网页登录 Cookie 同步（`MihonCookieStore`）
+- ✅ 新版漫画阅读器：纵向 / 左翻 / 右翻、缩放、点击与音量键翻页、进度条、邻页预加载、章节切换
+- ⬜ 真实 Mihon 源 APK / Venera 源真机验证
 - ⬜ 批量导入（父插件 + 子插件一个包）
 - ⬜ 影视主插件真实源验证（CatVod / hipy）
 - ⬜ 小说（Legado @js 规则）/ 音乐（洛雪 ES module）

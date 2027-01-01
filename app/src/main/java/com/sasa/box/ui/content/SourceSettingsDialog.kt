@@ -386,7 +386,7 @@ private fun AccountSection(
                     },
                     modifier = Modifier.weight(1f),
                 )
-                if (account.loggedIn != false) {
+                if (account.loggedIn == true) {
                     TextButton(
                         enabled = !busy,
                         onClick = onLogout,

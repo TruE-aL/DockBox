@@ -391,7 +391,8 @@ class MihonSourceAdapter(
             persistedSourcePreferences(source.id).getBoolean(LOGIN_FLAG, false)
         }.getOrDefault(false)
         SourceAccountState(
-            loggedIn = loggedIn,
+            // Mihon 扩展的登录态由扩展自己管理，这里只反映网页登录是否同步过 Cookie
+            loggedIn = if (loggedIn) true else null,
             methods = listOf(SourceLoginMethod.WEBVIEW),
             webLoginUrl = baseUrl,
         )
