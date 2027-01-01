@@ -3,7 +3,7 @@
 > 本文件面向所有接手本仓库的 AI agent 与人类开发者。
 > 读它只需要 10 分钟，但能省掉你半天踩坑。
 >
-> **最后更新**：2026-10-29（清理遗留测试、空模块与签名材料）
+> **最后更新**：2027-01-01（同步文档与实现：导入格式、运行时描述、枚举与用例数）
 
 ---
 
@@ -49,12 +49,14 @@
 │           └── network/NetworkHelper.kt
 │
 ├── plugin-novel/         小说主插件（Legado 基础规则）
-├── plugin-video-zero/    影视主插件（HOST）：CatVod / hipy 源适配，依赖内置 Python 运行时服务
-├── runtime-python/       ⭐ 内置运行时服务：Chaquopy CPython 3.11 + pyc 资源 + Python 桥接
+├── plugin-video-zero/    影视主插件（HOST）：CatVod / hipy 源适配，依赖侧载 Python 运行时 APK
+├── runtime-python-api/   轻量契约：PythonRuntimeService + AIDL + JSON 编解码
+├── runtime-python/       ⭐ 独立侧载运行时 APK：Chaquopy CPython 3.11 + pyc + AIDL Service
 ├── pyramid/              归零box Python 层的明文重建源码（由 runtime-python 引入）
 ├── plugin-test-filter/   子插件（ADDON），用于验证 DEX 跨 classloader 装载
+├── plugin-test-host/     示例主插件（HOST），验证外部 DEX HOST 热插拔
 │
-├── sasa-kernel/src/test/ 内核单测（SasaKernelTest.kt，18 个用例）
+├── sasa-kernel/src/test/ 内核单测（SasaKernelTest.kt，20 个用例）
 │
 ├── app/                  ⭐ 宿主：单 Activity + Compose
 │   └── src/main/java/com/sasa/box/
@@ -85,9 +87,10 @@
 ### 2.1 依赖方向（不可逆）
 
 ```
-app  ──→  plugin-comic  ──→  sasa-kernel
- │                              ↑
- └──────────────────────────────┘
+app  ──→  plugin-novel / plugin-video-zero  ──→  sasa-kernel
+ │                                                  ↑
+ └──────────────────────────────────────────────────┘
+（plugin-comic、plugin-test-filter 等外部插件经 DexClassLoader 加载，同样只依赖内核）
 ```
 
 - **`sasa-kernel` 绝对不能依赖 `app`**。这是它可独立发布为 AAR 的前提。
@@ -98,7 +101,7 @@ app  ──→  plugin-comic  ──→  sasa-kernel
 
 | 插件形态 | 声明方式 | 判据 |
 |---|---|---|
-| 编译期内置（如 `plugin-comic` 由 app 直接引用） | `implementation(project(":sasa-kernel"))` | 不经过 `DexClassLoader` |
+| 编译期内置（如 `plugin-novel` / `plugin-video-zero` 由 app 直接引用） | `implementation(project(":sasa-kernel"))` | 不经过 `DexClassLoader` |
 | 运行时动态装载（如 `plugin-test-filter` 的 APK） | `compileOnly(project(":sasa-kernel"))` | **经过 `DexClassLoader`** |
 
 **判据只有一条：是否经 `DexClassLoader` 加载。** 是则必须 `compileOnly`，否则宿主和插件里会出现两份 `SasaPlugin` 类，`is` 判断失败。
@@ -290,8 +293,8 @@ kernel.sourcesOf(ContentType.VIDEO)
 
 ### 3.4 枚举取值
 
-- `ContentType`: `VIDEO` `COMIC` `NOVEL` `MUSIC`
-- `Capability`: `LIVE` `HOME` `CATEGORY` `SEARCH` `DETAIL` `CHAPTERS` `CONTENT` `FILTER` `LOGIN` `COMMENT` `SUBSCRIBE`
+- `ContentType`: `VIDEO` `COMIC` `NOVEL` `MUSIC` `LIVE`
+- `Capability`: `HOME` `CATEGORY` `SEARCH` `DETAIL` `CHAPTERS` `CONTENT` `FILTER` `LOGIN` `COMMENT` `SUBSCRIBE`
 
 ---
 
@@ -492,19 +495,19 @@ CatVod 解析要点：`vod_play_from` / `vod_play_url` 用 `$$$` 分隔线路、
 
 | 项 | 状态 |
 |---|---|
-| `:sasa-kernel` 内核模块 | ✅ 10 个文件，编译通过 |
-| 内核定向单测 `:sasa-kernel:testDebugUnitTest` | ✅ 17 个用例：清单校验、父子拓扑、嵌套扩展点、`maxBindings`、回滚、环检测 |
+| `:sasa-kernel` 内核模块 | ✅ 12 个文件，编译通过 |
+| 内核定向单测 `:sasa-kernel:testDebugUnitTest` | ✅ 20 个用例：清单校验、父子拓扑、嵌套扩展点、`maxBindings`、回滚、环检测 |
 | 两阶段安装（预检 + 提交，失败回滚） | ✅ 单插件失败不污染其他插件 |
 | App 内 SAF 导入 `.sasap` / `.zip` | ✅ 串行化导入 + 拒绝同 id 覆盖 + 失败清理 |
 | DockBox 品牌化 | ✅ 应用名 / APK 名 / CI 产物 / 文档；包名 `com.sasa.box` 保持不变 |
-| Compose 主题（工业纸张 + 锈红） | ✅ 去掉动态取色，衬线标题 + 等宽标签 |
+| Compose 主题（Material You + 红色种子） | ✅ Android 12+ 壁纸取色，低版本用红色种子生成调色板；支持纯黑；系统默认字体 |
 | 树形插件模型（`parentId` + `extensionPointId`） | ✅ 含拓扑排序、级联卸载 |
-| `DexPluginLoader` + `PluginInstaller` | ✅ 支持 zip/sasap/dex/APK |
-| `plugin-comic` + Mihon 兼容层 | ✅ 编译通过，**未用真实源 APK 验证** |
+| `DexPluginLoader` + `PluginInstaller` | ✅ `PluginInstaller` 支持 `.sasap` / `.zip` / 裸 `.dex`；`DexPluginLoader` 读 `classes.dex` 或包内 `plugin.apk`；SAF 导入仅放行 `.sasap` / `.zip` |
+| `plugin-comic` + Mihon 兼容层 | ✅ 编译通过，以 `.sasap` 分发（不内置进主 APK），**未用真实源 APK 验证** |
 | `plugin-test-filter`（APK 形态） | ✅ 产出，真机装载成功并挂载到 `host.comic/content.filter` |
 | 真机 DEX 插件链路 | ✅ Android 15 / SDK 35 上验证通过，详见下方 |
 | 清空 AVBox 业务代码 | ✅ 499 个 Kotlin 文件已删，备份在 `backup-avbox-full` |
-| UI 骨架 | ✅ 底部导航由已装 HOST 动态生成；宽屏 NavigationRail，手机 NavigationBar |
+| UI 骨架 | ✅ 导航由已装 HOST 动态生成；抽屉 + 底部 NavigationBar |
 | 分仓库准备 | ✅ 内核可发 GitHub Packages，见 `docs/PluginRepo.md` |
 | 自动发 Release | ✅ tag `nightly`，已验证 |
 | ARM 本地构建 | ✅ `build-local.sh`，4m10s |

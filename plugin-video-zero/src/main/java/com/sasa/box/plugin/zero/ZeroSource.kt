@@ -34,7 +34,7 @@ import okhttp3.OkHttpClient
  *   playerContent      → {"parse":0,"playUrl":"...","header":{...}}
  *
  * 本类负责在 CatVod 的 JSON 和内核的强类型模型之间转换。
- * **不碰 Python**，只通过宿主内置运行时服务 [PythonRuntimeService] 调用。
+ * **不碰 Python**，只通过宿主注册的运行时服务 [PythonRuntimeService] 调用。
  */
 class ZeroSource(
     private val key: String,

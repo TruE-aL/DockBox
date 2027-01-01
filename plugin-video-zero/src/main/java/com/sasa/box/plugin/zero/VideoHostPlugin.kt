@@ -20,12 +20,12 @@ import okhttp3.OkHttpClient
  *
  *   host.comic   → Mihon 源 APK   （DexClassLoader + eu.kanade.tachiyomi.* 兼容层）
  *   host.novel   → Legado 书源 JSON（规则引擎，纯 Kotlin）
- *   host.video   → hipy / CatVod Python 源（宿主内置 Python 运行时服务）
+ *   host.video   → hipy / CatVod Python 源（独立侧载的 Python 运行时 APK）
  *
  * 架构边界
  * ────────
- * CPython / Chaquopy 不在本模块里：它是宿主编译期内置的**运行时服务**
- * （`:runtime-python`），通过 `PluginContext.runtime("python")` 获取。
+ * CPython / Chaquopy 不在本模块里：它是独立侧载的**运行时 APK**
+ * （`:runtime-python`，同签名、AIDL Service），通过 `PluginContext.runtime("python")` 获取。
  * 本插件只做「CatVod 协议 ↔ 内核模型」的适配，入口类保持无参构造，
  * 方便未来以 DEX 插件形态热插拔。
  */
@@ -38,7 +38,7 @@ class VideoHostPlugin : HostPlugin {
         kind = PluginKind.HOST,
         contentType = ContentType.VIDEO,
         description = "影视。支持 CatVod / hipy 的 Python 源（归零box 生态），" +
-            "依赖宿主内置的 Python 运行时服务（编译期打包，不可卸载）。",
+            "依赖独立侧载的 Python 运行时 APK（同签名，按需启动）。",
         author = "DockBox",
         engine = "builtin",
         extensionPoints = StandardExtensions.ALL,
@@ -56,13 +56,13 @@ class VideoHostPlugin : HostPlugin {
     override fun onInstall(context: PluginContext) {
         this.context = context
         val runtime = context.runtime(PythonRuntimeService.RUNTIME_ID) as? PythonRuntimeService
-            ?: error("缺少内置 Python 运行时服务：${PythonRuntimeService.RUNTIME_ID}")
+            ?: error("缺少 Python 运行时服务：${PythonRuntimeService.RUNTIME_ID}")
         pythonRuntime = runtime
         val sourceFactory = ZeroSourceFactory(runtime, http)
         factory = sourceFactory
         factories = listOf(sourceFactory)
         context.registerSourceFactory(sourceFactory)
-        context.log(manifest.id, "影视主插件已安装（依赖内置 Python 运行时服务，按需启动）")
+        context.log(manifest.id, "影视主插件已安装（依赖侧载 Python 运行时 APK，按需启动）")
     }
 
     override fun onEnable() {
@@ -84,15 +84,15 @@ class VideoHostPlugin : HostPlugin {
     }
 
     /**
-     * 启动内置 Python 运行时并自检。
+     * 启动 Python 运行时并自检。
      *
      * 供 UI 的「插件详情 → 自检」按钮调用。返回人类可读的报告。
      */
     fun selfCheck(): String {
-        val runtime = pythonRuntime ?: return "内置 Python 运行时服务未就绪"
+        val runtime = pythonRuntime ?: return "Python 运行时服务未就绪"
         val setup = runtime.start()
         return buildString {
-            appendLine("=== 内置 Python 运行时服务 ===")
+            appendLine("=== Python 运行时服务 ===")
             appendLine("就绪: ${setup.ok}")
             if (setup.ok) {
                 appendLine("Python: ${setup.pythonVersion}")
@@ -123,7 +123,7 @@ class VideoHostPlugin : HostPlugin {
         ext: String? = null,
     ): PythonRuntimeService.Result<String> {
         val runtime = pythonRuntime
-            ?: return PythonRuntimeService.Result(false, error = "内置 Python 运行时服务未就绪")
+            ?: return PythonRuntimeService.Result(false, error = "Python 运行时服务未就绪")
         val setup = runtime.start()
         if (!setup.ok) {
             return PythonRuntimeService.Result(false, error = "Python 启动失败: ${setup.error}")

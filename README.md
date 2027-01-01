@@ -15,9 +15,10 @@
 > 声明自己的扩展点，所以「子插件的子插件」天然成立。
 
 ```
-app ──→ plugin-comic ──→ sasa-kernel
- │                            ↑
- └────────────────────────────┘
+app ──→ plugin-novel / plugin-video-zero ──→ sasa-kernel
+ │                                                ↑
+ └────────────────────────────────────────────────┘
+plugin-comic 等外部插件经 DexClassLoader 加载，同样只依赖 sasa-kernel
 ```
 
 | 模块 | 角色 |
@@ -28,7 +29,7 @@ app ──→ plugin-comic ──→ sasa-kernel
 | `runtime-python` | **独立侧载运行时 APK**：唯一应用 Chaquopy 的模块（CPython 3.11 + pyc），通过 AIDL Service 向主 App 提供能力 |
 | `plugin-comic` | 漫画主插件（HOST），内置 Mihon 源兼容层 |
 | `plugin-novel` | 小说主插件（HOST），Legado 书源规则引擎 |
-| `plugin-video-zero` | 影视主插件（HOST），CatVod / hipy Python 源适配；依赖内置 Python 运行时服务 |
+| `plugin-video-zero` | 影视主插件（HOST），CatVod / hipy Python 源适配；依赖独立侧载的 Python 运行时 APK |
 | `pyramid` | 归零box Python 层的明文重建源码，供 `runtime-python` 通过 Chaquopy 引入 |
 | `plugin-test-filter` | 子插件（ADDON），验证 DEX 跨 classloader 装载 |
 
@@ -123,12 +124,15 @@ host.video                              HOST
 
 ## 插件包格式
 
-外部导入支持两种文件，用 SAF 选择器导入，内核串行处理、失败自动清理：
+外部导入目前只接受两种文件，用 SAF 选择器导入，内核串行处理、失败自动清理：
 
 | 扩展名 | 内容 |
 |---|---|
-| `.sasap` | `plugin.json` + 资源 |
-| `.zip` / `.dex` / `.apk` | 按 `plugin.json` 的 `engine` 解释；`.apk` 直接当作 DEX 容器读 `classes*.dex` |
+| `.sasap` | `plugin.json` + 资源（通常是 `plugin.apk`） |
+| `.zip` | 包根目录必须有 `plugin.json`，可带 `plugin.apk` 或 `classes.dex` |
+
+> SAF 导入入口只放行 `.sasap` / `.zip`（裸 `.dex` / `.apk` 不接受）。
+> 包内的 `plugin.apk` 会被 `DexPluginLoader` 当作 DEX 容器读取。
 
 `plugin.json` 最小示例（子插件）：
 
@@ -219,11 +223,14 @@ https://github.com/TruE-aL/DockBox/releases/tag/nightly
 ## 测试
 
 ```bash
-# 内核：清单反序列化、父子拓扑、契约校验、maxBindings、失败回滚
+# 内核：清单反序列化、父子拓扑、契约校验、maxBindings、失败回滚（20 个用例）
 ./gradlew :sasa-kernel:testDebugUnitTest
 
 # 漫画插件的 Mihon 适配层（含 content.filter 调用链）
 ./gradlew :plugin-comic:testDebugUnitTest
+
+# 小说插件的 Legado 规则校验
+./gradlew :plugin-novel:testDebugUnitTest
 ```
 
 AVBox 时代的遗留测试已清理。优先按上面的模块粒度运行；需要检查全量
@@ -244,12 +251,14 @@ DockBox/
 │       ├── loader/           DexPluginLoader / PluginInstaller
 │       └── SasaKernel.kt     注册中心：拓扑安装、扩展点查询、级联卸载
 ├── app/                  宿主：Compose UI + PluginBootstrap（SAF 导入）
-├── runtime-python/       内置运行时服务：Chaquopy CPython 3.11 + pyc + Python 桥接
+├── runtime-python-api/   Python 运行时契约：接口 + AIDL + JSON 编解码
+├── runtime-python/       独立侧载运行时 APK：Chaquopy CPython 3.11 + pyc + AIDL Service
 ├── pyramid/              归零box Python 明文重建源码
 ├── plugin-comic/         漫画主插件 + eu.kanade.tachiyomi.* 兼容层
 ├── plugin-novel/         小说主插件 + Legado 基础规则
-├── plugin-video-zero/    影视主插件（CatVod / hipy，依赖内置 Python 运行时服务）
+├── plugin-video-zero/    影视主插件（CatVod / hipy，依赖侧载 Python 运行时 APK）
 ├── plugin-test-filter/   示例子插件（APK 形态的 DEX 插件）
+├── plugin-test-host/     示例主插件（验证外部 DEX HOST 热插拔）
 ├── docs/PluginRepo.md    分仓库 / 插件市场方案
 ├── build-local.sh        Termux 原生构建脚本
 └── .github/workflows/    build.yml / publish-kernel.yml
@@ -264,7 +273,7 @@ DockBox/
 - ✅ 内容过滤扩展点接入 Mihon 取图链路
 - ✅ App 内 SAF 导入 `.sasap` / `.zip`
 - ✅ 内容消费层：发现 / 搜索 / 源导入 / 详情 / 图片·文本·视频·Web 查看器
-- ✅ 内置运行时服务：Chaquopy CPython 独立为 `runtime-python`，供 `host.video` 使用
+- ✅ 运行时服务拆分为独立侧载 APK：Chaquopy CPython 独立为 `runtime-python`，供 `host.video` 使用
 - ⬜ 真实 Mihon 源 APK 兼容性验证
 - ⬜ 批量导入（父插件 + 子插件一个包）
 - ⬜ 影视主插件真实源验证（CatVod / hipy）
