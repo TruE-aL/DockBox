@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.network
 
+import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
+import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
+import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -9,8 +12,11 @@ import java.util.concurrent.TimeUnit
 /**
  * 兼容层的最小网络服务。
  *
- * 扩展通过 `HttpSource.network` / `HttpSource.client` 取网络客户端，
- * 只需要 OkHttpClient + 默认 UA，不依赖 Mihon 的 Injekt / DoH 配置。
+ * 扩展通过 `HttpSource.network` / `HttpSource.client` 取网络客户端。
+ * 注意：现代扩展会检查默认 client 里必须包含以下三个同名拦截器：
+ * UncaughtExceptionInterceptor / UserAgentInterceptor / CloudflareInterceptor，
+ * 缺少会直接拒绝工作；同时不能预置 BrotliInterceptor / IgnoreGzipInterceptor
+ * （扩展会自行添加压缩拦截器）。
  */
 class NetworkHelper {
 
@@ -34,14 +40,9 @@ class NetworkHelper {
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(2, TimeUnit.MINUTES)
-            .addInterceptor { chain ->
-                val request = chain.request()
-                val builder = request.newBuilder()
-                if (request.header("User-Agent") == null) {
-                    builder.header("User-Agent", defaultUserAgentProvider())
-                }
-                chain.proceed(builder.build())
-            }
+            .addInterceptor(UncaughtExceptionInterceptor())
+            .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
+            .addInterceptor(CloudflareInterceptor())
             .build()
     }
 

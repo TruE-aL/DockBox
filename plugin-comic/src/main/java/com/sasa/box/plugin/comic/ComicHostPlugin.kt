@@ -33,7 +33,7 @@ class ComicHostPlugin : HostPlugin {
     override val manifest = PluginManifest(
         id = "host.comic",
         name = "漫画",
-        version = "1.2.0",
+        version = "1.3.0",
         kind = PluginKind.HOST,
         contentType = ContentType.COMIC,
         description = "漫画阅读。内置 Mihon 扩展仓库与网络导入，支持 Mihon 源 APK 与 Legado 漫画源。",
