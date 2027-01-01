@@ -30,8 +30,13 @@ import com.sasa.box.plugin.novel.legado.LegadoExploreKind
 import com.sasa.box.plugin.novel.legado.LegadoSourceRuntime
 import com.sasa.box.plugin.novel.legado.LegadoWebBook
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Locale
+
+private val CONTENT_BLOCK_TAG = Regex("(?i)<(?:br|p|div|h[1-6]|li|ul|ol|tr|td|section|article)\\b")
+private val CONTENT_LINE_BREAK = Regex("\\r?\\n")
 
 class NovelHostPlugin : HostPlugin, HostContentViewProvider {
     override val manifest = PluginManifest(
@@ -134,6 +139,8 @@ private class LegadoNovelSource(
 ) : ContentSource {
     private val runtime = LegadoSourceRuntime(pluginContext, config)
     private val webBook = LegadoWebBook(runtime)
+    // LegadoSourceRuntime 内部使用多个 HashMap 保存书籍/章节/缓存状态，单源调用需要串行化
+    private val lock = Mutex()
 
     override val id: String = "legado:" + stableId(config.bookSourceUrl + config.bookSourceName)
     override val name: String = config.bookSourceName
@@ -162,7 +169,7 @@ private class LegadoNovelSource(
     )
 
     override suspend fun home(): List<MediaItem> = withContext(Dispatchers.IO) {
-        webBook.homeItems().map { it.copy(sourceId = id) }
+        lock.withLock { webBook.homeItems().map { it.copy(sourceId = id) } }
     }
 
     override suspend fun category(
@@ -170,92 +177,113 @@ private class LegadoNovelSource(
         page: Int,
         filter: Map<String, String>,
     ): PagedResult<MediaItem> = withContext(Dispatchers.IO) {
-        val items = webBook.exploreById(categoryId, page, filter)
-            .map { it.copy(sourceId = id) }
-        PagedResult(items, page, items.isNotEmpty())
+        lock.withLock {
+            val items = webBook.exploreById(categoryId, page, filter)
+                .map { it.copy(sourceId = id) }
+            PagedResult(items, page, items.isNotEmpty())
+        }
     }
 
     override suspend fun filters(): List<Filter> = withContext(Dispatchers.IO) {
-        webBook.exploreKinds()
-            .filter {
-                it.type.equals(LegadoExploreKind.TYPE_TEXT, true) ||
-                    it.type.equals(LegadoExploreKind.TYPE_SELECT, true) ||
-                    it.type.equals(LegadoExploreKind.TYPE_TOGGLE, true)
-            }
-            .map { kind ->
-                val values = if (kind.chars.isEmpty()) {
-                    listOfNotNull(kind.default?.takeIf { it.isNotBlank() }?.let { FilterValue(it, it) })
-                } else {
-                    kind.chars.map { raw -> FilterValue(value = raw, name = raw) }
+        lock.withLock {
+            webBook.exploreKinds()
+                .filter {
+                    it.type.equals(LegadoExploreKind.TYPE_TEXT, true) ||
+                        it.type.equals(LegadoExploreKind.TYPE_SELECT, true) ||
+                        it.type.equals(LegadoExploreKind.TYPE_TOGGLE, true)
                 }
-                Filter(key = kind.title, name = kind.title, values = values)
-            }
+                .map { kind ->
+                    val values = if (kind.chars.isEmpty()) {
+                        listOfNotNull(
+                            kind.default?.takeIf { it.isNotBlank() }?.let { FilterValue(it, it) },
+                        )
+                    } else {
+                        kind.chars.map { raw -> FilterValue(value = raw, name = raw) }
+                    }
+                    Filter(key = kind.title, name = kind.title, values = values)
+                }
+        }
     }
 
     override suspend fun search(query: String, page: Int): PagedResult<MediaItem> =
         withContext(Dispatchers.IO) {
-            val (items, hasMore) = webBook.search(query, page)
-            PagedResult(
-                items = items.map { it.copy(sourceId = id) },
-                page = page,
-                hasMore = hasMore,
-            )
+            lock.withLock {
+                val (items, hasMore) = webBook.search(query, page)
+                PagedResult(
+                    items = items.map { it.copy(sourceId = id) },
+                    page = page,
+                    hasMore = hasMore,
+                )
+            }
         }
 
     override suspend fun detail(itemId: String): MediaDetail? = withContext(Dispatchers.IO) {
-        val book = webBook.detail(itemId) ?: return@withContext null
-        val title = book.name.ifBlank { book.bookUrl }
-        if (title.isBlank()) return@withContext null
-        val item = MediaItem(
-            id = book.bookUrl,
-            title = title,
-            cover = book.coverUrl?.takeIf { it.isNotBlank() },
-            subtitle = book.author.takeIf { it.isNotBlank() },
-            description = book.intro.takeIf { it.isNotBlank() },
-            tags = splitTags(book.kind),
-            sourceId = id,
-        )
-        MediaDetail(
-            item = item,
-            metadata = buildMap {
-                if (book.author.isNotBlank()) put("作者", book.author)
-                if (book.kind.isNotBlank()) put("类型", book.kind)
-                if (book.latestChapterTitle.isNotBlank()) put("最新章节", book.latestChapterTitle)
-                if (book.wordCount.isNotBlank()) put("字数", book.wordCount)
-                if (config.bookSourceName.isNotBlank()) put("书源", config.bookSourceName)
-            },
-        )
-    }
-
-    override suspend fun chapters(itemId: String): List<Chapter> = withContext(Dispatchers.IO) {
-        val list = webBook.chapters(itemId)
-        var currentGroup: String? = null
-        list.mapNotNull { chapter ->
-            if (chapter.isVolume) {
-                currentGroup = chapter.title
-                return@mapNotNull null
-            }
-            Chapter(
-                id = chapter.url,
-                title = chapter.title,
-                order = chapter.index,
-                group = currentGroup,
-                extra = buildMap {
-                    if (chapter.tag.isNotBlank()) put("tag", chapter.tag)
-                    if (chapter.isVip) put("vip", "true")
-                    if (chapter.isPay) put("pay", "true")
+        lock.withLock {
+            val book = webBook.detail(itemId) ?: return@withLock null
+            val title = book.name.ifBlank { book.bookUrl }
+            if (title.isBlank()) return@withLock null
+            val item = MediaItem(
+                id = book.bookUrl,
+                title = title,
+                cover = book.coverUrl?.takeIf { it.isNotBlank() },
+                subtitle = book.author.takeIf { it.isNotBlank() },
+                description = book.intro.takeIf { it.isNotBlank() },
+                tags = splitTags(book.kind),
+                sourceId = id,
+            )
+            MediaDetail(
+                item = item,
+                metadata = buildMap {
+                    if (book.author.isNotBlank()) put("作者", book.author)
+                    if (book.kind.isNotBlank()) put("类型", book.kind)
+                    if (book.latestChapterTitle.isNotBlank()) put("最新章节", book.latestChapterTitle)
+                    if (book.wordCount.isNotBlank()) put("字数", book.wordCount)
+                    if (config.bookSourceName.isNotBlank()) put("书源", config.bookSourceName)
                 },
             )
         }
     }
 
+    override suspend fun chapters(itemId: String): List<Chapter> = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val list = webBook.chapters(itemId)
+            var currentGroup: String? = null
+            list.mapNotNull { chapter ->
+                if (chapter.isVolume) {
+                    currentGroup = chapter.title
+                    return@mapNotNull null
+                }
+                Chapter(
+                    id = chapter.url,
+                    title = chapter.title,
+                    order = chapter.index,
+                    group = currentGroup,
+                    extra = buildMap {
+                        if (chapter.tag.isNotBlank()) put("tag", chapter.tag)
+                        if (chapter.isVip) put("vip", "true")
+                        if (chapter.isPay) put("pay", "true")
+                    },
+                )
+            }
+        }
+    }
+
     override suspend fun content(itemId: String, chapterId: String): ContentPayload =
         withContext(Dispatchers.IO) {
-            val result = webBook.content(itemId, chapterId)
-            if (result.content.isBlank()) {
-                ContentPayload.Empty
-            } else {
-                ContentPayload.Text(content = result.content, isHtml = true)
+            lock.withLock {
+                val result = webBook.content(itemId, chapterId)
+                if (result.content.isBlank()) {
+                    ContentPayload.Empty
+                } else {
+                    // Legado 正文经 HtmlFormatter 去标签后只保留文本换行与 <img>，
+                    // 直接当 HTML 渲染会把换行折叠，需要显式转成 <br>。
+                    val content = if (CONTENT_BLOCK_TAG.containsMatchIn(result.content)) {
+                        result.content
+                    } else {
+                        result.content.replace(CONTENT_LINE_BREAK, "<br>")
+                    }
+                    ContentPayload.Text(content = content, isHtml = true)
+                }
             }
         }
 

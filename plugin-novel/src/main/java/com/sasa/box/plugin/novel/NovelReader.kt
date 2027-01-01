@@ -270,17 +270,22 @@ internal class NovelReaderView(
     }
 
     private fun prefetchNeighbors() {
-        listOf(currentIndex + 1, currentIndex - 1).forEach { index ->
-            val chapter = request.chapters.getOrNull(index) ?: return@forEach
-            if (cache.containsKey(chapter.id) || !prefetching.add(chapter.id)) return@forEach
-            scope.launch {
-                val payload = runCatching {
-                    withContext(Dispatchers.IO) {
-                        request.source.content(request.item.id, chapter.id)
-                    }
-                }.getOrNull()
-                if (payload is ContentPayload.Text) cache[chapter.id] = payload
-                prefetching.remove(chapter.id)
+        val targets = listOf(currentIndex + 1, currentIndex - 1)
+            .mapNotNull { request.chapters.getOrNull(it) }
+            .filter { !cache.containsKey(it.id) && prefetching.add(it.id) }
+        if (targets.isEmpty()) return
+        scope.launch {
+            try {
+                targets.forEach { chapter ->
+                    val payload = runCatching {
+                        withContext(Dispatchers.IO) {
+                            request.source.content(request.item.id, chapter.id)
+                        }
+                    }.getOrNull()
+                    if (payload is ContentPayload.Text) cache[chapter.id] = payload
+                }
+            } finally {
+                targets.forEach { prefetching.remove(it.id) }
             }
         }
     }

@@ -12,7 +12,7 @@ import java.nio.charset.Charset
  * 通过 [PluginContext] 配置键做轻量持久化，重启后恢复书源变量 / Cookie / 缓存 / 发现页状态。
  */
 class LegadoSourceRuntime(
-    val pluginContext: PluginContext,
+    private val pluginContext: PluginContext,
     val source: LegadoBookSource,
 ) {
     private val hash: String = LegadoEncoding.md5(source.bookSourceUrl + "|" + source.bookSourceName)

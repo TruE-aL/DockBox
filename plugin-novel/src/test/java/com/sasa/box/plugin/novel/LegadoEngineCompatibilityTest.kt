@@ -578,6 +578,33 @@ class LegadoEngineCompatibilityTest {
         assertTrue(req.headers["cookie"].orEmpty().contains("sid=abc"))
     }
 
+    @Test
+    fun `js cannot access host runtime or plugin context`() = runBlocking {
+        start { req ->
+            when {
+                req.path.startsWith("/chapter/1") -> TestServer.Response(
+                    body = """<div id="content">正常正文</div>""",
+                )
+
+                else -> TestServer.Response(404, "not found")
+            }
+        }
+        val raw = sourceJson(
+            searchUrl = "/s?k={{key}}",
+            ruleToc = mapOf(
+                "chapterList" to "ul.ch li",
+                "chapterName" to "a@text",
+                "chapterUrl" to "a@href",
+            ),
+            ruleContent = mapOf(
+                "content" to "@js:'' + java.setContent('x').getRuntime()",
+            ),
+        )
+        val source = LegadoSourceFactory(FakePluginContext()).createAll(raw).single()
+        val payload = source.content("$baseUrl/book/1", "$baseUrl/chapter/1")
+        assertTrue(payload == ContentPayload.Empty)
+    }
+
     // ---------------- 测试 HTTP 服务 ----------------
 
     private class TestServer(private val handler: (Request) -> Response) {

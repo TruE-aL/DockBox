@@ -13,7 +13,7 @@ import org.mozilla.javascript.NativeObject
 class LegadoAnalyzeRule(
     var ruleData: LegadoRuleData? = null,
     val source: LegadoBookSource? = null,
-    val runtime: LegadoSourceRuntime? = null,
+    private val runtime: LegadoSourceRuntime? = null,
     var preUpdateJs: Boolean = false,
     var isFromBookInfo: Boolean = false,
 ) {
@@ -105,7 +105,8 @@ class LegadoAnalyzeRule(
                 putRule(sourceRule.putMap)
                 sourceRule.makeUpRule(result)
                 result = when {
-                    sourceRule.mode == Mode.Js -> evalJS(sourceRule.rule, result)
+                    sourceRule.mode == Mode.Js || sourceRule.mode == Mode.WebJs ->
+                        evalJS(sourceRule.rule, result)
                     sourceRule.mode == Mode.Json -> getAnalyzeByJSonPath(result).getStringList(sourceRule.rule)
                     sourceRule.getParamSize() > 1 -> sourceRule.rule
                     else -> (result as Map<*, *>)[sourceRule.rule]?.toString()
@@ -125,7 +126,7 @@ class LegadoAnalyzeRule(
                     val rule = sourceRule.rule
                     if (rule.isNotEmpty()) {
                         result = when (sourceRule.mode) {
-                            Mode.WebJs -> ""
+                            Mode.WebJs -> evalJS(rule, result)
                             Mode.Js -> evalJS(rule, result)
                             Mode.Json -> getAnalyzeByJSonPath(result).getStringList(rule)
                             Mode.XPath -> getAnalyzeByXPath(result).getStringList(rule)
@@ -195,7 +196,8 @@ class LegadoAnalyzeRule(
                 putRule(sourceRule.putMap)
                 sourceRule.makeUpRule(result)
                 result = when {
-                    sourceRule.mode == Mode.Js -> evalJS(sourceRule.rule, result)
+                    sourceRule.mode == Mode.Js || sourceRule.mode == Mode.WebJs ->
+                        evalJS(sourceRule.rule, result)
                     sourceRule.mode == Mode.Json -> getAnalyzeByJSonPath(result).getString(sourceRule.rule)
                     sourceRule.getParamSize() > 1 -> sourceRule.rule
                     else -> (result as Map<*, *>)[sourceRule.rule]?.toString()
@@ -208,7 +210,7 @@ class LegadoAnalyzeRule(
                     val rule = sourceRule.rule
                     if (rule.isNotBlank() || sourceRule.replaceRegex.isEmpty()) {
                         result = when (sourceRule.mode) {
-                            Mode.WebJs -> ""
+                            Mode.WebJs -> evalJS(rule, result)
                             Mode.Js -> evalJS(rule, result)
                             Mode.Json -> getAnalyzeByJSonPath(result).getString(rule)
                             Mode.XPath -> getAnalyzeByXPath(result).getString(rule)
@@ -261,7 +263,7 @@ class LegadoAnalyzeRule(
                         rule.splitNotBlank("&&"),
                     )
 
-                    Mode.WebJs -> ""
+                    Mode.WebJs -> evalJS(rule, result)
                     Mode.Js -> evalJS(rule, result)
                     Mode.Json -> getAnalyzeByJSonPath(result).getObject(rule)
                     Mode.XPath -> getAnalyzeByXPath(result).getElements(rule)
@@ -291,7 +293,7 @@ class LegadoAnalyzeRule(
                         rule.splitNotBlank("&&"),
                     )
 
-                    Mode.WebJs -> emptyList<Any>()
+                    Mode.WebJs -> evalJS(rule, result)
                     Mode.Js -> evalJS(rule, result)
                     Mode.Json -> getAnalyzeByJSonPath(result).getList(rule)
                     Mode.XPath -> getAnalyzeByXPath(result).getElements(rule)

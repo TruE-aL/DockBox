@@ -25,6 +25,8 @@ class LegadoJsEngine(private val runtime: LegadoSourceRuntime) {
 
     fun eval(jsStr: String, bindings: Map<String, Any?>): Any? = synchronized(lock) {
         val cx = enterContext()
+        val previousDeadline = LegadoJsDeadline.current.get()
+        LegadoJsDeadline.current.set(System.nanoTime() + JS_TIMEOUT_NANOS)
         try {
             val top = ensureTopScope(cx)
             val base = ensureBaseScope(cx, top)
@@ -46,6 +48,11 @@ class LegadoJsEngine(private val runtime: LegadoSourceRuntime) {
             runtime.log("Legado JS 执行失败: ${e.message ?: e.javaClass.simpleName}")
             null
         } finally {
+            if (previousDeadline == null) {
+                LegadoJsDeadline.current.remove()
+            } else {
+                LegadoJsDeadline.current.set(previousDeadline)
+            }
             Context.exit()
         }
     }
@@ -125,6 +132,9 @@ class LegadoJsEngine(private val runtime: LegadoSourceRuntime) {
     }
 
     companion object {
+        /** 单次 JS 求值的最长时间，防止死循环卡住书源线程 */
+        private const val JS_TIMEOUT_NANOS = 8_000_000_000L
+
         private const val HELPERS_JS = """
             function get(key) { return java.get(key); }
             function put(key, value) { return java.put(key, value); }
@@ -144,11 +154,38 @@ class LegadoJsEngine(private val runtime: LegadoSourceRuntime) {
     }
 }
 
+/** 书源脚本允许接触的插件内部类；其余 com.sasa.box.* 一律不暴露。 */
+private val LEGADO_JS_ALLOWED_INTERNAL_CLASSES = setOf(
+    "com.sasa.box.plugin.novel.legado.LegadoJsApi",
+    "com.sasa.box.plugin.novel.legado.LegadoJsResponse",
+    "com.sasa.box.plugin.novel.legado.LegadoCookieApi",
+    "com.sasa.box.plugin.novel.legado.LegadoCacheApi",
+    "com.sasa.box.plugin.novel.legado.LegadoInfoMap",
+    "com.sasa.box.plugin.novel.legado.LegadoAnalyzeRule",
+    "com.sasa.box.plugin.novel.legado.LegadoBookSource",
+    "com.sasa.box.plugin.novel.legado.LegadoBook",
+    "com.sasa.box.plugin.novel.legado.LegadoChapter",
+    "com.sasa.box.plugin.novel.legado.LegadoRuleData",
+    "com.sasa.box.plugin.novel.legado.LegadoRuleDataImpl",
+    "com.sasa.box.plugin.novel.legado.LegadoJsUrl",
+    "com.sasa.box.plugin.novel.legado.LegadoSymmetricCrypto",
+    "com.sasa.box.plugin.novel.legado.LegadoAsymmetricCrypto",
+    "com.sasa.box.plugin.novel.legado.LegadoSign",
+    "com.sasa.box.plugin.novel.legado.LegadoSearchRule",
+    "com.sasa.box.plugin.novel.legado.LegadoExploreRule",
+    "com.sasa.box.plugin.novel.legado.LegadoBookInfoRule",
+    "com.sasa.box.plugin.novel.legado.LegadoTocRule",
+    "com.sasa.box.plugin.novel.legado.LegadoContentRule",
+    "com.sasa.box.plugin.novel.legado.LegadoExploreKind",
+)
+
 private object LegadoClassShutter : ClassShutter {
     private val blockedPrefixes = listOf(
         "java.lang.ClassLoader",
         "java.lang.Runtime",
         "java.lang.Process",
+        "java.lang.Thread",
+        "java.lang.ThreadGroup",
         "java.lang.reflect",
         "java.lang.invoke",
         "java.io.File",
@@ -164,22 +201,23 @@ private object LegadoClassShutter : ClassShutter {
         "java.nio.file",
         "java.security.AccessController",
         "java.net.URLClassLoader",
+        "java.util.ServiceLoader",
         "sun.",
         "com.sun.",
         "jdk.internal.",
         "dalvik.",
-        "android.content.Context",
-        "android.app.",
-        "android.os.",
+        "android.",
         "org.mozilla.",
         "okhttp3.",
         "okio.",
-        "com.sasa.box.kernel.",
+        "com.sasa.box.",
     )
     private val blockedExact = setOf("java.lang.Class")
 
     override fun visibleToScripts(fullClassName: String): Boolean {
+        if (fullClassName in LEGADO_JS_ALLOWED_INTERNAL_CLASSES) return true
         if (fullClassName in blockedExact) return false
+        if (fullClassName.startsWith("com.sasa.box.")) return false
         return blockedPrefixes.none { fullClassName == it || fullClassName.startsWith(it) }
     }
 }
@@ -213,7 +251,20 @@ private object LegadoWrapFactory : WrapFactory() {
             throw SecurityException("禁止访问类: ${javaClass.name}")
         }
         if (javaClass == System::class.java) {
-            return ProtectedNativeJavaClass(scope!!, javaClass, setOf("exit", "load", "loadLibrary"))
+            return ProtectedNativeJavaClass(
+                scope!!,
+                javaClass,
+                setOf(
+                    "exit",
+                    "load",
+                    "loadLibrary",
+                    "setSecurityManager",
+                    "setProperties",
+                    "setIn",
+                    "setOut",
+                    "setErr",
+                ),
+            )
         }
         return super.wrapJavaClass(cx, scope, javaClass)
     }
@@ -224,6 +275,8 @@ private object LegadoObjectVisibility {
         "java.lang.ClassLoader",
         "java.lang.Runtime",
         "java.lang.Process",
+        "java.lang.Thread",
+        "java.lang.ThreadGroup",
         "java.lang.reflect",
         "java.lang.invoke",
         "java.io.File",
@@ -239,18 +292,21 @@ private object LegadoObjectVisibility {
         "java.nio.file",
         "java.security.AccessController",
         "java.net.URLClassLoader",
+        "java.util.ServiceLoader",
         "sun.",
         "com.sun.",
         "jdk.internal.",
         "dalvik.",
-        "android.content.Context",
+        "android.",
         "org.mozilla.",
         "okhttp3.",
         "okio.",
     )
 
     fun visible(className: String): Boolean {
+        if (className in LEGADO_JS_ALLOWED_INTERNAL_CLASSES) return true
         if (className == "java.lang.Class") return false
+        if (className.startsWith("com.sasa.box.")) return false
         return blockedPrefixes.none { className == it || className.startsWith(it) }
     }
 }
@@ -296,4 +352,15 @@ private object LegadoContextFactory : ContextFactory() {
             super.hasFeature(cx, featureIndex)
         }
     }
+
+    override fun observeInstructionCount(cx: Context?, instructionCount: Int) {
+        val deadline = LegadoJsDeadline.current.get() ?: return
+        if (System.nanoTime() > deadline) {
+            throw Error("Legado JS 执行超时")
+        }
+    }
+}
+
+private object LegadoJsDeadline {
+    val current = ThreadLocal<Long>()
 }
