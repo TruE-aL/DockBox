@@ -100,14 +100,13 @@ dependencies {
     implementation(project(":sasa-kernel"))
     // Python 运行时服务契约（AIDL + 接口），实际运行时在独立侧载 APK 中
     implementation(project(":runtime-python-api"))
-    implementation(project(":plugin-novel"))
     implementation(project(":plugin-video-zero"))
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.gson)
-    // Mihon 扩展兼容层中必须由已安装宿主 APK 提供的能力：
-    // - jsoup 同时被内置小说插件使用
+    // 外部 DEX 插件经父 classloader 复用宿主能力：
+    // - jsoup 同时供漫画/小说插件使用
     // - androidx.preference 依赖宿主资源表，不能放进无资源的 DEX 插件
     // - QuickJS native 库不能从可写数据目录 dlopen，只能随已安装 APK 分发；
     //   漫画插件专属的 rxjava / serialization / brotli 等已移到 plugin-comic 自身
