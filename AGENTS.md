@@ -322,7 +322,7 @@ gh run watch <run-id>
 
 产物：
 - **Artifact**：Actions 页面 → `DockBox-debug`
-- **Release**：commit message 里写 `[release]`，或手动触发时勾选 `release`，会更新 tag `nightly` 的 Release
+- **Release**：**每次构建都自动更新** tag `nightly` 的 Release（含主 APK 与 Python 运行时 APK），不再依赖 `[release]` 标记
 
 固定下载链接（手机浏览器直接点）：
 ```

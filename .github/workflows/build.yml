@@ -100,25 +100,16 @@ jobs:
           retention-days: 30
 
       # ──────────────────────────────────────────────────────
-      # 自动发布到 Release
+      # 自动发布到 Release：每次构建都直接更新 nightly
       #
-      # 触发条件（满足任一）：
-      #   1. 手动触发并勾选 release=true
-      #   2. push 的 commit message 含 [release]
-      # 每次都更新同一个 tag `nightly`，避免刷出无数 tag。
+      # 不再检查 commit message 里的 [release]；
+      # 每次（push main / 手动触发）构建完成后都更新同一个 tag `nightly`。
       # ──────────────────────────────────────────────────────
       - name: Decide whether to release
         id: decide
         run: |
-          SHOULD="false"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.release }}" = "true" ]; then
-            SHOULD="true"
-          fi
-          if echo "${{ github.event.head_commit.message || '' }}" | grep -qi '\[release\]'; then
-            SHOULD="true"
-          fi
-          echo "should=$SHOULD" >> $GITHUB_OUTPUT
-          echo "是否发布 Release: $SHOULD"
+          echo "should=true" >> $GITHUB_OUTPUT
+          echo "每次构建自动发布 Release: true"
 
       - name: Generate release notes
         if: steps.decide.outputs.should == 'true'

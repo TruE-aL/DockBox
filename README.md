@@ -201,8 +201,7 @@ ssh operit 'cd /root/work/avbox && git pull --ff-only && ./gradlew   :sasa-kerne
 
 ### 云端 CI
 
-推送到 `main` 自动构建，产物见 Actions 的 `DockBox-debug`；
-commit message 里写 `[release]`（或手动触发勾选 release）会更新 tag `nightly` 的 Release：
+推送到 `main` 自动构建，每次构建都会直接更新 tag `nightly` 的 Release 与 Actions 产物（无需 `[release]` 标记）：
 
 ```
 https://github.com/TruE-aL/DockBox/releases/tag/nightly
