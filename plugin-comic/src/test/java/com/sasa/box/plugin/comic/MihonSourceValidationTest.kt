@@ -165,7 +165,7 @@ class MihonSourceValidationTest {
         assertEquals("$baseUrl/p/1.jpg", resolved!!.url)
         val loader = resolved.loader
         assertNotNull(loader)
-        assertEquals("1-GMI", loader!!().toString(Charsets.UTF_8))
+        assertEquals("1-GMI", String(loader!!()!!, Charsets.UTF_8))
     }
 
     @Test
