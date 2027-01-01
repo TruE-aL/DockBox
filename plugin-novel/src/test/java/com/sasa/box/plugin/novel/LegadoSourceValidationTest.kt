@@ -27,7 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  * - 搜索 → 详情 → 目录 → 正文 全链路
  * - CSS / class / id / 属性 / @html 规则与相对地址解析
  * - enabled=false / 缺少 searchUrl 的源过滤
- * - 已知限制：`@js:` 规则不会执行
+ * - `@js:` 规则由 Rhino 执行
  */
 class LegadoSourceValidationTest {
 
@@ -183,7 +183,7 @@ class LegadoSourceValidationTest {
     }
 
     @Test
-    fun `js rules are intentionally not executed`() = runBlocking {
+    fun `executes js rules with rhino`() = runBlocking {
         val raw = """
             {
               "bookSourceName": "JS 源",
@@ -201,7 +201,9 @@ class LegadoSourceValidationTest {
         val chapter = source.chapters(item.id).first()
 
         val payload = source.content(item.id, chapter.id)
-        assertEquals(ContentPayload.Empty, payload)
+        assertTrue(payload is ContentPayload.Text)
+        val text = payload as ContentPayload.Text
+        assertTrue(text.content.contains("正文一"))
     }
 
     private fun sourceJson(includeExplore: Boolean = true): String {

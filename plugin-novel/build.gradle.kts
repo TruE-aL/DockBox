@@ -21,5 +21,12 @@ dependencies {
     implementation(libs.gson)
     implementation(libs.jsoup)
     implementation(libs.okhttp)
+    // Legado 规则引擎：Rhino JS + JsonPath + XPath
+    implementation(libs.rhino)
+    implementation(libs.json.path)
+    implementation(libs.jsoup.xpath)
+    implementation(libs.commons.lang3)
+    implementation(libs.antlr4.runtime)
+    implementation(libs.slf4j.api)
     testImplementation(libs.junit)
 }
