@@ -7,6 +7,98 @@
  * with Venera's asynchronous source API.
  */
 
+// 旧版 QuickJS 可能缺少 ES2021/ES2022 的少量方法，官方源脚本会用到它们。
+(function __dockboxInstallPolyfills() {
+    if (typeof Array.prototype.at !== 'function') {
+        Object.defineProperty(Array.prototype, 'at', {
+            configurable: true,
+            writable: true,
+            value: function (index) {
+                var length = this.length >>> 0;
+                var relative = Number(index) || 0;
+                var k = relative >= 0 ? relative : length + relative;
+                if (k < 0 || k >= length) return undefined;
+                return this[k];
+            }
+        });
+    }
+    if (typeof String.prototype.at !== 'function') {
+        Object.defineProperty(String.prototype, 'at', {
+            configurable: true,
+            writable: true,
+            value: function (index) {
+                var length = this.length;
+                var relative = Number(index) || 0;
+                var k = relative >= 0 ? relative : length + relative;
+                if (k < 0 || k >= length) return undefined;
+                return this.charAt(k);
+            }
+        });
+    }
+    if (typeof String.prototype.replaceAll !== 'function') {
+        Object.defineProperty(String.prototype, 'replaceAll', {
+            configurable: true,
+            writable: true,
+            value: function (search, replacement) {
+                if (search instanceof RegExp) {
+                    if (!search.flags || search.flags.indexOf('g') < 0) {
+                        throw new TypeError('replaceAll must be called with a global RegExp');
+                    }
+                    return this.replace(search, replacement);
+                }
+                var needle = String(search);
+                var source = String(this);
+                if (needle.length === 0) {
+                    return String(replacement) + source + String(replacement);
+                }
+                if (typeof replacement === 'function') {
+                    var out = '';
+                    var rest = source;
+                    var at;
+                    while ((at = rest.indexOf(needle)) >= 0) {
+                        out += rest.slice(0, at) + String(replacement(needle, at, source));
+                        rest = rest.slice(at + needle.length);
+                    }
+                    return out + rest;
+                }
+                return source.split(needle).join(String(replacement));
+            }
+        });
+    }
+    if (typeof Array.prototype.flat !== 'function') {
+        Object.defineProperty(Array.prototype, 'flat', {
+            configurable: true,
+            writable: true,
+            value: function (depth) {
+                var limit = depth === undefined ? 1 : (depth === Infinity ? 1e9 : Math.max(0, Number(depth) || 0));
+                var result = [];
+                function flatten(list, level) {
+                    for (var i = 0; i < list.length; i++) {
+                        if (!(i in list)) continue;
+                        var item = list[i];
+                        if (Array.isArray(item) && level > 0) {
+                            flatten(item, level - 1);
+                        } else {
+                            result.push(item);
+                        }
+                    }
+                }
+                flatten(this, limit);
+                return result;
+            }
+        });
+    }
+    if (typeof Array.prototype.flatMap !== 'function') {
+        Object.defineProperty(Array.prototype, 'flatMap', {
+            configurable: true,
+            writable: true,
+            value: function (callback, thisArg) {
+                return this.map(callback, thisArg).flat();
+            }
+        });
+    }
+})();
+
 function __dockboxIsMap(value) {
     return typeof Map !== 'undefined' && value instanceof Map;
 }

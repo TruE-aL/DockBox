@@ -343,7 +343,34 @@ class VeneraJsEngine(
             },
         )
         ctx.evaluate(VeneraJsInit.script, "<venera-init>")
+        installConsole(ctx)
         initialized = true
+    }
+
+    /** 注入 console.*，避免源脚本里的 console.log/error 触发 ReferenceError。 */
+    private fun installConsole(ctx: QuickJSContext) {
+        val console = ctx.createNewJSObject()
+        fun install(name: String) {
+            console.setProperty(
+                name,
+                object : JSCallFunction {
+                    override fun call(vararg args: Any?): Any? {
+                        val text = args.joinToString(" ") { arg ->
+                            when (val value = fromJs(arg)) {
+                                null -> "null"
+                                is ByteArray -> "[ArrayBuffer ${value.size}]"
+                                else -> value.toString()
+                            }
+                        }
+                        log("JS console.$name: $text")
+                        return null
+                    }
+                },
+            )
+        }
+        listOf("log", "info", "warn", "error", "debug").forEach(::install)
+        ctx.getGlobalObject().setProperty("console", console)
+        runCatching { console.release() }
     }
 
     // ────────────────────────────────────────────────
@@ -651,6 +678,7 @@ class VeneraJsEngine(
                 },
             )
             ctx.evaluate(VeneraJsInit.script, "<venera-init-image>")
+            installConsole(ctx)
             global.setProperty("__dockboxModifyScript", script)
             global.setProperty("__dockboxModifyKey", inputKey)
             ctx.evaluate(MODIFY_IMAGE_WRAPPER, "<modify-image>")
@@ -1605,6 +1633,7 @@ class VeneraJsEngine(
         try {
             val global = ctx.getGlobalObject()
             global.setProperty("__computeCode", code)
+            installConsole(ctx)
             val jsArgs = javaToJs(ctx, args)
             if (jsArgs is JSObject) {
                 global.setProperty("__computeArgs", jsArgs)
