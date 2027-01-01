@@ -34,7 +34,9 @@ class ComicHostPlugin : HostPlugin {
         contentType = ContentType.COMIC,
         description = "漫画阅读。支持 Mihon 源 APK 直接导入，也支持 Legado 漫画源。",
         author = "DockBox",
-        engine = "builtin",
+        engine = "dex",
+        entryClass = "com.sasa.box.plugin.comic.ComicHostPlugin",
+        minKernel = "1.0.0",
         extensionPoints = StandardExtensions.ALL,
     )
 
@@ -46,7 +48,8 @@ class ComicHostPlugin : HostPlugin {
 
     override fun onInstall(context: PluginContext) {
         kernelContext = context
-        val sourceRoot = File(context.pluginDataDir(manifest.id), "mihon-sources")
+        // 仅作为源 APK 的 dexopt 缓存目录，放在 cacheDir，不混入插件安装目录
+        val sourceRoot = File(context.cacheDir(), "mihon-sources")
             .apply { mkdirs() }
             .absolutePath
         val loader = MihonSourceLoader(sourceRoot, context)

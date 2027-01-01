@@ -13,7 +13,6 @@ import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.plugin.SasaPlugin
 import com.sasa.box.kernel.runtime.RuntimeService
 import com.sasa.box.kernel.source.SourceFactory
-import com.sasa.box.plugin.comic.ComicHostPlugin
 import com.sasa.box.plugin.novel.NovelHostPlugin
 import com.sasa.box.plugin.zero.VideoHostPlugin
 import com.sasa.box.runtime.python.RemotePythonRuntime
@@ -325,7 +324,6 @@ object PluginBootstrap {
 
             // 编译进 APK 的主插件（入口类保持无参构造，后续可改为外部 DEX 插件）
             val builtin = listOf(
-                ComicHostPlugin(),
                 NovelHostPlugin(),
                 VideoHostPlugin(),
             )
