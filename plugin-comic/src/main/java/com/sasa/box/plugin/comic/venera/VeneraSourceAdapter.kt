@@ -183,8 +183,15 @@ class VeneraSourceAdapter(
                                     resolvedCache[rawKey] = it
                                 }
                             val transform: (suspend (ByteArray) -> ByteArray?)? =
-                                if (resolved.hasTransform) {
-                                    { bytes -> engine.applyImageTransform(rawKey, bytes) }
+                                if (resolved.hasTransform || !resolved.modifyImage.isNullOrBlank()) {
+                                    { bytes ->
+                                        engine.applyImageTransform(
+                                            imageKey = rawKey,
+                                            bytes = bytes,
+                                            applyOnResponse = resolved.hasTransform,
+                                            modifyImageScript = resolved.modifyImage,
+                                        )
+                                    }
                                 } else {
                                     null
                                 }

@@ -1,5 +1,7 @@
 package com.sasa.box.plugin.comic.venera
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.source.SourceAccountState
 import com.sasa.box.kernel.source.SourceField
@@ -26,6 +28,7 @@ import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.nio.charset.Charset
@@ -46,6 +49,130 @@ import javax.crypto.spec.SecretKeySpec
 import kotlin.random.Random
 
 class VeneraJsException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+private const val MODIFY_IMAGE_WRAPPER = """
+(function() {
+  globalThis.__dockboxModifyResult = null;
+  globalThis.__dockboxModifyError = null;
+  try {
+    if (typeof Image === 'undefined') throw new Error('Image API unavailable');
+    globalThis.Image = Image;
+    var fn = (new Function(globalThis.__dockboxModifyScript + "\n; return typeof modifyImage === 'function' ? modifyImage : null;"))();
+    if (typeof fn !== 'function') throw new Error('modifyImage is not defined');
+    var image = new Image(globalThis.__dockboxModifyKey);
+    var output = fn(image);
+    if (output && typeof output.then === 'function') throw new Error('async modifyImage is not supported');
+    globalThis.__dockboxModifyResult = (output && output.key != null) ? output.key : null;
+  } catch (e) {
+    globalThis.__dockboxModifyError = (e && e.stack) ? String(e.stack) : String(e);
+  }
+})();
+""".trimIndent()
+
+private data class NativeImageSlot(
+    val width: Int,
+    val height: Int,
+    val pixels: IntArray,
+)
+
+/**
+ * Venera `Image` 原生操作的最小实现，对应 init.js 里的 Image 类：
+ * copyRange / copyAndRotate90 / fillImageAt / fillImageRangeAt / getWidth / getHeight / emptyImage。
+ */
+private class NativeImageStore {
+    val images = HashMap<Int, NativeImageSlot>()
+    private var nextKey = 0
+
+    fun put(image: NativeImageSlot): Int {
+        val key = nextKey++
+        images[key] = image
+        return key
+    }
+
+    fun handle(message: Map<*, *>): Any? {
+        fun keyOf(): Int = (message["key"] as? Number)?.toInt() ?: -1
+        fun intOf(name: String): Int = (message[name] as? Number)?.toInt() ?: 0
+        return when (message["function"]?.toString()) {
+            "copyRange" -> {
+                val src = images[keyOf()] ?: return null
+                val x = intOf("x")
+                val y = intOf("y")
+                val width = intOf("width")
+                val height = intOf("height")
+                if (x < 0 || y < 0 || width < 0 || height < 0 ||
+                    x + width > src.width || y + height > src.height
+                ) return null
+                val data = IntArray(width * height)
+                for (row in 0 until height) {
+                    System.arraycopy(src.pixels, (y + row) * src.width + x, data, row * width, width)
+                }
+                put(NativeImageSlot(width, height, data))
+            }
+            "copyAndRotate90" -> {
+                val src = images[keyOf()] ?: return null
+                val data = IntArray(src.width * src.height)
+                for (j in 0 until src.height) {
+                    val srcRow = j * src.width
+                    for (i in 0 until src.width) {
+                        data[i * src.height + src.height - j - 1] = src.pixels[srcRow + i]
+                    }
+                }
+                put(NativeImageSlot(src.height, src.width, data))
+            }
+            "fillImageAt" -> {
+                val dst = images[keyOf()] ?: return null
+                val src = images[(message["image"] as? Number)?.toInt() ?: -1] ?: return null
+                val x = intOf("x")
+                val y = intOf("y")
+                if (x < 0 || y < 0 || x + src.width > dst.width || y + src.height > dst.height) return null
+                for (row in 0 until src.height) {
+                    System.arraycopy(
+                        src.pixels,
+                        row * src.width,
+                        dst.pixels,
+                        (y + row) * dst.width + x,
+                        src.width,
+                    )
+                }
+                null
+            }
+            "fillImageRangeAt" -> {
+                val dst = images[keyOf()] ?: return null
+                val src = images[(message["image"] as? Number)?.toInt() ?: -1] ?: return null
+                val x = intOf("x")
+                val y = intOf("y")
+                val srcX = intOf("srcX")
+                val srcY = intOf("srcY")
+                val width = intOf("width")
+                val height = intOf("height")
+                if (x < 0 || y < 0 || srcX < 0 || srcY < 0 ||
+                    width < 0 || height < 0 ||
+                    x + width > dst.width || y + height > dst.height ||
+                    srcX + width > src.width || srcY + height > src.height
+                ) return null
+                for (row in 0 until height) {
+                    System.arraycopy(
+                        src.pixels,
+                        (srcY + row) * src.width + srcX,
+                        dst.pixels,
+                        (y + row) * dst.width + x,
+                        width,
+                    )
+                }
+                null
+            }
+            "getWidth" -> images[keyOf()]?.width
+            "getHeight" -> images[keyOf()]?.height
+            "emptyImage" -> {
+                val width = intOf("width")
+                val height = intOf("height")
+                if (width <= 0 || height <= 0) return null
+                put(NativeImageSlot(width, height, IntArray(width * height)))
+            }
+            else -> null
+        }
+    }
+}
 
 data class VeneraSettingMeta(
     val key: String,
@@ -124,6 +251,7 @@ data class VeneraResolvedImage(
     val url: String,
     val headers: Map<String, String>,
     val hasTransform: Boolean,
+    val modifyImage: String? = null,
 )
 
 data class VeneraPageResult(
@@ -446,20 +574,107 @@ class VeneraJsEngine(
             url = map["url"]?.toString()?.takeIf { it.isNotBlank() } ?: imageKey,
             headers = parseStringMap(map["headers"]),
             hasTransform = map["hasTransform"] == true,
+            modifyImage = map["modifyImage"]?.toString()?.takeIf { it.isNotBlank() },
         )
     }
 
-    fun applyImageTransform(imageKey: String, bytes: ByteArray): ByteArray? = onEngine {
+    fun applyImageTransform(
+        imageKey: String,
+        bytes: ByteArray,
+        applyOnResponse: Boolean = true,
+        modifyImageScript: String? = null,
+    ): ByteArray? = onEngine {
         ensureInit()
-        val ctx = qjs ?: return@onEngine null
-        runCatching {
-            ctx.getGlobalObject().setProperty("__dockboxTransformInput", bytes)
-        }.getOrNull()
-        val result = runCatching {
-            callAsync("__dockboxApplyTransform(${jsString(imageKey)}, globalThis.__dockboxTransformInput)")
-        }.getOrNull()
-        runCatching { ctx.evaluate("globalThis.__dockboxTransformInput = null;", "clean") }
-        result as? ByteArray
+        var current = bytes
+        if (applyOnResponse) {
+            val ctx = qjs ?: return@onEngine null
+            runCatching {
+                ctx.getGlobalObject().setProperty("__dockboxTransformInput", current)
+            }.getOrNull()
+            val result = runCatching {
+                callAsync("__dockboxApplyTransform(${jsString(imageKey)}, globalThis.__dockboxTransformInput)")
+            }.getOrNull()
+            runCatching { ctx.evaluate("globalThis.__dockboxTransformInput = null;", "clean") }
+            if (result is ByteArray) current = result
+        }
+        if (!modifyImageScript.isNullOrBlank()) {
+            val modified = runCatching {
+                applyModifyImageScript(current, modifyImageScript)
+            }.getOrNull()
+            if (modified != null) current = modified
+        }
+        current
+    }
+
+    /**
+     * 执行 Venera 的 `onImageLoad` 返回的 `modifyImage` 脚本（如 JMComic 的区块重排）。
+     *
+     * 脚本在一个临时 QuickJS 上下文中运行，只实现 `sendMessage({method:"image"})` 系列像素操作，
+     * 与 Venera 的独立 Isolate 生命周期一致；结果编码为 PNG 字节返回给图片缓存。
+     */
+    private fun applyModifyImageScript(data: ByteArray, script: String): ByteArray? {
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size, options) ?: return null
+        val width = bitmap.width
+        val height = bitmap.height
+        if (width <= 0 || height <= 0) {
+            bitmap.recycle()
+            return null
+        }
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        bitmap.recycle()
+
+        val store = NativeImageStore()
+        val inputKey = store.put(NativeImageSlot(width, height, pixels))
+        val ctx = try {
+            QuickJSContext.create()
+        } catch (e: Throwable) {
+            log("modifyImage 创建上下文失败：${cleanError(e)}")
+            return null
+        }
+        try {
+            ctx.setMemoryLimit(64 * 1024 * 1024)
+            ctx.setEnableStackTrace(true)
+            val global = ctx.getGlobalObject()
+            global.setProperty("appVersion", APP_VERSION)
+            global.setProperty(
+                "sendMessage",
+                object : JSCallFunction {
+                    override fun call(vararg args: Any?): Any? {
+                        val message = fromJs(args.firstOrNull()) as? Map<*, *> ?: return null
+                        if (message["method"]?.toString() != "image") return null
+                        return store.handle(message)
+                    }
+                },
+            )
+            ctx.evaluate(VeneraJsInit.script, "<venera-init-image>")
+            global.setProperty("__dockboxModifyScript", script)
+            global.setProperty("__dockboxModifyKey", inputKey)
+            ctx.evaluate(MODIFY_IMAGE_WRAPPER, "<modify-image>")
+            val error = fromJs(ctx.evaluate("globalThis.__dockboxModifyError || null", "modify-error"))
+            if (error != null && error.toString().isNotBlank()) {
+                log("modifyImage 失败：$error")
+                return null
+            }
+            val resultKey = (fromJs(ctx.evaluate("globalThis.__dockboxModifyResult", "modify-result")) as? Number)?.toInt()
+                ?: return null
+            val output = store.images.remove(resultKey) ?: return null
+            store.images.clear()
+            val outBitmap = Bitmap.createBitmap(output.width, output.height, Bitmap.Config.ARGB_8888)
+            outBitmap.setPixels(output.pixels, 0, output.width, 0, 0, output.width, output.height)
+            val out = ByteArrayOutputStream()
+            outBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            outBitmap.recycle()
+            return out.toByteArray()
+        } catch (e: Throwable) {
+            log("modifyImage 异常：${cleanError(e)}")
+            return null
+        } finally {
+            runCatching { ctx.destroy() }
+        }
     }
 
     // ────────────────────────────────────────────────

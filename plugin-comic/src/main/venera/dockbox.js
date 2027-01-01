@@ -387,7 +387,17 @@ async function __dockboxResolveImage(comicId, epId, imageKey) {
         globalThis.__dockboxTransforms[String(imageKey)] = cfg.onResponse;
         hasTransform = true;
     }
-    return { url: url, headers: headers, hasTransform: hasTransform };
+    var modifyImage = null;
+    if (typeof cfg.modifyImage === 'string' && cfg.modifyImage.trim().length > 0) {
+        modifyImage = cfg.modifyImage;
+        hasTransform = true;
+    }
+    return {
+        url: url,
+        headers: headers,
+        hasTransform: hasTransform,
+        modifyImage: modifyImage
+    };
 }
 
 async function __dockboxApplyTransform(imageKey, buffer) {

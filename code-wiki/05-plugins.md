@@ -138,7 +138,7 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 | `VeneraJsEngine.kt` | 每个源一个 QuickJS 上下文与独立单线程执行器；负责 `init.js` 初始化、源脚本求值、`sendMessage` 原生桥、异步调用包装、图片解析/解密、账号与设置操作 |
 | `VeneraJsInit.kt` | 内嵌压缩后的 Venera `init.js`（GPL-3.0，仅将 `setTimeout` 改为同步）+ `dockbox.js` 辅助函数；源码保留在 `plugin-comic/src/main/venera/` |
 | `VeneraSourceStore.kt` | 按源 key 持久化 `<key>.json`（等价 Venera `.data`）：账号、token、settings、`_localStorage` 等 |
-| `VeneraSourceAdapter.kt` | `ComicSource` → 内核 `ContentSource`：首页（first explore）、搜索、详情/章节、取图（`resolveImage` 按需解析 `onImageLoad` 与 `onResponse` 字节变换）、设置/登录委托 |
+| `VeneraSourceAdapter.kt` | `ComicSource` → 内核 `ContentSource`：首页（first explore）、搜索、详情/章节、取图（`resolveImage` 按需解析 `onImageLoad`、`onResponse` 与 `modifyImage` 变换）、设置/登录委托 |
 | `VeneraSourceFactory.kt` | `engine = "venera"`；从 JS 文本/URL 解析类名与 key，加载脚本并生成适配器；内置官方仓库 `venera-app/venera-configs` |
 
 原生桥 `sendMessage` 同步实现：
@@ -158,6 +158,7 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 | `createComicReaderView` | 返回 `ComposeView`（`DisposeOnDetachedFromWindowOrReleasedFromPool`），复用宿主 classloader 里的 Compose 运行时 |
 | `ComicReaderSettings` | 通过 `PluginContext.config("host.comic.reader_mode")` 读写阅读模式 |
 | `ReaderImageCache` | OkHttp + `LruCache<PageImage>`：支持 `imageHeaders`、`resolveImage`、`ImagePage.transform` 与当前页 ±1/±2 预加载；长图用 `BitmapRegionDecoder` 切成约 4MB 竖向 strip（JPEG/PNG/WebP，其他格式回退整图切片），单页内存预算约 64MB、宽度上限 2048px，避免超过 GPU 最大纹理尺寸导致的白带/错位 |
+| Venera `modifyImage` | `VeneraJsEngine.applyModifyImageScript` 在临时 QuickJS 上下文执行 `onImageLoad.modifyImage`（如 JMComic 的区块重排），实现 `Image.empty/copyRange/copyAndRotate90/fillImageAt/fillImageRangeAt` 与宽高查询，结果 PNG 编码回传；先执行 `onResponse` 再执行 `modifyImage` |
 | 手势与绘制 | 页面用 `Canvas` 按 tile 只绘制可见区域并显式按宽高比占位；仅双指缩放或已放大时消费拖动，1x 单指拖动交给 `LazyColumn` / `Pager`，解决长条漫无法上滑；`peek` 让无 `resolveImage` 的源可直接用预加载结果占位 |
 
 宿主 `ContentViewerDialog` 通过内核 `HostContentViewProvider` 拿到该原生 View 后全屏嵌入；未提供 Provider 的旧插件仍走宿主通用 `ImagesViewer` 兜底。
