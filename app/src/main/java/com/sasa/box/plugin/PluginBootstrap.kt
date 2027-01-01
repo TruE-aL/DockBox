@@ -450,6 +450,8 @@ object PluginBootstrap {
                     committed = true
                     // 手动重新导入后清除“已卸载预置插件”标记，避免下次启动又被跳过
                     setBuiltinRemoved(context, installedResult.pluginId, false)
+                    // 新插件可能补齐此前缺失的父插件/依赖，补装挂起的子插件并刷新告警
+                    startupWarnings = retryPendingPlugins(ready.kernel, dexLoader, startupWarnings)
                     // 记录待恢复的 HOST；suspend 调用放到临界区外执行
                     restoreHostId = installedResult.pluginId
                     revision += 1
@@ -519,6 +521,44 @@ object PluginBootstrap {
                 ImportOutcome(true, "已卸载 ${manifest.name} v${manifest.version}", pluginId)
             }
         }
+
+    /**
+     * 重试安装已加载但此前因缺少父插件/依赖而失败的插件。
+     *
+     * 典型场景：预置子插件（如 addon.video.testfilter）先于外部 HOST（host.comic）
+     * 启动时被扫描，安装因缺少 host.comic 失败；用户在运行中导入 host.comic 后，
+     * 这里把已经装载好的子插件补装上，并清掉过期的告警。
+     */
+    private fun retryPendingPlugins(
+        kernel: SasaKernel,
+        dexLoader: DexPluginLoader,
+        currentWarnings: List<String>,
+    ): List<String> {
+        val installedIds = kernel.installed().map { it.id }.toSet()
+        val pending = dexLoader.loadedPlugins()
+            .filter { it.manifest.id !in installedIds }
+            .mapNotNull { it.instance as? SasaPlugin }
+        if (pending.isEmpty()) return currentWarnings
+
+        val report = kernel.installAll(pending)
+        if (report.installed.isNotEmpty()) {
+            Log.i("DockBox/Import", "补装依赖已满足的插件：${report.installed}")
+        }
+
+        val warnings = currentWarnings.toMutableList()
+        report.installed.forEach { id ->
+            val idx = warnings.indexOfFirst {
+                it.startsWith("插件 $id ") || it.startsWith("内置插件 $id ")
+            }
+            if (idx >= 0) warnings.removeAt(idx)
+        }
+        report.failures.forEach { failure ->
+            val updated = "插件 ${failure.pluginId} 安装失败：${failure.reason}"
+            val idx = warnings.indexOfFirst { it.startsWith("插件 ${failure.pluginId} ") }
+            if (idx >= 0) warnings[idx] = updated else warnings += updated
+        }
+        return warnings
+    }
 
     private fun installerFor(context: Context): PluginInstaller = PluginInstaller(
         pluginRoot = pluginRoot(context),
