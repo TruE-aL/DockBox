@@ -101,3 +101,14 @@ dependencies {
     implementation(libs.gson)
     testImplementation(libs.junit)
 }
+
+// 用本机 Python 3.11 跑 bridge / 原版 pyc 验证。
+// 需要先装好 requests、bs4、lxml、pycryptodome、pyquery、cssselect、jsonpath-ng、cachetools；
+// 可通过 PYTHON311 环境变量指定解释器，默认使用 PATH 里的 python3.11。
+tasks.register<Exec>("testPythonBridge") {
+    group = "verification"
+    description = "Run runtime-python bridge validation with local Python 3.11"
+    workingDir = rootProject.projectDir
+    val python = providers.environmentVariable("PYTHON311").orElse("python3.11")
+    commandLine(python.get(), "runtime-python/src/test/python/test_bridge_runtime.py")
+}

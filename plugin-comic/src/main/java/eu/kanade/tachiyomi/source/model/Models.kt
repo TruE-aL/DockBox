@@ -48,7 +48,7 @@ open class SManga {
     }
 }
 
-/** 章节基类。Mihon 里 SManga 继承 SChapter，这里保持一致。 */
+/** 章节基类。与 SManga 平级，不存在继承关系。 */
 open class SChapter {
 
     /** 源内唯一 id。源自己决定格式，通常是 url 或数字 */
