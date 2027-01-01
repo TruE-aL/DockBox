@@ -3,7 +3,7 @@
 > 本文件面向所有接手本仓库的 AI agent 与人类开发者。
 > 读它只需要 10 分钟，但能省掉你半天踩坑。
 >
-> **最后更新**：2026-10-29（清理遗留测试、空模块与签名材料）
+> **最后更新**：2027-01-01（漫画/小说阅读器迁入插件、小说完整 Legado 引擎并外置为 `.sasap`）
 
 ---
 
@@ -51,7 +51,7 @@
 │           ├── source/model/Models.kt    SManga / SChapter / Page / Filter 系列
 │           └── network/NetworkHelper.kt
 │
-├── plugin-novel/         小说主插件（Legado 基础规则）
+├── plugin-novel/         ⭐ 小说主插件（HOST，外部 .sasap）：完整 Legado 引擎（Rhino JS / JsonPath / XPath / 正则）+ 内置阅读器
 ├── plugin-video-zero/    影视主插件（HOST）：CatVod / hipy 源适配，依赖内置 Python 运行时服务
 ├── runtime-python/       ⭐ 内置运行时服务：Chaquopy CPython 3.11 + pyc 资源 + Python 桥接
 ├── pyramid/              归零box Python 层的明文重建源码（由 runtime-python 引入）
@@ -482,7 +482,7 @@ class XxxHostPlugin(
 |---|---|---|
 | Mihon | `eu.kanade.tachiyomi.*` | ✅ 已完成，见 `plugin-comic` |
 | Venera | QuickJS 运行 `ComicSource`（官方 `init.js` + DockBox 桥接） | ✅ 已完成，见 `plugin-comic/.../venera` |
-| Legado（小说） | 规则引擎，参考 `HapeLee/legado-with-MD3` 的 `BookSource.kt`（40+ 字段、六套 Rule） | ⬜ 未开始 |
+| Legado（小说） | 完整规则引擎：Rhino JS、CSS/JSONPath/XPath/正则、变量、Cookie、多页目录/正文 | ✅ 已完成，见 `plugin-novel`（2.0.0，外部 `.sasap`） |
 | 洛雪（音乐） | `musicSdk/{bd,kg,kw,mg,tx,wy}` 的 ES module | ⬜ 未开始 |
 | CatVod（影视） | `Spider` 接口（`homeContent`/`categoryContent`/`detailContent`/`searchContent`/`playerContent`） | ⚠️ 曾实现过，清空 AVBox 时被删，需重建 |
 
@@ -507,7 +507,8 @@ CatVod 解析要点：`vod_play_from` / `vod_play_url` 用 `$$$` 分隔线路、
 | `plugin-comic` + Mihon 兼容层 | ✅ 编译与单测通过，**未用真实源 APK 真机验证** |
 | Venera JS 源（QuickJS） | ✅ 宿主提供 `wang.harlon.quickjs:wrapper-android`；源仓库、登录、设置、图片按需解析/解密已接入，**未真机验证** |
 | 源设置 / 登录 | ✅ Mihon ConfigurableSource 偏好持久化 + Venera 密码/Cookie/网页登录；Cookie 持久化 |
-| 漫画阅读器 | ✅ 纵向连续 / 左翻 / 右翻、双击与双指缩放、点击与音量键翻页、进度条、邻页预加载、章节切换 |
+| 漫画阅读器 | ✅ 位于 `plugin-comic`（`HostContentViewProvider` + `ComposeView`）：纵向连续 / 左翻 / 右翻、双击与双指缩放、点击与音量键翻页、进度条、邻页预加载、章节切换 |
+| 小说主插件 + 阅读器 | ✅ `plugin-novel` 2.0.0 完整 Legado 引擎（Rhino JS、JsonPath/XPath/正则、变量、Cookie、多页目录/正文）、原生 `NovelReaderView`、外部 `.sasap` 分发（CI 产出 `plugin-novel_*.sasap`）；JS 沙箱类白名单 + 8 秒超时；**未真机验证** |
 | `plugin-test-filter`（APK 形态） | ✅ 产出，真机装载成功并挂载到 `host.comic/content.filter` |
 | 真机 DEX 插件链路 | ✅ Android 15 / SDK 35 上验证通过，详见下方 |
 | 清空 AVBox 业务代码 | ✅ 499 个 Kotlin 文件已删，备份在 `backup-avbox-full` |
@@ -561,9 +562,11 @@ Android 15 / SDK 35 真机冷启动无闪退，日志确认完整链路：
 2. **🔴 用真实 Mihon 源验证 `content.filter` 的运行效果** —— 内容路径已接入，
    `:plugin-comic:testDebugUnitTest` 已证明调用与过滤逻辑；尚未在真实源取图时观测
 3. 影视主插件（`host.video` + `runtime-python`）已重建接入，但尚未用真实 hipy/CatVod 源验证
-4. 完善小说模块（Legado 规则引擎，当前跳过 `@js` 规则）
+4. 真机验证小说插件：`.sasap` 导入、Legado 书源导入/恢复、Rhino `@js` 规则、内置阅读器；已知 `@webjs` / WebView 专属规则在无 WebView 时退回 Rhino/普通 HTTP，可能无法处理依赖 DOM 的书源
 5. 音乐模块（洛雪 ES module）
 6. 改名 `addon.video.testfilter` → `addon.comic.testfilter`（`parentId` 是 `host.comic`，语义不一致，不影响功能）
+
+> **安全边界**：Legado 书源中的 `@js` / `jsLib` 会在宿主进程内通过 Rhino 执行（`plugin-novel` 外部 DEX）。实现已限制内部类白名单、禁止 `android.*` 与宿主/内核类访问，并限制单次 JS 执行 8 秒；但仍不应把来源不明的书源当作可信输入。
 
 ### 🔴 安全事项（最高优先级，仍未处理）
 

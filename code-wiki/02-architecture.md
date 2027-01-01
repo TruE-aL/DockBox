@@ -9,8 +9,8 @@ flowchart TB
         App["app<br/>MainActivity / SasaBoxApp<br/>PluginBootstrap / SourceRepository"]
         K["sasa-kernel<br/>SasaKernel / PluginManifest / ContentSource<br/>DexPluginLoader / PluginInstaller"]
         API["runtime-python-api<br/>PythonRuntimeService / AIDL / Codec / Probe"]
-        BuiltinHosts["内置 HOST 插件<br/>plugin-novel · plugin-video-zero"]
-        Dexp["外部 DEX 插件<br/>plugin-comic(.sasap)<br/>plugin-test-host · plugin-test-filter"]
+        BuiltinHosts["内置 HOST 插件<br/>plugin-video-zero"]
+        Dexp["外部 DEX 插件<br/>plugin-comic(.sasap) · plugin-novel(.sasap)<br/>plugin-test-host · plugin-test-filter"]
         ExtApps["外部 APK 容器 / 源 APK<br/>Mihon 漫画源 APK"]
     end
 
@@ -45,12 +45,11 @@ flowchart LR
 
     app -->|implementation| kernel
     app -->|implementation| api
-    app -->|implementation| novel
     app -->|implementation| video
     app -.->|"构建期打包 assets<br/>(plugin-test-filter:assembleDebug)"| tf
     app -.->|"构建期打包 assets<br/>(plugin-test-host:assembleDebug)"| th
 
-    novel -->|implementation| kernel
+    novel -.->|"compileOnly: sasa-kernel + 协程/Gson/Jsoup/OkHttp<br/>Rhino/JsonPath/JsoupXpath 随插件 APK"| kernel
     video -->|implementation| kernel
     video -->|implementation| api
     rtp -->|implementation| api
@@ -66,7 +65,7 @@ flowchart LR
 - `sasa-kernel` **不依赖** `app`、`runtime-python-api` 或任何插件，仅通过 `api` 暴露 Coroutines、Gson、OkHttp（供插件编译期使用），测试依赖 JUnit。
 - `runtime-python-api` 只依赖 Gson；它既服务主 App 的 Binder 客户端，也服务影视插件的 `PythonRuntimeService` 类型。
 - `plugin-comic` 是独立应用模块，用 `compileOnly` 引内核及宿主已提供的库（协程、OkHttp、Jsoup、androidx.preference、Compose 运行时、QuickJS wrapper Java 类），并用 `implementation` 自带漫画专属依赖（RxJava、kotlinx-serialization、okhttp-brotli/logging）和内置漫画阅读器；QuickJS native 与 `QuickJSLoader` 仍由宿主 App 的 `quickjs-wrapper-android` 提供（宿主仅保留手机 ABI）。支持 `sasaKernelFromRepo=true` 时内核改为从 GitHub Packages 拉 `com.sasa.box:sasa-kernel:<ver>`。
-- 内置 `plugin-novel` 同样实现 `HostContentViewProvider`，提供原生 `NovelReaderView`；宿主 `ContentViewer` 只保留通用兜底查看器。
+- `plugin-novel` 已外置为 `.sasap`（`engine=dex`）：`compileOnly` 引内核与宿主已提供的协程/Gson/Jsoup/OkHttp，Rhino/JsonPath/JsoupXpath 等随插件 APK 打包，并启用 core library desugaring 兼容 minSdk 24/25；同时实现 `HostContentViewProvider` 返回原生 `NovelReaderView`。宿主 `ContentViewer` 只保留通用兜底查看器。
 - `plugins-test-*` 同样 `compileOnly`，并且 APK 被主 App 构建任务复制进生成的 `assets/plugins/<id>/`。
 - `comic` 不在 `app` 的编译依赖中；它以 `.sasap` 运行时导入（与注释/README 图示存在差异，见 [01-overview.md](01-overview.md)）。
 
@@ -174,7 +173,7 @@ data class PluginManifest(
 host.comic (HOST, COMIC)                      漫画（外部 .sasap）
   └─ addon.video.testfilter (ADDON)           测试去广告，挂 content.filter
 host.video (HOST, VIDEO)                      影视（内置，依赖 python 运行时）
-host.novel (HOST, NOVEL)                      小说（内置）
+host.novel (HOST, NOVEL)                      小说（外部 .sasap，v2.0.0）
 host.test (HOST, MUSIC, HostUiProvider)       外部 DEX 测试主插件
 ```
 
@@ -212,7 +211,7 @@ host.test (HOST, MUSIC, HostUiProvider)       外部 DEX 测试主插件
 
 1. 构造 `AndroidPluginContext`，创建 `SasaKernel(ctx, appContext.classLoader)`，`ctx.attach(kernel)` 打破循环引用。
 2. `registerRuntime(RemotePythonRuntime(appContext))`：注册即可，不绑定服务；首次真正需要时 `bindService`。
-3. `installAll([NovelHostPlugin(), VideoHostPlugin()])`：内置主插件。
+3. `installAll([VideoHostPlugin()])`：内置主插件；`host.novel` 改为外部 `.sasap` 后不再内置。
 4. `BuiltinPluginExtractor.extract(...)` 把 `assets/plugins/<id>/{plugin.json, plugin.apk, classes.dex}` 释放到 `files/plugins/<id>/` 并设只读；跳过墓碑中的 id。
 5. `DexPluginLoader.scan()` 扫描 `files/plugins/*/plugin.json`，`loadAll()` 逐个创建 `DexClassLoader`、实例化入口类；失败只记录不死全量。
 6. `installAll(外部插件)`；失败记入 `warnings`。

@@ -7,11 +7,11 @@
 | 模块 | `sasa-kernel` | `runtime-python-api` | 其他模块 | 平台/三方依赖 |
 |---|---|---|---|---|
 | `sasa-kernel` | — | — | — | **A** `kotlinx-coroutines-android`、`gson`、`okhttp`；**T** `junit` |
-| `app` | **I** | **I** | **I** `plugin-novel`、`plugin-video-zero`；构建期 → `plugin-test-filter`、`plugin-test-host` 的 APK | 协程、OkHttp、Gson、Jsoup（同时供内置小说插件）、androidx.preference（依赖宿主资源表）、quickjs-wrapper-android（QuickJS native，供漫画插件 Venera JS 源；`ndk.abiFilters` 仅 arm64-v8a / armeabi-v7a）、Media3(exoplayer/hls/datasource/ui)、core-ktx、activity-compose、materialkolor、Compose BOM + ui/foundation/material3/material-icons-extended、lifecycle compose、ui-tooling(-preview) |
+| `app` | **I** | **I** | **I** `plugin-video-zero`；构建期 → `plugin-test-filter`、`plugin-test-host` 的 APK | 协程、OkHttp、Gson、Jsoup（同时经宿主 classloader 供漫画/小说插件）、androidx.preference（依赖宿主资源表）、quickjs-wrapper-android（QuickJS native，供漫画插件 Venera JS 源；`ndk.abiFilters` 仅 arm64-v8a / armeabi-v7a）、Media3(exoplayer/hls/datasource/ui)、core-ktx、activity-compose、materialkolor、Compose BOM + ui/foundation/material3/material-icons-extended、lifecycle compose、ui-tooling(-preview) |
 | `runtime-python-api` | — | — | — | Gson |
 | `runtime-python` | — | **I** | — | Chaquopy 17.1.0（CPython 3.11 + pip 包）、Gson、JUnit |
 | `plugin-comic` | **C**（`sasaKernelFromRepo=true` 时远程 AAR）+ **T** | — | — | **C** 协程、OkHttp、Jsoup、androidx.preference、Compose BOM + ui/foundation/material3/material-icons-extended、quickjs-wrapper-java；**I** RxJava、kotlinx-serialization-json(-okio，排除 okio)、okhttp-brotli/logging（排除 OkHttp 核心）；**T** 同左 + JUnit |
-| `plugin-novel` | **I** | — | — | 协程、Gson、Jsoup、OkHttp；**T** JUnit |
+| `plugin-novel` | **C**（`sasaKernelFromRepo=true` 时远程 AAR）+ **T** | — | — | **C** 协程、Gson、Jsoup、OkHttp；**I** Rhino 1.8.1、json-path 3.0.0、JsoupXpath 2.5.5（排除 jsoup）、commons-lang3 3.12.0、antlr4-runtime 4.7.2、slf4j-api 2.0.17；coreLibraryDesugaring `desugar_jdk_libs_nio` 2.1.5；**T** 同左 + JUnit |
 | `plugin-video-zero` | **I** | **I** | — | 协程、Gson、OkHttp；**T** JUnit |
 | `plugin-test-filter` | **C**（或远程 AAR） | — | — | **C** 协程 |
 | `plugin-test-host` | **C** | — | — | **C** 协程 |
@@ -20,6 +20,7 @@
 补充：
 - `app` 通过 `implementation(project(":sasa-kernel"))` 引入内核；`kotlinx-coroutines-android` / `okhttp` / `gson` 在内核中是 `api`，会传递到 app。
 - `plugin-comic` 用 `compileOnly` 引用宿主 classloader 会提供的库：协程、OkHttp、Jsoup、androidx.preference、Compose 运行时、`quickjs-wrapper-java`；漫画专属的 RxJava、kotlinx-serialization、okhttp-brotli/logging 改为 `implementation` 随 `.sasap` 分发，并由插件 classloader 提供给 Mihon 扩展。QuickJS native 库（`wrapper-android`）仍由 app 打包提供（Android 10+ 不能从可写目录 `dlopen` 插件解压的 `.so`），宿主仅保留 arm64-v8a / armeabi-v7a 两个 ABI。
+- `plugin-novel` 已改为外部 `.sasap`（`com.android.application`）：内核/协程/Gson/Jsoup/OkHttp 用 `compileOnly` 由宿主提供；Rhino、JsonPath、JsoupXpath、commons-lang3、antlr4-runtime、slf4j-api 随插件 APK 打包。开启 core library desugaring（`desugar_jdk_libs_nio`）以支持 minSdk 24/25 下 Rhino 的 `java.time` 引用；内置阅读器 `NovelReaderView` 只使用 framework View，不增加 Compose 依赖。
 - AGP 9.4.1 + Gradle 9.8.2 + Kotlin 2.4.21；Chaquopy 插件仅在 `runtime-python` 中 `apply`（根 `build.gradle.kts` 声明 `apply false`）。
 
 ## 8.2 第三方依赖清单（按用途）
@@ -30,14 +31,15 @@
 | JSON | Gson | 内核、app、runtime、各插件 |
 | JSON 序列化 | kotlinx-serialization-json / okio | `plugin-comic`（`implementation`，随 `.sasap` 分发） |
 | HTTP | OkHttp 5.5.1（插件额外打包 brotli/logging 拦截器；zstd 已移除） | 内核 `PluginHttp`、app、各插件、Mihon 兼容层 |
-| HTML 解析 | Jsoup 1.23.2 | `plugin-novel` Legado 规则引擎、Mihon 兼容层、app（供宿主 classloader） |
+| HTML 解析 | Jsoup 1.23.2（`plugin-novel` compileOnly，由宿主提供） | `plugin-novel` Legado 规则引擎、Mihon 兼容层、app（供宿主 classloader） |
+| Legado 规则引擎 | Rhino 1.8.1、JsonPath 3.0.0、JsoupXpath 2.5.5、commons-lang3 3.12.0、antlr4-runtime 4.7.2、slf4j-api 2.0.17 | `plugin-novel`（`implementation`，随 `.sasap` 分发） |
 | 响应式 | RxJava 1.3.8 | `plugin-comic`（`implementation`，Mihon 兼容层的 `Observable` fetch* 方法） |
 | 媒体播放 | AndroidX Media3 1.11.1（exoplayer / exoplayer-hls / datasource / ui） | `ContentViewer.VideoPlayer` |
 | UI | Jetpack Compose BOM `2026.09.00`、Material3 `1.5.0-alpha29`、material-icons-extended、foundation、ui | `app`；`plugin-comic` 以 `compileOnly` 复用运行时并内置漫画阅读器 |
 | 动态取色 | materialkolor `5.0.1` | `SasaBoxTheme`（Android < 12 回退） |
 | 生命周期 | lifecycle-runtime-compose / viewmodel-compose `2.11.0` | `app` |
 | 偏好存储 | androidx.preference | app（同时在 classpath 提供给 Mihon 扩展）；plugin-comic compileOnly |
-| JS 引擎 | `wang.harlon.quickjs:wrapper-android` `3.2.3`（宿主 native）/ `wrapper-java`（插件 compileOnly） | Venera JS 源（`VeneraJsEngine`），宿主 `QuickJSLoader.init()` |
+| JS 引擎 | `wang.harlon.quickjs:wrapper-android` `3.2.3`（宿主 native）/ `wrapper-java`（插件 compileOnly）；Rhino 1.8.1（`plugin-novel` 打包） | Venera JS 源（`VeneraJsEngine`，宿主 `QuickJSLoader.init()`）；Legado `@js`/`jsLib`/`@webjs` 回退（`LegadoJsEngine`） |
 | 嵌入式 Python | Chaquopy `17.1.0` | 仅 `runtime-python` |
 | Python pip 包 | `requests>=2.31,<2.33`、`urllib3>=2.0,<2.4`、`beautifulsoup4`、`lxml`、`pycryptodome`、`pyquery`、`cssselect<1.4.0`、`jsonpath-ng`、`cachetools<6.0.0` | `runtime-python`（实际由 `chaquopy.defaultConfig.pip.install` 安装） |
 | Python 依赖清单差异 | `assets/python-assets/requirements.txt` 额外列出 `js2py`、`ujson`、`jsonpath`、`json5`、`jinja2`，但未写入 `runtime-python/build.gradle.kts` 的 `pip.install` 块；两处需保持对齐 | `runtime-python` |
@@ -105,7 +107,8 @@
 | `VeneraJsEngine` / `VeneraJsInit` / `VeneraSourceStore` / `VeneraSourceAdapter` / `VeneraSourceFactory` | `plugin-comic/.../venera/` | Venera JS 源引擎、数据持久化、适配器与官方仓库 |
 | `PersistentCookieJar` / `MihonCookieStore` / `MihonCookieJar` | `plugin-comic/.../network/PersistentCookieJar.kt` | Mihon 与 Venera 共用的持久 Cookie 存储 |
 | `eu.kanade.tachiyomi.*` / `uy.kohesive.injekt.*` | `plugin-comic/src/main/java/...` | Mihon / Injekt 兼容层 |
-| `NovelHostPlugin` / `LegadoSourceFactory` / `LegadoBookSource` / `LegadoRuleSet` / `LegadoNovelSource` / `LegadoRuleEngine` | `plugin-novel/.../NovelHostPlugin.kt` | 小说 HOST 与 Legado 规则引擎 |
+| `NovelHostPlugin` / `LegadoSourceFactory` / `LegadoNovelSource` | `plugin-novel/.../NovelHostPlugin.kt` | 小说 HOST、源工厂与内核适配（`Mutex` 串行化、正文换行 `<br>` 归一化） |
+| `LegadoJsEngine` / `LegadoJsApi` / `LegadoAnalyzeRule` / `LegadoAnalyzeUrl` / `LegadoWebBook` / `LegadoSourceRuntime` / `LegadoModels` / `LegadoHttp` / `LegadoCrypto` 等 | `plugin-novel/.../legado/` | 完整 Legado 规则引擎：Rhino 沙箱（白名单 + 8s 超时）、JS API、规则/URL/HTML/XPath/JSONPath 解析、变量/Cookie/缓存、多页目录/正文流程 |
 | `NovelReaderView` | `plugin-novel/.../NovelReader.kt` | 小说插件内置阅读器（原生 View，`HostContentViewProvider` 返回） |
 | `VideoHostPlugin` / `ZeroSourceFactory` / `ZeroSource` | `plugin-video-zero/...` | 影视 HOST 与 CatVod/hipy 适配 |
 | `TestFilterPlugin` / `TestHostPlugin` | `plugin-test-filter` / `plugin-test-host` | DEX 链路与热插拔验证插件 |
@@ -114,16 +117,16 @@
 
 > 以下均来自源码/配置/注释的可见事实，供接手者参考。
 
-1. **漫画插件不在主 APK 内**：`app` 未依赖 `plugin-comic`，需手动导入 `.sasap`；`README.md` 旧示意图仍写 `app → plugin-comic`，应以 Gradle 为准。
+1. **漫画/小说插件不在主 APK 内**：`app` 未依赖 `plugin-comic` 与 `plugin-novel`，两者均需手动导入 `.sasap`；`host.novel` 升级后历史书源配置会在导入插件时由 `SourceRepository.onHostInstalled()` 恢复。
 2. **`runtime-python/assets/python-assets` 缺少 hipy 资源**：当前仓库仅跟踪 `requirements.txt`；`zero_bridge.setup()` 依赖 `proxy_handler`、`spider_test` 等模块，缺失时运行时会启动失败。需在构建环境补齐（例如放入原版 pyc 资源），否则影视 Python 源不可用。
 3. **本地代理未实现完整链路**：`base.localProxy` / `t4_api` 仅提供端口与地址约定；仓库内未发现实际 HTTP 代理服务实现，`needProxy` 字段在 `ContentViewer` 中未消费。
-4. **Legado 规则引擎为子集**：仅支持 CSS 选择器 + 正则 `##` 替换，`@js` 规则被有意跳过（测试断言），复杂书源可能解析失败；Legado 漫画源未实现（`host.comic` 现注册 `mihon` 与 `venera` 两个工厂）。小说阅读器目前覆盖滚动阅读、章节 / 目录、字号 / 主题、进度与内存缓存 / 预取，分页、本地持久化缓存、书签与朗读尚未实现。
-5. **Mihon 兼容层与 Venera JS 源未真机全面验证**：`AGENTS.md` 记录真机验证了 DEX 装载、扩展点绑定与 `content.filter` 调用，但真实 Mihon 源 APK 的二进制兼容与运行效果仍需验证；Venera QuickJS 桥接、`onImageLoad`/`onResponse`、密码/Cookie/WebView 登录与插件内置 `ComicReader` 手势/音量键/进度条目前只通过编译、单测与 Node 模拟验证，仍需真机实测。
+4. **Legado 引擎覆盖面**：现已支持 Rhino `@js`/`jsLib`、CSS/JSONPath/XPath/正则、变量、Cookie、多页目录/正文等；但无真实 WebView，`@webjs` 仅退回 Rhino（依赖 DOM 的脚本可能为空），`webJs`/`loginUrl`/`loginUi`/`coverDecodeJs` 等字段未完整实现；Cookie 域名归一化为最后两段；Legado 漫画源未实现（`host.comic` 注册 `mihon` 与 `venera` 两个工厂）。小说阅读器目前覆盖滚动阅读、章节 / 目录、字号 / 主题、进度与内存缓存 / 预取，分页、本地持久化缓存、书签与朗读尚未实现。
+5. **Mihon 兼容层、Venera 源与小说插件未真机全面验证**：`AGENTS.md` 记录真机验证了 DEX 装载、扩展点绑定与 `content.filter` 调用，但真实 Mihon 源 APK 的二进制兼容与运行效果仍需验证；Venera QuickJS 桥接、`onImageLoad`/`onResponse`、密码/Cookie/WebView 登录与插件内置 `ComicReader` 手势/音量键/进度条目前只通过编译、单测与 Node 模拟验证；`plugin-novel` 的 `.sasap` 打包/加载、Rhino JS 规则、外部插件阅读器与书源恢复仅通过 JVM 单测与 CI 构建验证，仍需真机实测。
 5.1 **QuickJS native 必须随已安装 APK 分发**：Android 10+ 不允许从可写应用数据目录 `dlopen` 插件解压的 `.so`，因此 QuickJS 原生库仍在宿主 `quickjs-wrapper-android` 中（已裁掉 x86/x86_64）；若将来要彻底移出宿主，需要像 Python 运行时一样做独立侧载 runtime APK，而不是放进 `.sasap`。`okhttp-zstd` 已从宿主移除（其 native 库不再需要）。
 6. **`plugin-test-filter` 命名语义不一致**：`addon.video.testfilter` 的 `parentId = host.comic`，建议改名 `addon.comic.testfilter`（`AGENTS.md` 待办）。
 7. **批量导入未实现**：`.sasap` 仅单插件（`plugin.json` + `plugin.apk`）；`SasaKernel.installAll` 支持批量拓扑安装，但 SAF 导入仍是单插件流程。
 8. **插件热替换/升级需重启或重建 classloader**：Android 无法可靠卸载已加载 DEX 类，且 `PluginInstaller.install(allowOverwrite=false)` 拒绝应用内覆盖同 id 插件。
-9. **测试覆盖缺口**：`plugin-video-zero`、`runtime-python` Kotlin 侧、`app` 无 JVM 单测；`plugin-novel` 单测未纳入 CI 任务列表。
+9. **测试覆盖缺口**：`plugin-video-zero`、`runtime-python` Kotlin 侧、`app` 无 JVM 单测；CI 现已运行 `:plugin-novel:testDebugUnitTest`（16 个用例：6 个验证 + 10 个引擎兼容性/沙箱测试）。
 10. **`build-local.sh` 只构建 `:app`**：不产出 `runtime-python` APK 与 `plugin-comic.sasap`，ARM 本地构建时需要额外命令。
 11. **宽屏/平板布局**：当前 UI 采用抽屉 + 横向 Pager + HOST 底栏，无独立 NavigationRail 实现（`AGENTS.md` 中提到的宽屏 NavigationRail 在当前代码中未找到）。
 12. **聚合页占位**：`AggregatePanel` 明确提示聚合功能尚未实现。

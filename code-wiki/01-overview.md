@@ -75,8 +75,11 @@ DockBox（旧名 sasaBox）是一个 **Android 插件化内容聚合应用**。�
 │   └── src/main/java/eu/kanade/tachiyomi/**   # Mihon API 兼容层
 │       └── uy/kohesive/injekt/**              # Injekt 兼容层
 │
-├── plugin-novel/                  # ⑦ 小说 HOST（内置 library）
-│   └── src/main/java/com/sasa/box/plugin/novel/{NovelHostPlugin,NovelReader}.kt
+├── plugin-novel/                  # ⑦ 小说 HOST（外部 .sasap）
+│   ├── plugin.json                # id=host.novel, engine=dex
+│   └── src/main/java/com/sasa/box/plugin/novel/
+│       ├── {NovelHostPlugin,NovelReader}.kt
+│       └── legado/                # Rhino JS / JsonPath / XPath / 规则分析 / WebBook 流程
 │
 ├── plugin-video-zero/             # ⑧ 影视 HOST（内置 library）
 │   └── src/main/java/com/sasa/box/plugin/zero/{VideoHostPlugin,ZeroSource}.kt
@@ -92,7 +95,6 @@ DockBox（旧名 sasaBox）是一个 **Android 插件化内容聚合应用**。�
 ## 1.3 当前模块装配现状（以源码为准）
 
 - **主 App 编译期内置**：
-  - `host.novel`（`NovelHostPlugin`）
   - `host.video`（`VideoHostPlugin`）
   - 运行时服务客户端 `RemotePythonRuntime`（`id = "python"`，`builtin = false`）
 - **主 App assets 预置（外部 DEX 插件，构建期自动生成）**：
@@ -100,6 +102,7 @@ DockBox（旧名 sasaBox）是一个 **Android 插件化内容聚合应用**。�
   - `host.test`（来自 `:plugin-test-host`，`contentType=MUSIC`，实现 `HostUiProvider`）
 - **独立 `.sasap` 分发（手动导入）**：
   - `host.comic`（`:plugin-comic:packageSasap` 产出 `plugin-comic.sasap`）
+  - `host.novel`（`:plugin-novel:packageSasap` 产出 `plugin-novel.sasap`）
 - **独立 APK 侧载**：
   - `com.sasa.box.runtime.python`（`:runtime-python:assembleDebug` 产出 `dockbox_python_runtime_debug.apk`）
 
@@ -157,13 +160,13 @@ Venera 路径与 Mihon 同构：`VeneraSourceFactory.createAll` 在 QuickJS 中�
 
 漫画阅读器放在 `plugin-comic` 内部：`ComicHostPlugin` 实现内核 `HostContentViewProvider`，用 `ComposeView` 复用宿主 classloader 的 Compose 运行时；宿主的 `ContentViewerDialog` 只负责在漫画源时调用该 Provider，返回原生 View 就直接全屏嵌入，不再持有漫画阅读器代码。
 
-小说阅读器同样放在 `plugin-novel` 内部：`NovelHostPlugin` 实现 `HostContentViewProvider`，返回原生 `NovelReaderView`（不依赖 Compose）；宿主通用 `TextViewer` 只作为未提供 Provider 时的兜底，不承载小说专属阅读体验。宿主与插件的边界是：内核定义 `ContentSource` / `ContentPayload` / `HostContentViewProvider` 契约，宿主提供插件管理、源管理、列表/详情骨架与通用兜底 Viewer，具体阅读器跟随各自 HOST 插件升级。
+小说阅读器同样放在 `plugin-novel` 内部：`NovelHostPlugin` 实现 `HostContentViewProvider`，返回原生 `NovelReaderView`（不依赖 Compose）；`plugin-novel` 以外部 `.sasap` 分发，导入后由 `SourceRepository.onHostInstalled()` 恢复该宿主历史书源配置。宿主通用 `TextViewer` 只作为未提供 Provider 时的兜底，不承载小说专属阅读体验。宿主与插件的边界是：内核定义 `ContentSource` / `ContentPayload` / `HostContentViewProvider` 契约，宿主提供插件管理、源管理、列表/详情骨架与通用兜底 Viewer，具体阅读器跟随各自 HOST 插件升级。
 
 ## 1.6 设计原则与不变量
 
 1. **内核零 app 依赖**：`:sasa-kernel` 不依赖 Android App 模块，可单独发布 AAR（`maven-publish` + CI `publish-kernel.yml`）。Android 能力通过 `PluginContext`（含可选 `androidContext()`）注入。
 2. **插件间不直接依赖**：插件之间通过 `PluginContext.extensionsOf(pluginId, pointId, cls)` 纵向查询对方契约实现；插件只能拿到其他插件的 `PluginManifest` 不可变数据，拿不到实例。
-3. **DEX 插件依赖必须 `compileOnly`**：经 `DexClassLoader` 加载的模块（`plugin-comic`、`plugin-test-filter`、`plugin-test-host`）用 `compileOnly(project(":sasa-kernel"))`；编译期内置模块（`plugin-novel`、`plugin-video-zero`）用 `implementation(project(":sasa-kernel"))`。
+3. **DEX 插件依赖必须 `compileOnly`**：经 `DexClassLoader` 加载的模块（`plugin-comic`、`plugin-novel`、`plugin-test-filter`、`plugin-test-host`）用 `compileOnly(project(":sasa-kernel"))`；编译期内置模块（`plugin-video-zero`）用 `implementation(project(":sasa-kernel"))`。
 4. **父 classloader 必须是宿主**：`DexPluginLoader` 与 `MihonSourceLoader` 都传宿主（或插件自身）classloader，否则类型判断和兼容父类解析会失败。
 5. **两阶段安装**：`SasaKernel.installAll` 统一做清单校验、依赖/父子拓扑排序、扩展点契约与 `maxBindings` 预检，再逐个 `commit`；失败只回滚当前插件与隔离下游。
 6. **资源归属内核化**：`registerSource(source, ownerPluginId)` 记录归属；卸载 HOST 时内核注销其 `SourceFactory`、移除并 `close()` 名下所有源。失败回滚共用同一套清理逻辑。

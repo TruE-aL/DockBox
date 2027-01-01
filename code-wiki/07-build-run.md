@@ -23,17 +23,19 @@
 # CI build.yml 实际执行的任务
 ./gradlew :sasa-kernel:testDebugUnitTest \
           :plugin-comic:testDebugUnitTest \
+          :plugin-novel:testDebugUnitTest \
           :app:assembleDebug \
           :runtime-python:assembleDebug \
           :plugin-comic:packageSasap \
+          :plugin-novel:packageSasap \
           --no-daemon --stacktrace
 ```
 
 补充命令：
 
 ```bash
-# 小说插件单测（CI 未包含，可本地补跑）
-./gradlew :plugin-novel:testDebugUnitTest
+# 小说插件包（CI 已产出，可单独打包）
+./gradlew :plugin-novel:packageSasap
 
 # 测试 HOST 的 .sasap 包
 ./gradlew :plugin-test-host:packageSasap
@@ -55,6 +57,7 @@ python3.11 runtime-python/src/test/python/test_bridge_runtime.py
 | `:app:assembleRelease` | `app/build/outputs/apk/release/dockbox_release.apk` | 开启 minify + shrinkResources，需要 `dockbox` 签名配置 |
 | `:runtime-python:assembleDebug` | `runtime-python/build/outputs/apk/debug/dockbox_python_runtime_debug.apk` | 独立 Python 运行时 APK（arm64-v8a，需与主 APK 同签名） |
 | `:plugin-comic:packageSasap` | `plugin-comic/build/outputs/sasap/plugin-comic.sasap` | 漫画主插件包（zip 内 `plugin.json` + `plugin.apk`），应用内导入 |
+| `:plugin-novel:packageSasap` | `plugin-novel/build/outputs/sasap/plugin-novel.sasap` | 小说主插件包（完整 Legado 引擎 + Rhino/JsonPath 等专属依赖 + 内置阅读器），应用内导入 |
 | `:plugin-test-host:packageSasap` | `plugin-test-host/build/outputs/sasap/plugin-test-host.sasap` | 测试主插件包（同样也会预置进主 APK assets） |
 | `:plugin-test-filter:assembleDebug` | `plugin-test-filter/build/outputs/apk/debug/*.apk` | 由主 App 构建期 `copyTestPluginAssets` 自动复制并改名为 `plugin.apk` |
 
@@ -64,6 +67,7 @@ CI 会把产物重命名并放到 `out/`：
 out/dockbox_<YYYYMMDD>_<sha>_debug.apk
 out/dockbox_python_runtime_<YYYYMMDD>_<sha>_debug.apk
 out/plugin-comic_<YYYYMMDD>_<sha>.sasap
+out/plugin-novel_<YYYYMMDD>_<sha>.sasap
 ```
 
 ### 7.2.3 签名配置
@@ -89,7 +93,8 @@ out/plugin-comic_<YYYYMMDD>_<sha>.sasap
 3. 需要漫画模块时，在 App 侧边栏「插件」页点击「导入 .sasap / .zip 插件包」，选择 `plugin-comic_<date>_<sha>.sasap`。
    - 导入成功后侧边栏即时出现「漫画」入口。
    - 预置的 `addon.video.testfilter` 若因缺少 `host.comic` 在启动时警告，会在导入 `host.comic` 后由 `retryPendingPlugins` 自动补装。
-4. 影视（`host.video`）与小说（`host.novel`）为内置主插件，安装主 APK 后直接出现在侧边栏。
+4. 影视（`host.video`）为内置主插件，安装主 APK 后直接出现在侧边栏；小说（`host.novel`）与漫画（`host.comic`）一样需要导入 `.sasap`：
+   - 在「插件」页导入 `plugin-novel_<date>_<sha>.sasap`，侧边栏出现「小说」入口；导入后历史 Legado 书源会自动恢复。
 5. 进入对应 HOST 页面 → 「源管理 / 书源 / 影视源」Tab 导入源：
    - 漫画：Mihon 源选择 APK 文件 / 输入 APK 直链 / 从内置 Keiyoushi 扩展仓库或自定义仓库安装；Venera 源选择 `.js` 文件 / 输入脚本直链 / 从内置 Venera 官方源仓库安装；
    - 源列表右侧齿轮进入「源设置与登录」：Mihon 可编辑 `ConfigurableSource` 偏好并网页登录同步 Cookie；Venera 可编辑 settings，并使用密码 / Cookie / 网页登录；
@@ -166,10 +171,11 @@ out/plugin-comic_<YYYYMMDD>_<sha>.sasap
 | `sasa-kernel/src/test/java/com/sasa/box/kernel/SasaKernelTest.kt` | 20 | 清单反序列化/校验、拓扑安装、嵌套扩展点、契约校验、`maxBindings`、回滚、重复 id、依赖环、版本比较、HOST 资源清理、运行时服务 |
 | `plugin-comic/src/test/java/com/sasa/box/plugin/comic/MihonSourceValidationTest.kt` | 3 | Mihon 适配器端到端链路、`HttpSource` 规范包名、二进制兼容红线（Venera JS 引擎目前通过编译 + Node 模拟桥接验证，无 JVM 单测） |
 | `plugin-comic/src/test/java/com/sasa/box/plugin/comic/MihonSourceAdapterFilterTest.kt` | 2 | `content.filter` 在取图链路中被调用与过滤效果 |
-| `plugin-novel/src/test/java/com/sasa/box/plugin/novel/LegadoSourceValidationTest.kt` | 6 | Legado 导入与全链路、exploreUrl、远程订阅、过滤非法源、畸形 JSON、`@js` 不执行 |
+| `plugin-novel/src/test/java/com/sasa/box/plugin/novel/LegadoSourceValidationTest.kt` | 6 | Legado 导入与全链路、exploreUrl、远程订阅、过滤非法源、畸形 JSON、`@js` 由 Rhino 执行 |
+| `plugin-novel/src/test/java/com/sasa/box/plugin/novel/LegadoEngineCompatibilityTest.kt` | 10 | URL 选项/编码/解析规则/JS/变量/Cookie/多页目录与正文/持久化/沙箱限制 |
 | `runtime-python/src/test/python/test_bridge_runtime.py` | 脚本断言 | `zero_bridge` + 原版 hipy 资源在 CPython 3.11 下的桥接验证（不依赖 Android） |
 
-合计 JUnit `@Test` 31 个；`plugin-video-zero` 与 `runtime-python` Kotlin 部分暂无单测（其行为主要通过 Python 脚本与真机验证）。
+合计 JUnit `@Test` 41 个；`plugin-video-zero` 与 `runtime-python` Kotlin 部分暂无单测（其行为主要通过 Python 脚本与真机验证）。
 
 ## 7.7 开发流程与常见 AGP 9 坑
 

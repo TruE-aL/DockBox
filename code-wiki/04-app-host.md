@@ -38,7 +38,7 @@ data class ImportOutcome(val success: Boolean, val message: String, val pluginId
 
 1. `AndroidPluginContext(appContext)` + `SasaKernel(ctx, appContext.classLoader)`，再 `ctx.attach(realKernel)` 打破循环。
 2. 注册外部运行时客户端：`realKernel.registerRuntime(RemotePythonRuntime(appContext))`（不立即绑定）。
-3. 安装内置主插件：`NovelHostPlugin()`、`VideoHostPlugin()`；失败写入 warnings。
+3. 安装内置主插件：`VideoHostPlugin()`；`host.novel` 与 `host.comic` 均为外部 `.sasap` 插件，失败写入 warnings。
 4. `BuiltinPluginExtractor.extract(appContext, files/plugins, removedBuiltinIds)` 释放 assets 内预置插件。
 5. `DexPluginLoader(pluginRoot=files/plugins, optRoot=codeCacheDir/dexopt, hostClassLoader=appContext.classLoader, kernelVersion, logger)`。
 6. `scan()` + `loadAll()`；装载失败记 warnings；成功实例交给 `kernel.installAll(plugins)`。

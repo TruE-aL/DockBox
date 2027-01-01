@@ -1,7 +1,7 @@
 # DockBox 代码 Wiki
 
 > 分析对象：当前仓库 `/workspace`（DockBox，原名 sasaBox，包名 `com.sasa.box`）
-> 代码基线提交：`8d6deb3`（Wiki 初版基于 `2c9b834`；已同步 Venera JS 源、源登录、新版漫画阅读器、阅读器/专属依赖迁入 `plugin-comic` 的精简改动，以及小说插件内置阅读器）
+> 代码基线提交：`1193bcf`（Wiki 初版基于 `2c9b834`；已同步 Venera JS 源、源登录、漫画/小说阅读器迁入插件、小说完整 Legado 引擎并外置为 `.sasap`）
 > 文档依据：仓库源码、Gradle 构建脚本、CI 工作流与现有 `AGENTS.md` / `README.md`、`docs/PluginRepo.md` 交叉核对。
 > 说明：文中的路径均相对于仓库根目录；行号随代码演进仅供参考。
 
@@ -15,7 +15,7 @@
 1. **内核**（`:sasa-kernel`）：插件清单协议、插件树、扩展点绑定、DEX 加载与安装。
 2. **宿主 App**（`:app`）：单 Activity + Jetpack Compose，负责插件控制台、内容源导入/持久化、通用内容消费 UI。
 3. **运行时契约与独立运行时 APK**（`:runtime-python-api` / `:runtime-python`）：把 CPython（Chaquopy）拆到同签名侧载 APK，通过 AIDL 向宿主和插件提供 Python 能力。
-4. **内容主插件（HOST）**：漫画（Mihon 兼容层）、小说（Legado 规则引擎）、影视（CatVod / hipy Python 源）；以及验证 DEX 链路的测试插件。
+4. **内容主插件（HOST）**：漫画（Mihon + Venera）、小说（完整 Legado 引擎）、影视（CatVod / hipy Python 源）；以及验证 DEX 链路的测试插件。
 
 一句话架构：
 
@@ -32,13 +32,13 @@
 | `runtime-python-api` | Android Library | Python 运行时轻量契约（接口、AIDL、JSON 编解码、安装探测） | 被 app 与 plugin-video-zero 共同依赖 |
 | `runtime-python` | Android Application（Chaquopy） | 独立侧载的 Python 运行时 APK，提供 `PythonRuntimeHostService` | `dockbox_python_runtime_debug.apk` |
 | `plugin-comic` | Android Application（外部插件） | 漫画 HOST：Mihon 源 APK 兼容层 + Venera JS 源（QuickJS）+ 官方源仓库 + 源设置/登录 + 新版阅读器 | `plugin-comic.sasap`（手动导入） |
-| `plugin-novel` | Android Library（内置） | 小说 HOST：Legado 书源 JSON 规则引擎（CSS + 正则，跳过 `@js`）+ 内置阅读器（`HostContentViewProvider`） | 编译进 app |
+| `plugin-novel` | Android Application（外部插件） | 小说 HOST：完整 Legado 规则引擎（Rhino `@js`、CSS/JSONPath/XPath/正则、变量、Cookie、多页目录/正文）+ 内置阅读器（`HostContentViewProvider`） | `plugin-novel.sasap`（手动导入） |
 | `plugin-video-zero` | Android Library（内置） | 影视 HOST：hipy / CatVod 协议 ↔ 内核模型适配 | 编译进 app |
 | `pyramid` | Android Library（仅为 Chaquopy 提供 Python 源） | 归零box Python 层明文重建源码（`base/spider.py`、`htmlParser.py`、`localProxy.py` 等） | 被 runtime-python 以 `srcDir("../pyramid/src/python")` 引入 |
 | `plugin-test-filter` | Android Application（外部插件） | ADDON 测试插件，验证 DEX 跨 classloader 装载与 `content.filter` 绑定 | 打包进 app `assets/plugins/addon.video.testfilter/` |
 | `plugin-test-host` | Android Application（外部插件） | HOST 测试插件，验证外部 DEX 主插件热插拔与 `HostUiProvider` 原生页面 | 打包进 app `assets/plugins/host.test/` + 可生成 `.sasap` |
 
-> 注：根 `README.md` 的示意图写的是 `app ──→ plugin-comic`，但当前 `app/build.gradle.kts` 实际只依赖 `:sasa-kernel`、`:runtime-python-api`、`:plugin-novel`、`:plugin-video-zero`。**漫画主插件 `plugin-comic` 不内置进主 APK，而是以 `.sasap` 形式外部导入**（CI 同时产出该包）。
+> 注：当前 `app/build.gradle.kts` 实际只依赖 `:sasa-kernel`、`:runtime-python-api`、`:plugin-video-zero`。**漫画 `plugin-comic` 与小说 `plugin-novel` 都不内置进主 APK，而是以 `.sasap` 形式外部导入**（CI 同时产出两个包）。
 
 ---
 
@@ -50,7 +50,7 @@
 | [02-architecture.md](02-architecture.md) | 分层架构、模块依赖图、插件树模型、生命周期与关键时序 |
 | [03-kernel.md](03-kernel.md) | `sasa-kernel` 详解：数据模型、`PluginManifest`、`SasaKernel`、`DexPluginLoader`、`PluginInstaller`、扩展点、`HostUiProvider`、运行时服务 |
 | [04-app-host.md](04-app-host.md) | `app` 宿主：启动引导（含 QuickJS 初始化）、`PluginBootstrap`、`SourceRepository`、Compose UI 导航与内容页、源设置/登录 UI、内容 View 委托、主题 |
-| [05-plugins.md](05-plugins.md) | 各内容插件：`plugin-comic`（Mihon 兼容层 + Venera JS 源）、`plugin-novel`（Legado 规则引擎）、`plugin-video-zero`（CatVod/hipy）、测试插件 |
+| [05-plugins.md](05-plugins.md) | 各内容插件：`plugin-comic`（Mihon 兼容层 + Venera JS 源）、`plugin-novel`（完整 Legado 引擎 + 阅读器）、`plugin-video-zero`（CatVod/hipy）、测试插件 |
 | [06-runtime-python.md](06-runtime-python.md) | Python 运行时体系：契约/API、AIDL、`RemotePythonRuntime`、`ChaquopyPythonRuntime`、`zero_bridge.py`、`pyramid` Python 层 |
 | [07-build-run.md](07-build-run.md) | 环境要求、构建/运行/安装、签名、CI 流程、本地 ARM 构建脚本、测试 |
 | [08-dependencies.md](08-dependencies.md) | 模块依赖矩阵、第三方库清单、关键类/函数索引、已知限制与待办 |
@@ -62,8 +62,9 @@
 ```bash
 # 常规/CI 环境（JDK 21 + Android SDK 37 + Python 3.11），构建与测试
 ./gradlew :sasa-kernel:testDebugUnitTest :plugin-comic:testDebugUnitTest \
-          :app:assembleDebug :runtime-python:assembleDebug \
-          :plugin-comic:packageSasap --no-daemon --stacktrace
+          :plugin-novel:testDebugUnitTest :app:assembleDebug \
+          :runtime-python:assembleDebug :plugin-comic:packageSasap \
+          :plugin-novel:packageSasap --no-daemon --stacktrace
 
 # ARM aarch64 本机环境（自动探测 JDK/SDK/aarch64 aapt2 与内存）
 ./build-local.sh check      # 只做环境自检
@@ -93,6 +94,6 @@ python3.11 runtime-python/src/test/python/test_bridge_runtime.py
 | 插件层级怎么表达 | `PluginManifest.parentId` + `extensionPointId`；任意插件都可声明 `extensionPoints` |
 | 任务安装失败会怎样 | `SasaKernel.installAll` 先整批预检，再逐个提交；单个失败回滚自身树边/绑定/资源，不污染其他插件 |
 | Python 为什么拆 APK | 主 App 不含 Chaquopy/libpython；`runtime-python` 独立 APK 经签名权限 AIDL 提供服务 |
-| 主 App 当前内置哪些 HOST | `host.novel`、`host.video`；`host.comic` 以 `.sasap` 导入 |
+| 主 App 当前内置哪些 HOST | 仅 `host.video`；`host.comic`、`host.novel` 均以 `.sasap` 导入 |
 | 用户卸载预置插件后会复活吗 | 不会：`PluginBootstrap` 把 id 写入 SharedPreferences 墓碑 `removed_builtin_ids`，`BuiltinPluginExtractor` 重启时跳过 |
 | 测试位置 | `sasa-kernel`、`plugin-comic`、`plugin-novel` 的 `src/test`，以及 `runtime-python/src/test/python/test_bridge_runtime.py` |

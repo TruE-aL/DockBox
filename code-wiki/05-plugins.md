@@ -5,7 +5,7 @@
 | 模块 | 插件 id | 类型 | 形态 | 内容类型 | 引擎 |
 |---|---|---|---|---|---|
 | `plugin-comic` | `host.comic` | HOST | 外部 `.sasap`（DEX） | `COMIC` | `dex` |
-| `plugin-novel` | `host.novel` | HOST | 内置（library，编译进 app） | `NOVEL` | `builtin` |
+| `plugin-novel` | `host.novel` | HOST | 外部 `.sasap`（DEX，v2.0.0） | `NOVEL` | `dex` |
 | `plugin-video-zero` | `host.video` | HOST | 内置（library，编译进 app） | `VIDEO` | `builtin` |
 | `plugin-test-filter` | `addon.video.testfilter` | ADDON | 预置外部 DEX（打包进 assets） | —（挂 `host.comic/content.filter`） | `dex` |
 | `plugin-test-host` | `host.test` | HOST | 预置外部 DEX（打包进 assets） | `MUSIC` | `dex` |
@@ -167,65 +167,62 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 
 ### 5.2.1 模块与清单
 
-- `com.android.library`，编译进主 App。依赖：`implementation(project(":sasa-kernel"))`、协程、Gson、Jsoup、OkHttp。
-- `NovelHostPlugin`：`id=host.novel`、`version=1.1.0`、`kind=HOST`、`contentType=NOVEL`、`engine=builtin`、`extensionPoints = StandardExtensions.ALL`；同时实现 `HostContentViewProvider`。
-- `onInstall`：保存 `PluginContext`、创建 `LegadoSourceFactory(context)` 并 `context.registerSourceFactory(factory)`。
-- `createContentView`：仅对 `ContentType.NOVEL` 返回 `NovelReaderView`（原生 `View`），其他类型返回 `null` 让宿主回退通用查看器。
+- `com.android.application`（`applicationId/namespace = com.sasa.box.plugin.novel`），作为外部 `.sasap` 分发，不内置进主 App；`plugin.json` 与 `NovelHostPlugin.manifest` 一致：`id=host.novel`、`version=2.0.0`、`kind=HOST`、`contentType=NOVEL`、`engine=dex`、`entryClass=com.sasa.box.plugin.novel.NovelHostPlugin`。
+- 依赖：`compileOnly` 内核、协程、Gson、Jsoup、OkHttp（宿主 classloader 提供）；`implementation` Rhino 1.8.1、JsonPath 3.0.0、JsoupXpath 2.5.5（排除 jsoup）、commons-lang3、antlr4-runtime、slf4j-api；启用 core library desugaring（`desugar_jdk_libs_nio`）兼容 minSdk 24/25 下 Rhino 的 `java.time` 引用。
+- `packageSasap`：打包 `outputs/apk/debug/*.apk` 为 `plugin.apk` + `plugin.json`，产出 `plugin-novel/build/outputs/sasap/plugin-novel.sasap`；CI 产出并发布 `plugin-novel_<date>_<sha>.sasap`，同时运行 `:plugin-novel:testDebugUnitTest`。
+- `NovelHostPlugin` 同时实现 `HostContentViewProvider`：`createContentView` 仅对 `ContentType.NOVEL` 返回 `NovelReaderView`，其他类型返回 `null`。
+- 宿主移除 `:plugin-novel` 依赖与内置注册后，升级用户需手动导入 `.sasap`；历史 `host.novel` 书源记录保留，导入成功后由 `PluginBootstrap` 调用 `SourceRepository.onHostInstalled("host.novel")` 恢复。
 
 ### 5.2.2 `LegadoSourceFactory`（engine = `legado`）
 
 - `create(config)`：`createAll(config.raw).firstOrNull()`。
 - `createAll(raw)`（IO 线程）：
-  1. `resolveText(raw)`：若以 `http://`/`https://` 开头则 `context.http().get(url)`，否则视为原始文本；
-  2. `JsonParser.parseString(text)` 解析，接受三种形态：JSON 数组、`{ "bookSources": [...] }`、单个对象；
-  3. 每项 `LegadoBookSource.parse(...)`，过滤 `enabled == true` 且 `searchUrl` 非空；
-  4. 生成 `LegadoNovelSource(bookSource, context)`。
+  1. `resolveText(raw)`：`http(s)://` 开头则用 `context.http().get(url)` 拉取订阅，否则视为原始文本；
+  2. `JsonParser.parseString(text)` 解析，接受数组、`{ "bookSources": [...] }`、单个对象；
+  3. 每项 `LegadoBookSource.parse(...)`，过滤 `enabled == true` 且 `searchUrl` 非空或 `exploreUrl` 非空的源；
+  4. 生成 `LegadoNovelSource(source, context)`。
+- `LegadoBookSource` 字段与 Legado JSON 对齐：`bookSourceUrl/Name/Group/Type`、`enabled`、`enabledExplore`、`enabledCookieJar`、`jsLib`、`header`、`exploreUrl`、`searchUrl`、`loginCheckJs`、`coverDecodeJs`、五套规则（`ruleExplore/Search/BookInfo/Toc/Content`）等。`LegadoNovelSource` 对同一书源的调用通过 `Mutex` 串行化，避免内部 HashMap 状态并发竞争。
 
-`LegadoBookSource` 解析字段：
-- 名称：`bookSourceName` 或 `name` 或「未命名书源」；地址：`bookSourceUrl` 或 `sourceUrl`。
-- `header`：支持对象或 JSON 字符串两种形式，转 `Map<String,String>`。
-- 四套规则集 `LegadoRuleSet`（对象映射）：`ruleSearch`、`ruleBookInfo`、`ruleToc`、`ruleContent`。
-- `enabled` 默认 true。
+### 5.2.3 Legado 引擎（`plugin-novel/.../legado/`）
 
-### 5.2.3 `LegadoNovelSource`（`ContentSource`）
-
-- `id = "legado:" + stableId(baseUrl + name)`（小写 hash 的十六进制字符串）；`contentType = NOVEL`。
-- `capabilities`：`SEARCH`、`DETAIL`、`CHAPTERS`、`CONTENT`，若 `exploreUrl` 非空再加 `HOME`。
-- `meta`：`author="Legado"`、`engine="legado"`、`group="小说"`、`extra={baseUrl}`。
-
-| 方法 | 规则与行为 |
+| 文件 | 职责 |
 |---|---|
-| `home()` | 解析 `exploreUrl`（按 `\n , ;` 分行；`名称::URL` 或直接 URL）取第一项，`fetchList(url, 1)` 用 `searchRule` 抽取列表 |
-| `search(query, page)` | `buildRequest(searchUrl, query, page)`：模板按第一个逗号拆成「URL + 可选 JSON 选项」；URL 变量替换 `{{key}}`/`{{searchKey}}`/`{{page}}`/`{{searchPage}}`/`{{baseUrl}}`；选项支持 `method`（GET/POST）、`body`、`headers`；POST 以 `application/x-www-form-urlencoded` 发送；Jsoup 解析后按 `searchRule` 的 `bookList`（默认 `body`）选择元素，抽 `name`/`bookUrl`/`coverUrl`/`author`/`intro`/`kind`；`hasMore = items.isNotEmpty()` |
-| `detail(itemId)` | 请求 `itemId` 页面，用 `infoRule` 抽 `name`/`coverUrl`/`author`/`intro`/`kind`，`metadata` 写入作者/类型/最新；章节不在此处返回 |
-| `chapters(itemId)` | 用 `tocRule`：如 `tocUrl` 与 itemId 不同则再抓目录页；`chapterList` 选择元素后抽 `chapterName`/`chapterUrl`，生成 `Chapter(id=url, title=name, order=index, extra={baseUrl})` |
-| `content(itemId, chapterId)` | 请求章节页，用 `contentRule["content"]` 抽取 HTML，返回 `ContentPayload.Text(content=html, isHtml=true)` |
+| `LegadoJsEngine.kt` | Rhino 运行时：每个书源一个实例并串行 `eval`；`ClassShutter` + `WrapFactory` 白名单，只暴露 JS API 与数据模型；屏蔽 `android.*` / `com.sasa.box.*`（白名单外）/ 文件/反射/线程等；通过 `observeInstructionCount` 限制单次 JS 执行 8 秒 |
+| `LegadoJsApi.kt` | 暴露给 JS 的 `java` 对象及 `cookie` / `cache` / `infoMap`：`ajax/connect/get/post`、编码/哈希/加解密（AES/DES/3DES/RSA/签名）、时间/URI/文件缓存等 |
+| `LegadoAnalyzeUrl.kt` | URL 模板与 JS 求值、`{{}}`/分页 `<a,b>`、URL 后置 JSON 选项（method/body/headers/retry/bodyJs 等）、query/form 编码、Cookie 注入与重试 |
+| `LegadoAnalyzeRule.kt` / `RuleAnalyzer.kt` | 规则切分与求值：CSS、`@XPath:`、`@Json:`/JSONPath、`@js:`/`<js>`、`@webjs:`（无 WebView 时回退 Rhino）、`@put/@get`、`{{}}`、`##regex##replacement###` 等 |
+| `LegadoHtmlAnalyzer.kt` / `LegadoXPathAnalyzer.kt` / `LegadoJsonAnalyzer.kt` / `LegadoRegexAnalyzer.kt` | 对应解析器（Jsoup / JsoupXpath / JsonPath / 正则） |
+| `LegadoCrypto.kt` | 纯 JVM Base64、编码/哈希/HMAC、对称/非对称加密、签名、JS URL 对象 |
+| `LegadoWebBook.kt` | 发现/搜索/详情/多页目录/多页正文/子内容/标题与全文替换流程 |
+| `LegadoRuntime.kt` | 单源运行期状态：变量、Cookie、缓存、infoMap、JS 引擎、HTTP 客户端；通过 `PluginContext.config` 持久化；文件操作限制在 cache/data 目录内 |
+| `LegadoModels.kt` | 书源、规则、书籍/章节模型及 `LegadoUrls` 工具 |
+| `LegadoHttp.kt` / `LegadoHtmlFormatter.kt` | OkHttp 请求与编码识别；正文/简介净化与 `<img>` 保留 |
 
-### 5.2.4 内置小说阅读器（`NovelReader.kt`）
+### 5.2.4 `LegadoNovelSource`（`ContentSource`）
 
-- `NovelReaderView` 是纯 Android framework View（`FrameLayout`），通过 `HostContentViewProvider` 交给宿主全屏嵌入，不依赖 Compose。
-- 正文：加载 `source.content(item.id, chapter.id)`；`ContentPayload.Text` 的 HTML 先移除 `<script>/<style>`，再用 `Html.fromHtml(..., FROM_HTML_MODE_LEGACY)` 渲染为 `TextView`；纯文本直接显示。加载中/失败提供提示与点击重试。
-- 章节：顶栏显示书名与当前章节，「返回」回调 `callbacks.onDismiss()`；「上一章 / 下一章」切换章节，「目录」用单选 `AlertDialog` 跳转；每章阅读位置在本次会话内按章节记忆。
+- `id = "legado:" + stableId(bookSourceUrl + bookSourceName)`（与原规则引擎保持 id 稳定）；`contentType = NOVEL`。
+- `capabilities`：`SEARCH`、`DETAIL`、`CHAPTERS`、`CONTENT`；若 `explorable()` 则加 `HOME`、`CATEGORY`、`FILTER`。
+- `home/category/search/detail/chapters/content/filters` 全部委托 `LegadoWebBook`；`content()` 返回 `ContentPayload.Text`。由于 `LegadoHtmlFormatter` 会剥离段落标签只保留文本换行与 `<img>`，适配层会在正文不含块级标签时把换行转为 `<br>`，保证阅读器与宿主 WebView 兜底都能正确分段。
+
+### 5.2.5 内置小说阅读器（`NovelReader.kt`）
+
+- `NovelReaderView` 是纯 Android framework View（`FrameLayout`），通过 `HostContentViewProvider` 交给宿主全屏嵌入，不依赖 Compose；随 `plugin-novel` 外部 DEX 插件一起分发。
+- 正文：加载 `source.content(item.id, chapter.id)`；`ContentPayload.Text` 的 HTML 先移除 `<script>/<style>`，再用 `Html.fromHtml(..., FROM_HTML_MODE_LEGACY)` 渲染为 `TextView`；加载中/失败提供提示与点击重试。
+- 章节：顶栏显示书名与当前章节，「返回」回调 `callbacks.onDismiss()`；「上一章 / 下一章」切换章节，「目录」用单选 `AlertDialog` 跳转；每章阅读位置在本次会话内记忆。
 - 阅读设置：底部「Aa」打开设置面板，可调字号 14–30sp、切换白色 / 纸张 / 护眼 / 夜间主题；持久化到 `PluginContext.config` 的 `host.novel.reader_font_sp` / `host.novel.reader_theme`。
-- 体验：底部显示章节进度与滚动百分比；内存 `LinkedHashMap` 缓存最多 12 章正文，加载后后台预取前后相邻章节；`onDetachedFromWindow` 取消协程作用域。
+- 体验：底部显示章节进度与滚动百分比；内存 `LinkedHashMap` 缓存最多 12 章正文，加载后单协程依次预取相邻章节；`onDetachedFromWindow` 取消协程作用域。
 - 回退：若 `HostContentViewProvider` 未返回 View（旧插件或异常），宿主 `ContentViewerDialog` 仍使用通用 `TextViewer`。
 
-### 5.2.5 `LegadoRuleEngine` 规则子集
+### 5.2.6 安全边界与已知限制
 
-- `select(doc/element, rule)`：去掉 `##` 之后的正则替换部分；按 `@` 拆 token；忽略 `text` 等提取 token 与 `@js:` token；`normalizeSelector` 处理 `@css:`、`class.xxx → .xxx`、`id.xxx → #xxx`、`tag.xxx → xxx`。
-- `extract(root, rawRule, baseUrl)`：
-  - 规则按 `##` 拆为 `选择器 ## 正则 [## 替换文本]`，抽取后做 `Regex.replace`；
-  - 抽取器 `extractOnce`：`@js:` 规则**直接返回空字符串（不执行脚本）**；token 支持 `tag./class./id./` CSS 选择器、提取键 `text/ownText/html/outerHtml/href/src/content/title/value`；相对链接用 `absUrl`。
-- 设计取舍（见源码注释与测试）：覆盖常见 CSS + 正则规则，**刻意不执行 `@js` 规则**，避免执行不可信脚本；不支持 `@js` 的源可能取不到内容。
+- **执行不可信 JS**：Legado 书源的 `@js` / `<js>` / `jsLib` 会在宿主进程经 Rhino 执行。沙箱采用内部类白名单（`LegadoJsApi`、`LegadoJsResponse`、`LegadoAnalyzeRule`、书籍/章节/规则模型、Cookie/Cache/加密 API 等），`LegadoSourceRuntime` 与 `PluginContext` 属性已改为私有，`android.*` 与内核/其他插件类不可见；单次求值 8 秒超时。但这仍不等于强隔离，来源不明的书源不应视为可信。
+- **无真实 WebView**：`@webjs` 退回 Rhino 求值，依赖 DOM 的 JS 可能返回空；URL 选项 `webJs`、`loginUrl`/`loginUi`、`coverDecodeJs` 等尚未完整实现。`@js` 规则现已执行，旧版“刻意跳过 @js”的策略已改变。
+- **其他**：Cookie 域名归一化为最后两段（`co.uk` 等后缀可能串域）；`LegadoSourceRuntime` 状态由适配层 Mutex 串行保护，但外部直接调用 runtime 并未完全线程安全。
 
-### 5.2.6 测试（`LegadoSourceValidationTest.kt`，6 个用例）
+### 5.2.7 测试
 
-- 导入真实形态 CSS 规则书源并跑通全链路（搜索→详情→目录→正文）；
-- `home()` 使用 `exploreUrl` 且列表复用搜索规则；
-- 支持远程订阅 URL 作为 raw 输入；
-- 过滤 `enabled=false` 和缺少 `searchUrl` 的书源；
-- 畸形订阅 JSON 返回空列表而不抛异常；
-- 断言 `@js` 规则不被执行。
+- `LegadoSourceValidationTest.kt`（6 个）：Legado 导入与全链路、`exploreUrl`、远程订阅、过滤非法源、畸形 JSON、`@js` 由 Rhino 执行。
+- `LegadoEngineCompatibilityTest.kt`（10 个）：URL 选项 POST/bodyJs/JSONPath、表单编码与分页重试、GBK meta 解码、规则运算符/模板/替换、CSS/XPath/JSON/JS、变量与 Cookie、发现/详情/多页目录/多页正文/子内容/全文替换、书源变量持久化、错误处理，以及 JS 无法访问 host runtime/plugin context。
 
 ---
 
