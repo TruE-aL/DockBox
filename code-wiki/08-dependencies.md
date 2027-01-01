@@ -7,7 +7,7 @@
 | 模块 | `sasa-kernel` | `runtime-python-api` | 其他模块 | 平台/三方依赖 |
 |---|---|---|---|---|
 | `sasa-kernel` | — | — | — | **A** `kotlinx-coroutines-android`、`gson`、`okhttp`；**T** `junit` |
-| `app` | **I** | **I** | **I** `plugin-video-zero`；构建期 → `plugin-test-filter`、`plugin-test-host` 的 APK | 协程、OkHttp、Gson、Jsoup（同时经宿主 classloader 供漫画/小说插件）、androidx.preference（依赖宿主资源表）、quickjs-wrapper-android（QuickJS native，供漫画插件 Venera JS 源；`ndk.abiFilters` 仅 arm64-v8a / armeabi-v7a）、Media3(exoplayer/hls/datasource/ui)、core-ktx、activity-compose、materialkolor、Compose BOM + ui/foundation/material3/material-icons-extended、lifecycle compose、ui-tooling(-preview) |
+| `app` | **I** | **I** | **I** `plugin-video-zero`；构建期 → `plugin-test-filter`、`plugin-test-host` 的 APK | 协程、OkHttp、Gson、**okhttp-zstd**（含 zstd-kmp native，供 Mihon 扩展 `okhttp3.zstd.Zstd`）、Jsoup（同时经宿主 classloader 供漫画/小说插件）、androidx.preference（依赖宿主资源表）、quickjs-wrapper-android（QuickJS native，供漫画插件 Venera JS 源；`ndk.abiFilters` 仅 arm64-v8a / armeabi-v7a）、Media3(exoplayer/hls/datasource/ui)、core-ktx、activity-compose、materialkolor、Compose BOM + ui/foundation/material3/material-icons-extended、lifecycle compose、ui-tooling(-preview) |
 | `runtime-python-api` | — | — | — | Gson |
 | `runtime-python` | — | **I** | — | Chaquopy 17.1.0（CPython 3.11 + pip 包）、Gson、JUnit |
 | `plugin-comic` | **C**（`sasaKernelFromRepo=true` 时远程 AAR）+ **T** | — | — | **C** 协程、OkHttp、Jsoup、androidx.preference、Compose BOM + ui/foundation/material3/material-icons-extended、quickjs-wrapper-java；**I** RxJava、kotlinx-serialization-json(-okio，排除 okio)、okhttp-brotli/logging（排除 OkHttp 核心）；**T** 同左 + JUnit |
@@ -122,7 +122,7 @@
 3. **本地代理未实现完整链路**：`base.localProxy` / `t4_api` 仅提供端口与地址约定；仓库内未发现实际 HTTP 代理服务实现，`needProxy` 字段在 `ContentViewer` 中未消费。
 4. **Legado 引擎覆盖面**：现已支持 Rhino `@js`/`jsLib`、CSS/JSONPath/XPath/正则、变量、Cookie、多页目录/正文等；但无真实 WebView，`@webjs` 仅退回 Rhino（依赖 DOM 的脚本可能为空），`webJs`/`loginUrl`/`loginUi`/`coverDecodeJs` 等字段未完整实现；Cookie 域名归一化为最后两段；Legado 漫画源未实现（`host.comic` 注册 `mihon` 与 `venera` 两个工厂）。小说阅读器目前覆盖滚动阅读、章节 / 目录、字号 / 主题、进度与内存缓存 / 预取，分页、本地持久化缓存、书签与朗读尚未实现。
 5. **Mihon 兼容层、Venera 源与小说插件未真机全面验证**：`AGENTS.md` 记录真机验证了 DEX 装载、扩展点绑定与 `content.filter` 调用，但真实 Mihon 源 APK 的二进制兼容与运行效果仍需验证；Venera QuickJS 桥接、`onImageLoad`/`onResponse`、密码/Cookie/WebView 登录与插件内置 `ComicReader` 手势/音量键/进度条目前只通过编译、单测与 Node 模拟验证；`plugin-novel` 的 `.sasap` 打包/加载、Rhino JS 规则、外部插件阅读器与书源恢复仅通过 JVM 单测与 CI 构建验证，仍需真机实测。
-5.1 **QuickJS native 必须随已安装 APK 分发**：Android 10+ 不允许从可写应用数据目录 `dlopen` 插件解压的 `.so`，因此 QuickJS 原生库仍在宿主 `quickjs-wrapper-android` 中（已裁掉 x86/x86_64）；若将来要彻底移出宿主，需要像 Python 运行时一样做独立侧载 runtime APK，而不是放进 `.sasap`。`okhttp-zstd` 已从宿主移除（其 native 库不再需要）。
+5.1 **QuickJS / zstd native 必须随已安装 APK 分发**：Android 10+ 不允许从可写应用数据目录 `dlopen` 插件解压的 `.so`，因此 QuickJS 原生库仍在宿主 `quickjs-wrapper-android` 中；`okhttp-zstd`（`zstd-kmp` native）同样保留在宿主 `app` 中，因为真实 Mihon 扩展（如 jinmantiantang）会直接引用 `okhttp3.zstd.Zstd`，移除会导致扩展 classloader 抛 `NoClassDefFoundError`。宿主 `ndk.abiFilters` 仅保留 arm64-v8a / armeabi-v7a，原生库增量约 1.3MB；若将来要彻底移出宿主，需要像 Python 运行时一样做独立侧载 runtime APK，而不是放进 `.sasap`。
 6. **`plugin-test-filter` 命名语义不一致**：`addon.video.testfilter` 的 `parentId = host.comic`，建议改名 `addon.comic.testfilter`（`AGENTS.md` 待办）。
 7. **批量导入未实现**：`.sasap` 仅单插件（`plugin.json` + `plugin.apk`）；`SasaKernel.installAll` 支持批量拓扑安装，但 SAF 导入仍是单插件流程。
 8. **插件热替换/升级需重启或重建 classloader**：Android 无法可靠卸载已加载 DEX 类，且 `PluginInstaller.install(allowOverwrite=false)` 拒绝应用内覆盖同 id 插件。

@@ -5,6 +5,10 @@
 # 漫画插件（外部 DEX）依赖宿主 classloader 提供的 androidx.preference
 -keep class androidx.preference.** { *; }
 
+# Mihon 扩展通过父 classloader 使用宿主提供的 zstd 解压支持
+-keep class okhttp3.zstd.** { *; }
+-keep class com.squareup.zstd.** { *; }
+
 # 漫画插件内置阅读器通过宿主 classloader 使用 Compose 运行时；
 # 宿主自身不再直接引用这些 API，release 混淆裁剪时需要保留。
 -keep class androidx.compose.foundation.pager.** { *; }

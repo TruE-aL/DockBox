@@ -105,11 +105,13 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.gson)
-    // 外部 DEX 插件经父 classloader 复用宿主能力：
+    // Mihon 扩展运行期依赖（由宿主 classloader 提供给外部漫画插件）：
+    // - zstd-kmp 需要随已安装 APK 分发 native 库，部分真实扩展会直接引用 okhttp3.zstd.Zstd
     // - jsoup 同时供漫画/小说插件使用
     // - androidx.preference 依赖宿主资源表，不能放进无资源的 DEX 插件
     // - QuickJS native 库不能从可写数据目录 dlopen，只能随已安装 APK 分发；
-    //   漫画插件专属的 rxjava / serialization / brotli 等已移到 plugin-comic 自身
+    //   漫画插件专属的 rxjava / serialization / brotli/logging 等已移到 plugin-comic 自身
+    implementation(libs.okhttp.zstd)
     implementation(libs.jsoup)
     implementation(libs.androidx.preference)
     // Venera JS 源引擎：宿主提供 QuickJS native 与 Java 封装，漫画插件经父 classloader 使用

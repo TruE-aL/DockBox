@@ -64,7 +64,7 @@ flowchart LR
 
 - `sasa-kernel` **不依赖** `app`、`runtime-python-api` 或任何插件，仅通过 `api` 暴露 Coroutines、Gson、OkHttp（供插件编译期使用），测试依赖 JUnit。
 - `runtime-python-api` 只依赖 Gson；它既服务主 App 的 Binder 客户端，也服务影视插件的 `PythonRuntimeService` 类型。
-- `plugin-comic` 是独立应用模块，用 `compileOnly` 引内核及宿主已提供的库（协程、OkHttp、Jsoup、androidx.preference、Compose 运行时、QuickJS wrapper Java 类），并用 `implementation` 自带漫画专属依赖（RxJava、kotlinx-serialization、okhttp-brotli/logging）和内置漫画阅读器；QuickJS native 与 `QuickJSLoader` 仍由宿主 App 的 `quickjs-wrapper-android` 提供（宿主仅保留手机 ABI）。支持 `sasaKernelFromRepo=true` 时内核改为从 GitHub Packages 拉 `com.sasa.box:sasa-kernel:<ver>`。
+- `plugin-comic` 是独立应用模块，用 `compileOnly` 引内核及宿主已提供的库（协程、OkHttp、Jsoup、androidx.preference、Compose 运行时、QuickJS wrapper Java 类），并用 `implementation` 自带漫画专属依赖（RxJava、kotlinx-serialization、okhttp-brotli/logging）和内置漫画阅读器；QuickJS native、`QuickJSLoader` 与 `okhttp-zstd`（zstd-kmp native，真实 Mihon 扩展会引用 `okhttp3.zstd.Zstd`）仍由宿主 App 提供（宿主仅保留 arm64-v8a / armeabi-v7a）。支持 `sasaKernelFromRepo=true` 时内核改为从 GitHub Packages 拉 `com.sasa.box:sasa-kernel:<ver>`。
 - `plugin-novel` 已外置为 `.sasap`（`engine=dex`）：`compileOnly` 引内核与宿主已提供的协程/Gson/Jsoup/OkHttp，Rhino/JsonPath/JsoupXpath 等随插件 APK 打包，并启用 core library desugaring 兼容 minSdk 24/25；同时实现 `HostContentViewProvider` 返回原生 `NovelReaderView`。宿主 `ContentViewer` 只保留通用兜底查看器。
 - `plugins-test-*` 同样 `compileOnly`，并且 APK 被主 App 构建任务复制进生成的 `assets/plugins/<id>/`。
 - `comic` 不在 `app` 的编译依赖中；它以 `.sasap` 运行时导入（与注释/README 图示存在差异，见 [01-overview.md](01-overview.md)）。
