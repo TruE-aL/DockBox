@@ -1,0 +1,123 @@
+# 08 · 依赖关系、索引与已知限制
+
+## 8.1 模块依赖矩阵
+
+图例：**I** = `implementation`，**C** = `compileOnly`，**T** = `testImplementation`，**A** = `api`，**→** = 构建期复制产物/资源。
+
+| 模块 | `sasa-kernel` | `runtime-python-api` | 其他模块 | 平台/三方依赖 |
+|---|---|---|---|---|
+| `sasa-kernel` | — | — | — | **A** `kotlinx-coroutines-android`、`gson`、`okhttp`；**T** `junit` |
+| `app` | **I** | **I** | **I** `plugin-novel`、`plugin-video-zero`；构建期 → `plugin-test-filter`、`plugin-test-host` 的 APK | 协程、OkHttp、Gson、Jsoup、RxJava、kotlinx-serialization(json/okio)、okhttp brotli/zstd/logging、androidx.preference、Media3(exoplayer/hls/datasource/ui)、core-ktx、activity-compose、materialkolor、Compose BOM + ui/foundation/material3/material-icons-extended、lifecycle compose、ui-tooling(-preview) |
+| `runtime-python-api` | — | — | — | Gson |
+| `runtime-python` | — | **I** | — | Chaquopy 17.1.0（CPython 3.11 + pip 包）、Gson、JUnit |
+| `plugin-comic` | **C**（`sasaKernelFromRepo=true` 时远程 AAR）+ **T** | — | — | **C** 协程、OkHttp、Jsoup、RxJava、kotlinx-serialization-json、androidx.preference；**T** 同左 + JUnit |
+| `plugin-novel` | **I** | — | — | 协程、Gson、Jsoup、OkHttp；**T** JUnit |
+| `plugin-video-zero` | **I** | **I** | — | 协程、Gson、OkHttp；**T** JUnit |
+| `plugin-test-filter` | **C**（或远程 AAR） | — | — | **C** 协程 |
+| `plugin-test-host` | **C** | — | — | **C** 协程 |
+| `pyramid` | — | — | — | 仅作为 Python 源码/资源载体，被 `runtime-python` 的 Chaquopy `sourceSets` 引用 |
+
+补充：
+- `app` 通过 `implementation(project(":sasa-kernel"))` 引入内核；`kotlinx-coroutines-android` / `okhttp` / `gson` 在内核中是 `api`，会传递到 app。
+- `plugin-comic` 注释明确列出宿主 classloader 会提供的库：协程、OkHttp、Jsoup、RxJava、kotlinx-serialization、androidx.preference——因此它用 `compileOnly` 引用，运行时由宿主 classloader 解析。
+- AGP 9.4.1 + Gradle 9.8.2 + Kotlin 2.4.21；Chaquopy 插件仅在 `runtime-python` 中 `apply`（根 `build.gradle.kts` 声明 `apply false`）。
+
+## 8.2 第三方依赖清单（按用途）
+
+| 用途 | 依赖 | 使用位置 |
+|---|---|---|
+| 异步/协程 | Kotlin Coroutines | 全模块 |
+| JSON | Gson | 内核、app、runtime、各插件 |
+| JSON 序列化 | kotlinx-serialization-json / okio | app（供 Mihon 兼容层）、plugin-comic（compileOnly） |
+| HTTP | OkHttp 5.5.1（含 brotli/zstd/logging） | 内核 `PluginHttp`、app、各插件、Mihon 兼容层 |
+| HTML 解析 | Jsoup 1.23.2 | `plugin-novel` Legado 规则引擎、Mihon 兼容层、app（供宿主 classloader） |
+| 响应式 | RxJava 1.3.8 | Mihon 兼容层（`Observable` fetch* 方法） |
+| 媒体播放 | AndroidX Media3 1.11.1（exoplayer / exoplayer-hls / datasource / ui） | `ContentViewer.VideoPlayer` |
+| UI | Jetpack Compose BOM `2026.09.00`、Material3 `1.5.0-alpha29`、material-icons-extended、foundation、ui | `app` |
+| 动态取色 | materialkolor `5.0.1` | `SasaBoxTheme`（Android < 12 回退） |
+| 生命周期 | lifecycle-runtime-compose / viewmodel-compose `2.11.0` | `app` |
+| 偏好存储 | androidx.preference | app（同时在 classpath 提供给 Mihon 扩展） |
+| 嵌入式 Python | Chaquopy `17.1.0` | 仅 `runtime-python` |
+| Python pip 包 | `requests>=2.31,<2.33`、`urllib3>=2.0,<2.4`、`beautifulsoup4`、`lxml`、`pycryptodome`、`pyquery`、`cssselect<1.4.0`、`jsonpath-ng`、`cachetools<6.0.0` | `runtime-python`（实际由 `chaquopy.defaultConfig.pip.install` 安装） |
+| Python 依赖清单差异 | `assets/python-assets/requirements.txt` 额外列出 `js2py`、`ujson`、`jsonpath`、`json5`、`jinja2`，但未写入 `runtime-python/build.gradle.kts` 的 `pip.install` 块；两处需保持对齐 | `runtime-python` |
+| 测试 | JUnit 4.13.2 | 内核、插件单测 |
+
+版本目录中还有不少未在模块依赖里使用的条目（如 nanohttpd、room、mmkv、coil、autosize、danmaku、quickjs 等），应是历史遗留/预留，本 Wiki 不将其视为当前依赖。
+
+## 8.3 关键类与函数索引
+
+### 8.3.1 内核 `sasa-kernel`
+
+| 符号 | 位置 | 说明 |
+|---|---|---|
+| `SasaKernel` | `SasaKernel.kt` | 注册中心；`installAll` / `uninstall` / `setEnabled` / `extensionsOf` / `firstExtensionOf` / `subtreeOf` / `childrenOf` / `hostsOf` / `roots` / `registerRuntime` / `runtime` / `runtimes` / `registerSourceFactory` / `sourceFactory` / `engines` / `registerSource` / `sourcesOf` / `source` / `removeSource` / `compareVersion` |
+| `InstallReport` / `InstallFailure` | `SasaKernel.kt` | 安装结果模型 |
+| `PluginManifest` | `plugin/Plugin.kt` | 清单数据类；`gson()`、`validate()`、`isRoot` |
+| `PluginManifestDeserializer` | `plugin/Plugin.kt` | 显式归一化默认值的 Gson 反序列化器 |
+| `PluginKind` / `ExtensionPointDecl` | `plugin/Plugin.kt` | 插件角色、扩展点声明（`id/name/description/contract/maxBindings/optional`） |
+| `SasaPlugin` / `HostPlugin` / `AddonPlugin` | `plugin/Plugin.kt` | 生命周期与宿主/子插件接口 |
+| `PluginContext` / `PluginHttp` | `plugin/Plugin.kt` | 插件能力上下文与最小 HTTP |
+| `HostUiProvider` / `HostCustomScreen` | `plugin/HostUi.kt` | HOST 原生 View 页面扩展 |
+| `ContentSource` / `SourceMeta` | `source/ContentSource.kt` | 统一内容源 |
+| `SourceFactory` / `SourceConfig` / `SourceRepository` | `source/ContentSource.kt` | 源工厂、配置、仓库描述 |
+| `ContentType` / `Capability` / `MediaItem` / `Chapter` / `MediaDetail` / `PagedResult` / `Filter` / `FilterValue` / `Subtitle` | `model/Media.kt` | 类型中立模型 |
+| `ContentPayload`（Video/Images/Text/Audio/Web/Empty） | `model/ContentPayload.kt` | 类型中立载荷 |
+| `StandardExtensions` | `extension/StandardExtensions.kt` | 7 个扩展点契约与声明、`ALL` |
+| `RuntimeService` | `runtime/RuntimeService.kt` | 运行时服务抽象 |
+| `DexPluginLoader` | `loader/DexPluginLoader.kt` | `scan` / `load` / `loadAll` / `unload` / `loadedPlugins` / `sha256` |
+| `PluginInstaller` | `loader/PluginInstaller.kt` | `install` / `uninstall` / `InstallError` |
+| `PluginLoader` / `InstalledPlugin` / `LoadedPlugin` / `PluginLoadError` | `loader/PluginLoader.kt` | 加载器抽象与错误类型 |
+
+### 8.3.2 宿主 `app`
+
+| 符号 | 位置 | 说明 |
+|---|---|---|
+| `SasaApp` | `base/SasaApp.kt` | Application，后台启动内核 |
+| `PluginBootstrap` | `plugin/PluginBootstrap.kt` | `init` / `importPackage` / `uninstallPlugin` / `state` / `kernel` / `installedLoader` / `pluginRoot` |
+| `AndroidPluginContext` | `plugin/PluginBootstrap.kt` | `PluginContext` 的 Android 实现（`attach` 晚绑定内核） |
+| `BuiltinPluginExtractor` | `plugin/PluginBootstrap.kt` | `extract(context, pluginRoot, removedIds)` |
+| `OkHttpPluginHttp` | `plugin/PluginBootstrap.kt` | `PluginHttp` 的 OkHttp 实现 |
+| `RemotePythonRuntime` | `runtime/python/RemotePythonRuntime.kt` | Python 运行时 Binder 客户端 |
+| `SourceRepository`（UI 单例） | `ui/content/SourceRepository.kt` | `bind` / `factoriesOf` / `sourcesOf` / `importRaw` / `importFromUri` / `importFromUrl` / `importFromRepository` / `fetchExtensionRepo` / `remove` / `onHostInstalled` |
+| `SasaBoxApp` | `ui/SasaBoxApp.kt` | 应用根 Composable、动态导航 |
+| `HostDiscoverTab` / `HostSearchTab` / `HostSourcesTab` / `ContentDetailDialog` | `ui/content/HostContent.kt` | 通用内容发现/搜索/源管理/详情 |
+| `ContentViewerDialog` / `CoverImage` | `ui/content/ContentViewer.kt` | 通用内容查看器与封面加载 |
+| `SasaBoxTheme` / `UiSettings` | `ui/theme/*.kt` | 主题与界面开关 |
+
+### 8.3.3 运行时与插件
+
+| 符号 | 位置 | 说明 |
+|---|---|---|
+| `PythonRuntimeService` | `runtime-python-api/.../PythonRuntimeService.kt` | 运行时契约 |
+| `PythonRuntimeProbe` | `runtime-python-api/.../PythonRuntimeProbe.kt` | `inspect(context)` 安装/版本/组件/签名探测 |
+| `PythonRuntimeCodec` | `runtime-python-api/.../PythonRuntimeCodec.kt` | AIDL 字符串编解码 |
+| `IPythonRuntime` | `runtime-python-api/.../IPythonRuntime.aidl` | Binder 接口 |
+| `PythonRuntimeHostService` | `runtime-python/.../PythonRuntimeHostService.kt` | 运行时 APK 的 Service |
+| `ChaquopyPythonRuntime` | `runtime-python/.../ChaquopyPythonRuntime.kt` | Chaquopy 实现（`start`/`loadSpider`/`invoke`/`proxyInvoke`/...） |
+| `zero_bridge.py` | `runtime-python/src/main/python/zero_bridge.py` | Python 胶水：`setup`、`get_spider`、`invoke`、`proxy_invoke`、`t4_api`、`selfcheck` |
+| `ComicHostPlugin` / `MihonSourceLoader` / `DexStrings` / `MihonSourceFactory` | `plugin-comic/.../ComicHostPlugin.kt` | 漫画 HOST 与 Mihon 源 APK 加载 |
+| `MihonSourceAdapter` | `plugin-comic/.../MihonSourceAdapter.kt` | Mihon `Source` → 内核 `ContentSource` |
+| `eu.kanade.tachiyomi.*` / `uy.kohesive.injekt.*` | `plugin-comic/src/main/java/...` | Mihon / Injekt 兼容层 |
+| `NovelHostPlugin` / `LegadoSourceFactory` / `LegadoBookSource` / `LegadoRuleSet` / `LegadoNovelSource` / `LegadoRuleEngine` | `plugin-novel/.../NovelHostPlugin.kt` | 小说 HOST 与 Legado 规则引擎 |
+| `VideoHostPlugin` / `ZeroSourceFactory` / `ZeroSource` | `plugin-video-zero/...` | 影视 HOST 与 CatVod/hipy 适配 |
+| `TestFilterPlugin` / `TestHostPlugin` | `plugin-test-filter` / `plugin-test-host` | DEX 链路与热插拔验证插件 |
+
+## 8.4 已知限制与待办
+
+> 以下均来自源码/配置/注释的可见事实，供接手者参考。
+
+1. **漫画插件不在主 APK 内**：`app` 未依赖 `plugin-comic`，需手动导入 `.sasap`；`README.md` 旧示意图仍写 `app → plugin-comic`，应以 Gradle 为准。
+2. **`runtime-python/assets/python-assets` 缺少 hipy 资源**：当前仓库仅跟踪 `requirements.txt`；`zero_bridge.setup()` 依赖 `proxy_handler`、`spider_test` 等模块，缺失时运行时会启动失败。需在构建环境补齐（例如放入原版 pyc 资源），否则影视 Python 源不可用。
+3. **本地代理未实现完整链路**：`base.localProxy` / `t4_api` 仅提供端口与地址约定；仓库内未发现实际 HTTP 代理服务实现，`needProxy` 字段在 `ContentViewer` 中未消费。
+4. **Legado 规则引擎为子集**：仅支持 CSS 选择器 + 正则 `##` 替换，`@js` 规则被有意跳过（测试断言），复杂书源可能解析失败；Legado 漫画源未实现（`host.comic` 仅注册 `mihon` 工厂）。
+5. **Mihon 兼容层未用真实源 APK 全面验证**：`AGENTS.md` 记录真机验证了 DEX 装载、扩展点绑定与 `content.filter` 调用，但真实 Mihon 源 APK 的二进制兼容与运行效果仍需验证。
+6. **`plugin-test-filter` 命名语义不一致**：`addon.video.testfilter` 的 `parentId = host.comic`，建议改名 `addon.comic.testfilter`（`AGENTS.md` 待办）。
+7. **批量导入未实现**：`.sasap` 仅单插件（`plugin.json` + `plugin.apk`）；`SasaKernel.installAll` 支持批量拓扑安装，但 SAF 导入仍是单插件流程。
+8. **插件热替换/升级需重启或重建 classloader**：Android 无法可靠卸载已加载 DEX 类，且 `PluginInstaller.install(allowOverwrite=false)` 拒绝应用内覆盖同 id 插件。
+9. **测试覆盖缺口**：`plugin-video-zero`、`runtime-python` Kotlin 侧、`app` 无 JVM 单测；`plugin-novel` 单测未纳入 CI 任务列表。
+10. **`build-local.sh` 只构建 `:app`**：不产出 `runtime-python` APK 与 `plugin-comic.sasap`，ARM 本地构建时需要额外命令。
+11. **宽屏/平板布局**：当前 UI 采用抽屉 + 横向 Pager + HOST 底栏，无独立 NavigationRail 实现（`AGENTS.md` 中提到的宽屏 NavigationRail 在当前代码中未找到）。
+12. **聚合页占位**：`AggregatePanel` 明确提示聚合功能尚未实现。
+13. **扩展点多数未消费**：`translate`、`image.enhance`、`search.rank`、`downloader`、`payload.post`、`source.adapter` 已声明但尚无调用方。
+14. **`VideoHostPlugin.selfCheck()` / `loadSource()` 未见 UI 调用入口**：属于可复用调试 API，当前控制台「自检」按钮未在 `SasaBoxApp` 中接入（运行时卡片仅展示 `PythonRuntimeProbe` 状态）。
+15. **`RemotePythonRuntime` 全部是同步阻塞调用**：经 Binder 通信，必须在后台线程调用；主线程调用会直接返回不可用（避免 ANR）。

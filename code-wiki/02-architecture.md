@@ -1,297 +1,273 @@
-# 02 · 整体架构与执行流程
+# 02 · 整体架构
 
-## 2.1 分层架构
+## 2.1 分层视图
 
 ```mermaid
 flowchart TB
-    subgraph Entry["入口层"]
-        CLI["cli.py<br/>Click 命令 / 交互循环"]
+    subgraph Host["宿主进程（com.sasa.box）"]
+        direction TB
+        App["app<br/>MainActivity / SasaBoxApp<br/>PluginBootstrap / SourceRepository"]
+        K["sasa-kernel<br/>SasaKernel / PluginManifest / ContentSource<br/>DexPluginLoader / PluginInstaller"]
+        API["runtime-python-api<br/>PythonRuntimeService / AIDL / Codec / Probe"]
+        BuiltinHosts["内置 HOST 插件<br/>plugin-novel · plugin-video-zero"]
+        Dexp["外部 DEX 插件<br/>plugin-comic(.sasap)<br/>plugin-test-host · plugin-test-filter"]
+        ExtApps["外部 APK 容器 / 源 APK<br/>Mihon 漫画源 APK"]
     end
 
-    subgraph AgentLayer["Agent 层"]
-        AgentFacade["Agent 门面<br/>装配 & run()"]
-        BaseAgent["BaseAgent<br/>主循环 / 工具调用 / 反思"]
-        TraeAgent["TraeAgent<br/>系统提示词 / 完成判定 / Patch"]
-        Basics["agent_basics<br/>AgentStep / AgentExecution / 状态"]
-    end
+    Py["独立 APK 进程（com.sasa.box.runtime.python）<br/>PythonRuntimeHostService · ChaquopyPythonRuntime<br/>CPython 3.11 + zero_bridge + pyramid"]
 
-    subgraph ToolLayer["工具层"]
-        ToolBase["Tool / ToolExecutor<br/>Schema / 串行并行执行"]
-        BuiltinTools["内置工具<br/>bash / edit / json_edit / sequentialthinking / task_done / ckg"]
-        MCPTool["MCPTool + MCPClient"]
-        DockerExec["DockerToolExecutor + DockerManager"]
-    end
-
-    subgraph LLMLayer["LLM 客户端层"]
-        LLMClient["LLMClient 分发器"]
-        Providers["OpenAI / Anthropic / Azure / OpenRouter /<br/>Doubao / Ollama / Google"]
-        Retry["retry_with 重试"]
-    end
-
-    subgraph Support["支撑层"]
-        Config["Config / ModelConfig / ServerConfig<br/>YAML + Legacy JSON"]
-        Console["CLIConsole<br/>Simple / Rich + Lakeview"]
-        Trajectory["TrajectoryRecorder"]
-        Prompt["System Prompt"]
-    end
-
-    subgraph Aux["辅助"]
-        Eval["evaluation/<br/>Benchmark & Selector"]
-    end
-
-    CLI --> Config
-    CLI --> AgentFacade
-    CLI --> Console
-    AgentFacade --> BaseAgent
-    AgentFacade --> Trajectory
-    BaseAgent --> TraeAgent
-    BaseAgent --> Basics
-    BaseAgent --> LLMClient
-    BaseAgent --> ToolBase
-    BaseAgent --> Console
-    BaseAgent --> DockerExec
-    TraeAgent --> Prompt
-    ToolBase --> BuiltinTools
-    ToolBase --> MCPTool
-    BuiltinTools --> DockerExec
-    LLMClient --> Providers
-    Providers --> Retry
-    Providers --> Trajectory
-    Console --> Trajectory
-    Console --> Support
-    Eval -.直接复用.-> Config
-    Eval -.直接复用.-> LLMClient
+    App --> K
+    App --> API
+    App --> BuiltinHosts
+    App -. "assets 释放 + SAF 导入" .-> Dexp
+    BuiltinHosts --> K
+    BuiltinHosts --> API
+    Dexp -. "compileOnly 内核契约" .-> K
+    Dexp --> ExtApps
+    App -. "Binder（签名权限）" .-> Py
+    API -. AIDL .-> Py
 ```
 
-### 依赖方向约束（源码中的实际 import 关系）
+## 2.2 模块依赖图（Gradle 真实依赖）
 
-- `cli.py` 依赖 `agent`、`utils.cli`、`utils.config` 与 `tools`（仅 `tools` 子命令展示注册表）。
-- `agent/*` 依赖 `tools/*`、`utils.config`、`utils.llm_clients`、`utils.cli`、`utils.trajectory_recorder`。
-- `tools/*` 依赖 `tools.base`，不依赖 `agent`（`docker_tool_executor` 依赖 `agent.docker_manager`，形成单点耦合）。
-- `utils/llm_clients/*` 依赖 `tools.base`（`Tool`、`ToolCall`、`ToolResult`）与 `utils.config`；这是「客户端层 → 工具层」的反向引用，仅用于类型与 schema 生成。
-- `evaluation/` 通过 `from trae_agent...` 复用核心包，独立运行。
+```mermaid
+flowchart LR
+    app["app"]
+    kernel["sasa-kernel"]
+    api["runtime-python-api"]
+    rtp["runtime-python"]
+    novel["plugin-novel"]
+    video["plugin-video-zero"]
+    comic["plugin-comic"]
+    tf["plugin-test-filter"]
+    th["plugin-test-host"]
+    pyramid["pyramid"]
 
-## 2.2 核心对象关系
+    app -->|implementation| kernel
+    app -->|implementation| api
+    app -->|implementation| novel
+    app -->|implementation| video
+    app -.->|"构建期打包 assets<br/>(plugin-test-filter:assembleDebug)"| tf
+    app -.->|"构建期打包 assets<br/>(plugin-test-host:assembleDebug)"| th
+
+    novel -->|implementation| kernel
+    video -->|implementation| kernel
+    video -->|implementation| api
+    rtp -->|implementation| api
+    pyramid -.->|"仅提供 Python 源（srcDir）"| rtp
+
+    comic -.->|"compileOnly: sasa-kernel<br/>及其他宿主已提供的库"| kernel
+    tf -.->|"compileOnly: sasa-kernel + 协程"| kernel
+    th -.->|"compileOnly: sasa-kernel + 协程"| kernel
+```
+
+要点：
+
+- `sasa-kernel` **不依赖** `app`、`runtime-python-api` 或任何插件，仅通过 `api` 暴露 Coroutines、Gson、OkHttp（供插件编译期使用），测试依赖 JUnit。
+- `runtime-python-api` 只依赖 Gson；它既服务主 App 的 Binder 客户端，也服务影视插件的 `PythonRuntimeService` 类型。
+- `plugin-comic` 是独立应用模块，用 `compileOnly` 引内核及宿主已提供的库（协程、OkHttp、Jsoup、RxJava、kotlinx-serialization、androidx.preference）。支持 `sasaKernelFromRepo=true` 时改为从 GitHub Packages 拉 `com.sasa.box:sasa-kernel:<ver>`。
+- `plugins-test-*` 同样 `compileOnly`，并且 APK 被主 App 构建任务复制进生成的 `assets/plugins/<id>/`。
+- `comic` 不在 `app` 的编译依赖中；它以 `.sasap` 运行时导入（与注释/README 图示存在差异，见 [01-overview.md](01-overview.md)）。
+
+## 2.3 核心抽象关系
 
 ```mermaid
 classDiagram
-    class Agent {
-        +AgentType agent_type
-        +TraeAgent agent
-        +AgentConfig agent_config
-        +TrajectoryRecorder trajectory_recorder
-        +run(task, extra_args, tool_names)
+    class SasaPlugin {
+        <<interface>>
+        +manifest: PluginManifest
+        +onInstall(context: PluginContext)
+        +onEnable()
+        +onDisable()
+        +onUninstall()
     }
-    class BaseAgent {
-        <<abstract>>
-        +LLMClient _llm_client
-        +list~Tool~ _tools
-        +ToolExecutor|DockerToolExecutor _tool_caller
-        +new_task(task, extra_args, tool_names)*
-        +execute_task() AgentExecution
-        +_run_llm_step()
-        +_tool_call_handler()
-        +reflect_on_result()
-        +llm_indicates_task_completed()
+    class HostPlugin {
+        <<interface>>
+        +sourceFactories: List~SourceFactory~
     }
-    class TraeAgent {
-        +str project_path
-        +str must_patch
-        +str|None patch_path
-        +list~MCPClient~ mcp_clients
-        +new_task()
-        +execute_task()
-        +get_git_diff()
-        +remove_patches_to_tests()
-        +initialise_mcp()
+    class AddonPlugin {
+        <<interface>>
+        +provide(): Any
     }
-    class LLMClient {
-        +LLMProvider provider
-        +BaseLLMClient client
-        +chat(messages, model_config, tools, reuse_history)
+    class HostUiProvider {
+        <<interface>>
+        +customScreens(): List~HostCustomScreen~
     }
-    class ToolExecutor {
-        +execute_tool_call(call)
-        +parallel_tool_call(calls)
-        +sequential_tool_call(calls)
+    class SasaKernel {
+        +installAll(List~SasaPlugin~): InstallReport
+        +uninstall(id): Boolean
+        +extensionsOf(providerId, pointId, cls)
+        +registerSource(source, ownerPluginId)
+        +registerSourceFactory(factory)
+        +registerRuntime(runtime)
     }
-    class DockerToolExecutor {
-        +sequential_tool_call(calls)
-        +parallel_tool_call(calls)
+    class ContentSource {
+        <<interface>>
+        +id/name/contentType/capabilities/meta
+        +home()/category()/search()/detail()/chapters()/content()/filters()
     }
-    class CLIConsole {
-        <<abstract>>
-        +start()
-        +update_status(step, execution)
-        +print_task_details(details)
-        +get_task_input()
+    class SourceFactory {
+        <<interface>>
+        +engine: String
+        +create(config): ContentSource?
+        +createAll(raw): List~ContentSource~
     }
-    class TrajectoryRecorder {
-        +start_recording()
-        +record_llm_interaction()
-        +record_agent_step()
-        +finalize_recording()
-        +save_trajectory()
+    class PluginContext {
+        <<interface>>
+        +pluginDataDir()/cacheDir()/log()/http()
+        +config()/putConfig()
+        +registerSourceFactory()
+        +extensionsOf()/childrenOf()/parentManifestOf()/manifestOf()
+        +runtime(id)/androidContext()
     }
 
-    Agent --> BaseAgent : 持有 TraeAgent
-    BaseAgent <|-- TraeAgent
-    BaseAgent --> LLMClient
-    BaseAgent --> ToolExecutor
-    BaseAgent --> CLIConsole
-    Agent --> TrajectoryRecorder
-    LLMClient "." --> TrajectoryRecorder : 可选设置
-    DockerToolExecutor --> ToolExecutor : 包装原执行器
+    SasaPlugin <|.. HostPlugin
+    SasaPlugin <|.. AddonPlugin
+    HostUiProvider ..|> HostPlugin : 可选混入实现
+    SasaKernel o-- SasaPlugin
+    HostPlugin o-- SourceFactory
+    SourceFactory ..> ContentSource : creates
+    SasaPlugin ..> PluginContext : receives
 ```
 
-## 2.3 一次任务的执行时序
+## 2.4 插件树模型
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant CLI as cli.py
-    participant Facade as Agent
-    participant Ag as TraeAgent (BaseAgent)
-    participant LLM as LLMClient / Provider
-    participant Tool as ToolExecutor
-    participant Console as CLIConsole
-    participant Rec as TrajectoryRecorder
+### 2.4.1 字段
 
-    CLI->>CLI: Config.create + resolve_config_values
-    CLI->>Facade: Agent(config, console, docker...)
-    Facade->>Rec: 创建/绑定 TrajectoryRecorder
-    Facade->>Ag: 构造 TraeAgent（创建 LLMClient 与 Tools）
-    Ag->>LLM: set_trajectory_recorder(rec)
+```kotlin
+enum class PluginKind { HOST, ADDON }   // 只区分是否 UI 顶层入口
 
-    CLI->>Facade: asyncio.run(agent.run(task, task_args))
-    Facade->>Ag: new_task(task, extra_args, tool_names)
-    Ag->>Rec: start_recording(...)
-    Facade->>Ag: initialise_mcp()（若配置了 allow_mcp_servers）
-    Facade->>Console: print_task_details(...)
-    Facade->>Console: create_task(console.start())
-
-    loop step_number = 1..max_steps
-        Ag->>Console: update_status(step=THINKING)
-        Ag->>LLM: chat(messages, model_config, tools)
-        LLM->>Rec: record_llm_interaction(...)
-        LLM-->>Ag: LLMResponse
-        Ag->>Ag: _update_llm_usage()
-        alt 响应含 task_done
-            Ag->>Ag: _is_task_completed()（must_patch 校验）
-            Ag->>Ag: state=COMPLETED, success=True, 返回
-        else 普通响应 / 工具调用
-            alt 无 tool_calls
-                Ag->>Ag: 追加「任务未完成」用户消息
-            else 有 tool_calls
-                Ag->>Console: update_status(CALLING_TOOL)
-                Ag->>Tool: parallel / sequential_tool_call(calls)
-                Tool-->>Ag: ToolResult 列表
-                Ag->>Ag: 生成 user 消息（tool_result）
-                Ag->>Ag: reflect_on_result()（TraeAgent 禁用）
-            end
-            Ag->>Rec: record_agent_step(...)
-            Ag->>Console: update_status(step=COMPLETED)
-        end
-    end
-
-    Ag->>Ag: 关闭工具 / 清理 MCP / 停容器（可选）
-    Ag-->>Facade: AgentExecution
-    Facade->>Console: await console_task
-    Facade-->>CLI: AgentExecution
+data class PluginManifest(
+    val id: String,                       // 全局唯一，domain 风格
+    val name: String,
+    val version: String,
+    val apiVersion: Int = 1,
+    val kind: PluginKind,
+    val contentType: ContentType? = null, // HOST 必填
+    val extensionPoints: List<ExtensionPointDecl> = emptyList(),
+    val parentId: String? = null,         // 父插件 id，null = 根
+    val extensionPointId: String? = null, // 挂在父的哪个扩展点
+    val dependsOn: List<String> = emptyList(), // 纯依赖，与父子关系正交
+    val minKernel: String = "1.0.0",
+    val author/description/icon: String? = null,
+    val entryClass: String? = null,       // dex 插件必填
+    val engine: String = "dex",           // dex / builtin / ...
+)
 ```
 
-> 说明：上图中 `record_llm_interaction` 由各 Provider 客户端在执行 `chat()` 时调用（前提是绑定了 `trajectory_recorder`）；`record_agent_step` 在 `BaseAgent._finalize_step()` 中调用。
+### 2.4.2 校验规则（`PluginManifest.validate()`）
 
-## 2.4 消息流与对话历史机制（重要）
+- `id` 与 `parentId` 符合 `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`。
+- `name`、`version`、`engine`、`minKernel` 非空；`apiVersion` 在 `1..PLUGIN_API_VERSION(1)`。
+- `HOST` 必须有 `contentType` 且必须是根插件（`parentId == null`）。
+- `ADDON` 必须有 `parentId`；有 `parentId` 必须有 `extensionPointId`；根插件不能有 `extensionPointId`。
+- `parentId != id`；`dependsOn` 不含空串、非法 id、自己、重复项。
+- `extensionPoints` 的 id 唯一、合法，`name`/`contract` 非空，`maxBindings > 0`。
+- `engine == "dex"` 时必须有 `entryClass`。
 
-Agent 主循环与 LLM 客户端之间采用「**增量消息 + 客户端内部历史**」模式：
+> Gson 反序列化细节：`PluginManifest.gson()` 注册了专用 `PluginManifestDeserializer`，在反序列化后显式归一化所有可选项与集合默认值（避免 Gson `Unsafe` 绕过 Kotlin 默认值导致 `null`）。
 
-1. `TraeAgent.new_task()` 构造两条初始消息：`system`（系统提示词）+ `user`（项目路径 + 问题描述），存入 `_initial_messages`。
-2. `BaseAgent.execute_task()` 以 `messages = self._initial_messages` 起步。
-3. 每轮 `_run_llm_step()` 调用 `self._llm_client.chat(messages, self._model_config, self._tools)`，其中 `reuse_history` 默认 `True`：
-   - Provider 客户端把传入消息解析后追加到自身 `message_history`；
-   - 在收到响应后，再把 assistant 内容 / tool_calls 追加进 `message_history`。
-4. `_run_llm_step()` 返回的 `messages` 只是**下一轮需要追加的新消息**：
-   - 工具执行结果：`LLMMessage(role="user", tool_result=...)`；
-   - 反思（若启用）：`LLMMessage(role="assistant", content=reflection)`；
-   - 无工具调用：`LLMMessage(role="user", content="It seems that you have not completed the task.")`；
-   - `task_done` 但 patch 不满足要求：`LLMMessage(role="user", content=self.task_incomplete_message())`。
-5. 因此 Agent 侧的 `messages` 变量始终是「增量列表」，完整上下文保存在 Provider 客户端的 `message_history` 中。`set_chat_history()`（各客户端均实现）用于显式替换历史，但主循环未调用。
+### 2.4.3 示例树
 
 ```text
-Agent 每轮传入:  [delta messages]
-                      │ 解析（parse_messages）
-                      ▼
-Provider.message_history = message_history + parsed(delta)
-                      │
-                      ▼
-调用模型 → 响应 → 把 assistant 输出/工具调用追加到 message_history
+host.comic (HOST, COMIC)                      漫画（外部 .sasap）
+  └─ addon.video.testfilter (ADDON)           测试去广告，挂 content.filter
+host.video (HOST, VIDEO)                      影视（内置，依赖 python 运行时）
+host.novel (HOST, NOVEL)                      小说（内置）
+host.test (HOST, MUSIC, HostUiProvider)       外部 DEX 测试主插件
 ```
 
-## 2.5 工具调用 Schema 适配
+`SasaKernel.installAll()` 同时满足 `parentId` 与 `dependsOn` 的拓扑顺序；`uninstall()` 通过 `subtreeOf()` 逆序级联卸载整棵子树。
 
-`Tool.get_input_schema()`（`trae_agent/tools/base.py:127-175`）按 Provider 生成 JSON Schema：
+## 2.5 扩展点体系
 
-| 特性 | `model_provider == "openai"` | 其他 Provider |
-|---|---|---|
-| 参数 required 列表 | **全部参数**都加入 `required` | 仅 `required=True` 的参数 |
-| 可选参数表示 | 类型改为 `[type, "null"]`（nullable） | 保持原类型 |
-| 嵌套对象 | `additionalProperties: false` | 不追加 |
-| 顶层 | `additionalProperties: false` | 不追加 |
-| enum / items | 原样输出 | 原样输出 |
+`StandardExtensions` 定义 7 个标准扩展点，主插件在 `PluginManifest.extensionPoints` 中声明，子插件实现对应接口并通过 `provide()` 返回：
 
-这解释了为什么 `BashTool.get_parameters()` 里 `restart` 参数的 `required` 取值依赖 `self.model_provider == "openai"`。
+| 常量 | id | 契约接口 | 关键方法 | maxBindings |
+|---|---|---|---|---|
+| `TRANSLATE` | `translate` | `Translator` | `translate(text, targetLang)` | 1 |
+| `IMAGE_ENHANCE` | `image.enhance` | `ImageEnhancer` | `enhance(imageBytes)` | 1 |
+| `CONTENT_FILTER` | `content.filter` | `ContentFilter` | `filterText` / `filterImages` / `filterPlayUrl`（默认原样返回） | 8 |
+| `SEARCH_RANK` | `search.rank` | `SearchRanker` | `rank(query, results)` | 1 |
+| `DOWNLOADER` | `downloader` | `Downloader` | `download(item, chapters)` | 1 |
+| `PAYLOAD_POST` | `payload.post` | `PayloadPostProcessor` | `process(payload)` | 8 |
+| `SOURCE_ADAPTER` | `source.adapter` | `SourceAdapter` | `displayName` / `engine` | 16 |
 
-## 2.6 状态模型
+当前实际被调用的标准扩展点：`content.filter`（`MihonSourceAdapter.filterImages()` 会查询 `host.comic/content.filter` 并依次执行）。其余扩展点已定义但尚无消费方，属于预留能力。
 
-Agent 与步骤两级状态（`trae_agent/agent/agent_basics.py`）：
+### 2.5.1 绑定校验（`SasaKernel.validateBinding`）
 
-```mermaid
-stateDiagram-v2
-    state AgentState {
-        [*] --> IDLE
-        IDLE --> RUNNING
-        RUNNING --> COMPLETED
-        RUNNING --> ERROR
-    }
-    state AgentStepState {
-        [*] --> THINKING
-        THINKING --> CALLING_TOOL : 存在 tool_calls
-        CALLING_TOOL --> REFLECTING : 存在失败结果且 reflect_on_result 返回内容
-        THINKING --> COMPLETED : task_done / 无工具
-        CALLING_TOOL --> COMPLETED : _finalize_step
-        REFLECTING --> COMPLETED : _finalize_step
-        THINKING --> ERROR : 异常
-    }
-```
+- `HOST` 插件必须实现 `HostPlugin`，`ADDON` 必须实现 `AddonPlugin`（`Plugin.kt` 中定义）。
+- 父插件必须已安装或在同批计划中；父清单必须声明对应 `extensionPointId`。
+- 扩展点 `contract` 必须能由 `hostClassLoader` 加载且是接口。
+- 已有绑定数 + 本批计划 + 1 不得超过 `maxBindings`。
+- 提交时 `bindOne()` 还会校验 `AddonPlugin.provide()` 返回对象实现了契约接口（否则抛异常并回滚安装）。
 
-> 注意：`BaseAgent._finalize_step()` 会无条件把 `step.state` 设为 `COMPLETED`（即使此前处于 `REFLECTING`；异常分支在调用 `_finalize_step()` 前设置了 `ERROR`，但随后同样被覆盖为 `COMPLETED`，错误信息仍保留在 `step.error`）。阅读时以 `step.error` 与 `execution.agent_state` 判断失败更可靠。
+## 2.6 生命周期与关键时序
 
-## 2.7 配置到运行的装配链路
+### 2.6.1 内核初始化
+
+`SasaApp.onCreate()` 在名为 `sasa-kernel-boot` 的后台线程调用 `PluginBootstrap.init(appContext)`：
+
+1. 构造 `AndroidPluginContext`，创建 `SasaKernel(ctx, appContext.classLoader)`，`ctx.attach(kernel)` 打破循环引用。
+2. `registerRuntime(RemotePythonRuntime(appContext))`：注册即可，不绑定服务；首次真正需要时 `bindService`。
+3. `installAll([NovelHostPlugin(), VideoHostPlugin()])`：内置主插件。
+4. `BuiltinPluginExtractor.extract(...)` 把 `assets/plugins/<id>/{plugin.json, plugin.apk, classes.dex}` 释放到 `files/plugins/<id>/` 并设只读；跳过墓碑中的 id。
+5. `DexPluginLoader.scan()` 扫描 `files/plugins/*/plugin.json`，`loadAll()` 逐个创建 `DexClassLoader`、实例化入口类；失败只记录不死全量。
+6. `installAll(外部插件)`；失败记入 `warnings`。
+7. 发布 `PluginBootstrap.State.Ready(kernel, revision, warnings)`。
+8. `SourceRepository.bind(appContext, kernel)` 后台恢复已保存的内容源。
+
+### 2.6.2 运行时导入插件（SAF）
+
+`PluginBootstrap.importPackage(context, uri)` 与初始化共用同一把 `operationLock`，串行化执行：
 
 ```text
-trae_config.yaml
-   ├── model_providers ──► ModelProvider(api_key, provider, base_url, api_version)
-   ├── models ───────────► ModelConfig(model, model_provider, temperature/top_p/top_k, max_retries, ...)
-   ├── lakeview ─────────► LakeviewConfig(model)
-   ├── mcp_servers ──────► dict[str, MCPServerConfig]
-   ├── allow_mcp_servers ► list[str]
-   └── agents.trae_agent ► TraeAgentConfig(max_steps, tools, enable_lakeview, model)
-                                │
-CLI 参数 / 环境变量 ──resolve_config_values──► 覆盖 provider / model / base_url / api_key / max_steps
-                                │
-                                ▼
-                         Agent / TraeAgent / LLMClient / Tools / Console
+复制 SAF 文件到 cache/plugin-imports
+→ PluginInstaller.install(allowOverwrite = false)   // 解压 .sasap/.zip、校验清单、原子落盘
+→ DexPluginLoader.scan() 定位新目录 → load() 得实例
+→ kernel.installAll([plugin])
+→ 清除该插件的“已卸载预置插件”墓碑
+→ retryPendingPlugins() 补装此前缺少父/依赖的子插件
+→ revision += 1，更新 State.Ready
+→ 锁外调用 SourceRepository.onHostInstalled(hostId) 恢复该宿主的历史源
+失败时 finally 回滚：kernel.uninstall + dexLoader.unload + installer.uninstall + 删除临时包
 ```
 
-## 2.8 扩展点一览（源码中预留或可自然扩展的位置）
+### 2.6.3 卸载插件
 
-| 扩展目标 | 方式 | 关键位置 |
-|---|---|---|
-| 新增工具 | 继承 `Tool`，实现 `get_name/get_description/get_parameters/execute`，在 `tools_registry` 注册 | `trae_agent/tools/__init__.py:27-34` |
-| 新增 Agent 类型 | 继承 `BaseAgent`，在 `AgentType` 枚举与 `Agent.__init__` 的 `match` 中分支 | `agent/agent.py:10-49` |
-| 新增 LLM Provider | 实现 `BaseLLMClient`（或复用 `OpenAICompatibleClient` + `ProviderConfig`），在 `LLMProvider` 与 `LLMClient.__init__` 中分支 | `utils/llm_clients/llm_client.py:15-62` |
-| 新增 Console | 继承 `CLIConsole`，在 `ConsoleType` 与 `ConsoleFactory` 注册 | `utils/cli/console_factory.py` |
-| 自定义完成判定 / 反思 | 覆写 `TraeAgent` 的 `llm_indicates_task_completed`、`_is_task_completed`、`reflect_on_result`、`task_incomplete_message` | `agent/trae_agent.py:228-249` |
-| 接入外部工具生态 | 通过 MCP 配置 stdio server，自动发现并包装为 `MCPTool` | `utils/mcp_client.py`、`tools/mcp_tool.py` |
-| 新评测基准 | 在 `evaluation/utils.py` 的 `BENCHMARK_CONFIG` 添加 `BenchmarkConfig` | `evaluation/utils.py:181-276` |
+`PluginBootstrap.uninstallPlugin(context, pluginId)`：
+
+- 只允许卸载 `engine == "dex"` 的外部插件（内置插件不允许从控制台卸载）。
+- `kernel.uninstall(pluginId)` 级联卸载子树；`dexLoader.unload`；`PluginInstaller.uninstall` 删除目录。
+- 若该 id 来自 `assets/plugins`，写入墓碑 `removed_builtin_ids`，防止重启复活。
+- `revision += 1`，UI 依据 `revision` 重新生成侧边栏与页面。
+
+### 2.6.4 内容源导入与恢复
+
+`SourceRepository` 是宿主侧的源生命周期管理器（详见 [04-app-host.md](04-app-host.md)）：
+
+- `importRaw / importFromUri / importFromUrl / importFromRepository` → 调用 HOST 注册的 `SourceFactory.createAll(raw)` → `kernel.registerSource(source, hostId)` → 把原始 raw 写入 `files/source-configs/<uuid>.cfg`，元数据存 SharedPreferences `dockbox_sources`。
+- 重启时 `bind()` 启动后台线程 `restoreAll()`：逐条重新调用工厂 `createAll` 并注册（跳过用户移除过的 source id）。
+- `remove(sourceId)` 会调用 `kernel.removeSource` 并写入 `disabled` 集合。
+
+### 2.6.5 UI 页面装配
+
+`SasaBoxApp()` 从 `PluginBootstrap.state` 读取 `Ready`，按 `kernel.installed()` 动态生成侧边栏与横向 Pager 页面：
+
+- 通用页（固定）：`__general`（外观开关/关于）、`__plugins`（插件控制台）、`__aggregate`（占位）。
+- 每个 HOST 插件追加一个页面：底部子 Tab = 发现 / 搜索 / 源管理 / 设置 + `HostUiProvider.customScreens()` 返回的原生 View 页（通过 `AndroidView` 包裹）。
+- HOST 的 4 个基础 Tab 分别渲染 `HostDiscoverTab / HostSearchTab / HostSourcesTab / HostSettingsTab`，统一基于 `ContentSource` 与 `SourceRepository`，不感知具体生态。
+
+## 2.7 错误隔离策略
+
+| 层级 | 失败处理 |
+|---|---|
+| 单个 DEX 插件装载失败 | `DexPluginLoader.loadAll` 捕获并返回失败列表，不影响其他插件 |
+| 单个插件安装失败 | `SasaKernel.commit` 捕获，回滚 `plugins/children/bindings`、清理工厂/源、调用 `onUninstall`（若已开始） |
+| 批次内依赖失败 | `installAll` 预检隔离依赖失败者，依赖它的插件标记失败且不提交 |
+| 插件清单 Gson 字段缺失 | `PluginManifest.gson()` 专用反序列化器归一化默认值，坏字段抛 `JsonParseException` |
+| 源仓库/导入失败 | `SourceRepository` 返回 `Outcome(ok=false, message)`，UI 以 Toast 展示；临时文件清理 |
+| 内容源方法异常 | 适配器普遍用 `runCatching` 包裹并返回空结果（`ZeroSource`/Mihon 适配器），避免单源炸 UI |
+| Python 运行时不可用 | `RemotePythonRuntime` 先 `PythonRuntimeProbe.inspect`，失败返回明确中文原因；主线程调用直接返回不可用 |
+| 内容过滤插件异常 | `MihonSourceAdapter.filterImages` 按插件 `runCatching`，失败保留当前列表并记日志 |
