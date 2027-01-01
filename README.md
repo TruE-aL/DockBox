@@ -45,7 +45,7 @@ app ──→ plugin-comic ──→ sasa-kernel
   - `plugin-test-host/build/outputs/sasap/plugin-test-host.sasap` 可手动 SAF 导入
   - APK 构建时也会把该示例打进 `assets/plugins/host.test/`，启动即作为外部 DEX 主插件加载，方便验证卸载/重装
 
-> 说明：示例 `host.test` 目前随 APK 资产分发，卸载后重启会再次释放；真正的内置插件转 DEX 化与完整“进程内热替换”仍在后续阶段。
+> 说明：随 assets 分发的预置插件（如 `host.test`、`addon.video.testfilter`）被用户卸载后会记录墓碑，重启不再自动释放；重新导入同 id 插件会清除墓碑。真正内置插件转 DEX 化与完整“进程内热替换”仍在后续阶段。
 
 ---
 

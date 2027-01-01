@@ -227,8 +227,10 @@ Python 运行时已从主 App 拆出，不再是内置编译模块，也不是�
   不采用 Compose 契约，避免动态 DEX 插件与宿主 Compose 运行时 ABI 耦合。
 - 示例：`:plugin-test-host` 产出 `host.test`（HOST + 自定义 View 页面）；
   `:plugin-test-host:packageSasap` 生成可导入的 `.sasap`，APK 也会把它打进 assets 便于真机验证。
-- 限制：Android 无法可靠卸载已加载的 DEX 类，热替换/升级仍建议重建 classloader 或重启进程；
-  随 assets 分发的示例插件卸载后重启会被重新释放。
+- 限制：Android 无法可靠卸载已加载的 DEX 类，热替换/升级仍建议重建 classloader 或重启进程。
+- 预置插件卸载持久化：`BuiltinPluginExtractor` 会跳过 `removed_builtin_ids`（SharedPreferences
+  `dockbox_plugins_state`）中的 id，已有完整插件目录也不再覆盖；`uninstallPlugin` 对 assets 预置插件写入墓碑，
+  `importPackage` 成功后清除墓碑，避免卸载后重启又出现。
 
 ---
 

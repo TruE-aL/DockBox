@@ -184,7 +184,11 @@ private class OkHttpPluginHttp(
  */
 internal object BuiltinPluginExtractor {
 
-    fun extract(context: Context, pluginRoot: File): Int {
+    fun extract(
+        context: Context,
+        pluginRoot: File,
+        removedIds: Set<String> = emptySet(),
+    ): Int {
         val assetNames = runCatching {
             context.assets.list("plugins") ?: emptyArray()
         }.getOrElse {
@@ -197,7 +201,19 @@ internal object BuiltinPluginExtractor {
 
         var count = 0
         assetNames.forEach { id ->
+            // 用户已主动卸载的预置插件：重启后不再释放
+            if (id in removedIds) {
+                Log.i("DockBox/Builtin", "跳过已卸载的预置插件：$id")
+                return@forEach
+            }
+
             val target = File(pluginRoot, id)
+            // 已存在完整安装（可能是用户重新导入的版本）：不要覆盖
+            if (target.isDirectory && File(target, "plugin.json").isFile) {
+                Log.i("DockBox/Builtin", "内置插件已存在，保留现有目录：$id")
+                return@forEach
+            }
+
             runCatching {
                 if (target.exists()) {
                     target.walkTopDown().forEach { runCatching { it.setWritable(true) } }
@@ -266,9 +282,32 @@ object PluginBootstrap {
     @Volatile
     private var startupWarnings: List<String> = emptyList()
 
+    private const val PREFS_PLUGIN_STATE = "dockbox_plugins_state"
+    private const val KEY_REMOVED_BUILTINS = "removed_builtin_ids"
+
     fun kernel(): SasaKernel? = kernel
 
     fun pluginRoot(context: Context): File = File(context.filesDir, "plugins")
+
+    /** 已被用户卸载的预置插件 id，重启时不再从 assets 释放 */
+    private fun removedBuiltinIds(context: Context): Set<String> =
+        context.getSharedPreferences(PREFS_PLUGIN_STATE, Context.MODE_PRIVATE)
+            .getStringSet(KEY_REMOVED_BUILTINS, emptySet())
+            ?.toSet()
+            .orEmpty()
+
+    private fun setBuiltinRemoved(context: Context, pluginId: String, removed: Boolean) {
+        val ids = removedBuiltinIds(context).toMutableSet()
+        if (removed) ids += pluginId else ids -= pluginId
+        context.getSharedPreferences(PREFS_PLUGIN_STATE, Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet(KEY_REMOVED_BUILTINS, ids)
+            .apply()
+    }
+
+    private fun isBundledPlugin(context: Context, pluginId: String): Boolean =
+        runCatching { context.assets.list("plugins")?.contains(pluginId) == true }
+            .getOrDefault(false)
 
     fun init(appContext: Context): SasaKernel = synchronized(operationLock) {
         kernel?.let { return@synchronized it }
@@ -298,7 +337,11 @@ object PluginBootstrap {
             // 装载外部 DEX 插件
             runCatching {
                 val root = pluginRoot(appContext)
-                val extracted = BuiltinPluginExtractor.extract(appContext, root)
+                val extracted = BuiltinPluginExtractor.extract(
+                    appContext,
+                    root,
+                    removedBuiltinIds(appContext),
+                )
                 Log.i("DockBox/DexLoader", "已释放内置插件 $extracted 个")
 
                 val dexLoader = DexPluginLoader(
@@ -407,6 +450,8 @@ object PluginBootstrap {
                     }
 
                     committed = true
+                    // 手动重新导入后清除“已卸载预置插件”标记，避免下次启动又被跳过
+                    setBuiltinRemoved(context, installedResult.pluginId, false)
                     // 记录待恢复的 HOST；suspend 调用放到临界区外执行
                     restoreHostId = installedResult.pluginId
                     revision += 1
@@ -465,6 +510,10 @@ object PluginBootstrap {
 
                 if (!removed) {
                     return@synchronized ImportOutcome(false, "内核拒绝卸载 $pluginId")
+                }
+                // 预置插件卸载后记录墓碑，避免重启时 BuiltinPluginExtractor 又把它释放回来
+                if (isBundledPlugin(context, pluginId)) {
+                    setBuiltinRemoved(context, pluginId, true)
                 }
                 revision += 1
                 mutableState.value = State.Ready(ready.kernel, revision, startupWarnings)
