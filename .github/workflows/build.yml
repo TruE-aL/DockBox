@@ -40,6 +40,13 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # Chaquopy 在构建期需要本机 CPython 3.11 来生成 Python 资源，
+      # 且必须与原版 pyc 的 magic（Python 3.11）匹配。
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
