@@ -208,6 +208,168 @@ object SourceRepository {
             outcome
         }
 
+    // ────────────────────────────────────────────────
+    // 漫画源仓库（Mihon / Keiyoushi 扩展仓库）
+    // ────────────────────────────────────────────────
+
+    data class RemoteExtension(
+        val name: String,
+        val packageName: String,
+        val lang: String,
+        val version: String,
+        val apkUrl: String,
+        val sources: List<String> = emptyList(),
+        val nsfw: Boolean = false,
+    )
+
+    data class RemoteExtensionRepo(
+        val name: String,
+        val entries: List<RemoteExtension>,
+    )
+
+    /**
+     * 拉取并解析 Mihon 扩展仓库索引。
+     * 同时兼容新版 index.json（extensionList.extensions）与旧版 index.min.json 数组。
+     */
+    suspend fun fetchExtensionRepo(
+        indexUrl: String,
+        mirrorUrl: String? = null,
+    ): Result<RemoteExtensionRepo> = withContext(Dispatchers.IO) {
+        val candidates = listOfNotNull(indexUrl, mirrorUrl).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (candidates.isEmpty()) return@withContext Result.failure(IllegalArgumentException("仓库地址为空"))
+        var lastError: Throwable? = null
+        candidates.forEach { url ->
+            val result = runCatching {
+                val text = downloadText(url)
+                parseExtensionRepo(text, url)
+            }
+            if (result.isSuccess) {
+                val repo = result.getOrThrow()
+                if (repo.entries.isNotEmpty()) return@withContext Result.success(repo)
+                lastError = IllegalStateException("仓库里没有扩展（${repo.name}）")
+            } else {
+                lastError = result.exceptionOrNull()
+            }
+        }
+        Result.failure(lastError ?: IllegalStateException("仓库加载失败"))
+    }
+
+    /** 从仓库条目下载 APK 并导入漫画源工厂。 */
+    suspend fun importFromRepository(hostId: String, entry: RemoteExtension): Outcome =
+        withContext(Dispatchers.IO) {
+            val context = appContext ?: return@withContext Outcome(false, "内核尚未就绪")
+            val dir = File(context.filesDir, "mihon-sources").apply { mkdirs() }
+            val target = File(dir, "${System.currentTimeMillis()}-${urlFileName(entry.apkUrl)}")
+            val downloaded = runCatching {
+                val request = Request.Builder()
+                    .url(entry.apkUrl)
+                    .header("User-Agent", DOWNLOAD_UA)
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) error("HTTP ${response.code}")
+                    target.outputStream().use { output -> response.body.byteStream().copyTo(output) }
+                }
+                target.length() > 0L
+            }.getOrElse { error ->
+                runCatching { target.delete() }
+                return@withContext Outcome(false, "下载失败：${error.message ?: error.javaClass.simpleName}")
+            }
+            if (!downloaded) {
+                runCatching { target.delete() }
+                return@withContext Outcome(false, "下载失败：文件为空")
+            }
+            val outcome = importRaw(hostId, "mihon", target.absolutePath)
+            if (outcome.ok) {
+                if (outcome.count > 0) {
+                    Outcome(true, "已安装 ${entry.name}（${outcome.count} 个源）", outcome.count)
+                } else {
+                    Outcome(false, outcome.message)
+                }
+            } else {
+                runCatching { target.delete() }
+                outcome
+            }
+        }
+
+    private fun downloadText(url: String): String {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", DOWNLOAD_UA)
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("HTTP ${response.code}")
+            return response.body.string()
+        }
+    }
+
+    private fun parseExtensionRepo(text: String, indexUrl: String): RemoteExtensionRepo {
+        val root = com.google.gson.JsonParser.parseString(text)
+        if (root.isJsonObject) {
+            val obj = root.asJsonObject
+            val list = obj.getAsJsonObject("extensionList")?.getAsJsonArray("extensions")
+                ?: error("无法识别的仓库格式")
+            val entries = list.mapNotNull { element ->
+                val item = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val resources = item.getAsJsonObject("resources")
+                val apkUrl = resources?.get("apkUrl")?.takeIf { it.isJsonPrimitive }?.asString
+                    ?: return@mapNotNull null
+                val sourceList = item.getAsJsonArray("sources")?.mapNotNull { src ->
+                    src.takeIf { it.isJsonObject }?.asJsonObject
+                        ?.get("language")?.takeIf { it.isJsonPrimitive }?.asString
+                }.orEmpty()
+                val sourceNames = item.getAsJsonArray("sources")?.mapNotNull { src ->
+                    src.takeIf { it.isJsonObject }?.asJsonObject
+                        ?.get("name")?.takeIf { it.isJsonPrimitive }?.asString
+                }.orEmpty()
+                val warning = item.get("contentWarning")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                RemoteExtension(
+                    name = item.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: "未命名扩展",
+                    packageName = item.get("packageName")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
+                    lang = sourceList.filter { it.isNotBlank() }.distinct().joinToString(","),
+                    version = item.get("versionName")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
+                    apkUrl = apkUrl,
+                    sources = sourceNames.filter { it.isNotBlank() },
+                    nsfw = warning.contains("NSFW", ignoreCase = true),
+                )
+            }
+            return RemoteExtensionRepo(
+                name = obj.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: "扩展仓库",
+                entries = entries,
+            )
+        }
+        if (root.isJsonArray) {
+            val baseDir = indexUrl.substringBeforeLast('/', "") + "/"
+            val entries = root.asJsonArray.mapNotNull { element ->
+                val item = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                val apkField = item.get("apk")?.takeIf { it.isJsonPrimitive }?.asString ?: return@mapNotNull null
+                val apkUrl = when {
+                    apkField.startsWith("http://") || apkField.startsWith("https://") -> apkField
+                    else -> baseDir + apkField
+                }
+                val sourceNames = item.getAsJsonArray("sources")?.mapNotNull { src ->
+                    src.takeIf { it.isJsonObject }?.asJsonObject
+                        ?.get("name")?.takeIf { it.isJsonPrimitive }?.asString
+                }.orEmpty()
+                RemoteExtension(
+                    name = item.get("name")?.takeIf { it.isJsonPrimitive }?.asString
+                        ?.removePrefix("Tachiyomi: ")
+                        ?: "未命名扩展",
+                    packageName = item.get("pkg")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
+                    lang = item.get("lang")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
+                    version = item.get("version")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
+                    apkUrl = apkUrl,
+                    sources = sourceNames.filter { it.isNotBlank() },
+                    nsfw = runCatching {
+                        item.get("nsfw")?.takeIf { it.isJsonPrimitive }?.asInt == 1
+                    }.getOrDefault(false),
+                )
+            }
+            val host = runCatching { java.net.URI(indexUrl).host }.getOrNull() ?: "扩展仓库"
+            return RemoteExtensionRepo(name = host, entries = entries)
+        }
+        error("无法识别的仓库格式")
+    }
+
     private fun urlFileName(url: String): String {
         val raw = runCatching { java.net.URI(url).path }.getOrNull()
             ?.substringAfterLast('/')

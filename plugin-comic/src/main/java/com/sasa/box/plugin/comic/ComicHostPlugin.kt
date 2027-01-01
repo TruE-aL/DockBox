@@ -9,11 +9,14 @@ import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.kernel.source.SourceConfig
 import com.sasa.box.kernel.source.SourceFactory
+import com.sasa.box.kernel.source.SourceRepository
 import dalvik.system.DexClassLoader
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.SourceFactory as MihonSourceFactoryApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.lang.reflect.Modifier
 
 /**
  * 漫画主插件。
@@ -29,10 +32,10 @@ class ComicHostPlugin : HostPlugin {
     override val manifest = PluginManifest(
         id = "host.comic",
         name = "漫画",
-        version = "1.0.0",
+        version = "1.1.0",
         kind = PluginKind.HOST,
         contentType = ContentType.COMIC,
-        description = "漫画阅读。支持 Mihon 源 APK 直接导入，也支持 Legado 漫画源。",
+        description = "漫画阅读。内置 Mihon 扩展仓库与网络导入，支持 Mihon 源 APK 与 Legado 漫画源。",
         author = "DockBox",
         engine = "dex",
         entryClass = "com.sasa.box.plugin.comic.ComicHostPlugin",
@@ -131,21 +134,43 @@ class MihonSourceLoader(
             return emptyList()
         }
 
+        val classes = classNames.mapNotNull { name -> runCatching { cl.loadClass(name) }.getOrNull() }
         val out = mutableListOf<ContentSource>()
-        classNames.forEach { name ->
-            val instance = runCatching {
-                val cls = cl.loadClass(name)
-                if (!Source::class.java.isAssignableFrom(cls)) return@runCatching null
-                if (cls.isInterface || java.lang.reflect.Modifier.isAbstract(cls.modifiers)) {
-                    return@runCatching null
-                }
-                cls.getDeclaredConstructor().newInstance() as Source
-            }.getOrNull() ?: return@forEach
+        val seenIds = mutableSetOf<Long>()
 
+        fun addSource(instance: Source) {
+            if (!seenIds.add(instance.id)) return
             val key = "${apkFile.name}:${instance.id}"
             loaded[key] = cl to instance
             out += MihonSourceAdapter(instance, pluginContext = context)
             context.log("mihon", "已加载源：${instance.name}（${instance.lang}）")
+        }
+
+        // 新式扩展（Keiyoushi extensionLib 1.6+）：通过 SourceFactory.createSources() 暴露源
+        classes.filter { cls ->
+            !cls.isInterface &&
+                !Modifier.isAbstract(cls.modifiers) &&
+                MihonSourceFactoryApi::class.java.isAssignableFrom(cls)
+        }.forEach { cls ->
+            val sources = runCatching {
+                val factory = cls.getDeclaredConstructor().newInstance() as MihonSourceFactoryApi
+                factory.createSources()
+            }.onFailure {
+                context.log("mihon", "SourceFactory 创建失败：${cls.name}（${it.message}）")
+            }.getOrDefault(emptyList())
+            sources.forEach { source -> runCatching { addSource(source) } }
+        }
+
+        // 旧式扩展：直接枚举具体 Source 实现类
+        if (out.isEmpty()) {
+            classes.forEach { cls ->
+                if (cls.isInterface || Modifier.isAbstract(cls.modifiers)) return@forEach
+                if (!Source::class.java.isAssignableFrom(cls)) return@forEach
+                val instance = runCatching {
+                    cls.getDeclaredConstructor().newInstance() as Source
+                }.getOrNull() ?: return@forEach
+                runCatching { addSource(instance) }
+            }
         }
 
         return out
@@ -261,6 +286,15 @@ class MihonSourceFactory(
 ) : SourceFactory {
 
     override val engine: String = "mihon"
+
+    /** 内置 Mihon 扩展仓库（Keiyoushi），面板里无需手动填地址即可浏览安装 */
+    override val defaultRepository: SourceRepository = SourceRepository(
+        id = "keiyoushi",
+        name = "Mihon 扩展仓库（Keiyoushi）",
+        indexUrl = "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.json",
+        mirrorUrl = "https://cdn.jsdelivr.net/gh/keiyoushi/extensions@repo/index.json",
+        description = "Mihon / Tachiyomi 扩展仓库，内置中文与多语言漫画源",
+    )
 
     override suspend fun create(config: SourceConfig): ContentSource? = withContext(Dispatchers.IO) {
         val apkPath = config.extra["apkPath"] ?: config.raw

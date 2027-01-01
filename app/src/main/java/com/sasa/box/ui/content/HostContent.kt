@@ -498,6 +498,24 @@ fun HostSourcesTab(
     var textValue by remember { mutableStateOf("") }
     var urlEngine by remember { mutableStateOf<String?>(null) }
     var urlValue by remember { mutableStateOf("") }
+    var repoOpen by remember { mutableStateOf(false) }
+    var repoLoading by remember { mutableStateOf(false) }
+    var repoError by remember { mutableStateOf<String?>(null) }
+    var repoData by remember { mutableStateOf<SourceRepository.RemoteExtensionRepo?>(null) }
+    var repoCustomUrl by remember { mutableStateOf("") }
+    var repoQuery by remember { mutableStateOf("") }
+    var repoInstalling by remember { mutableStateOf<String?>(null) }
+
+    fun loadRepository(url: String, mirror: String?) {
+        repoLoading = true
+        repoError = null
+        scope.launch {
+            val result = SourceRepository.fetchExtensionRepo(url, mirror)
+            repoLoading = false
+            result.onSuccess { repoData = it }
+                .onFailure { repoError = it.message ?: "仓库加载失败" }
+        }
+    }
 
     val fileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -605,6 +623,22 @@ fun HostSourcesTab(
                                                 },
                                             ) {
                                                 Text("网络")
+                                            }
+                                            if (factory.engine == "mihon" && factory.defaultRepository != null) {
+                                                TextButton(
+                                                    onClick = {
+                                                        repoOpen = true
+                                                        repoQuery = ""
+                                                        repoCustomUrl = ""
+                                                        repoError = null
+                                                        if (repoData == null) {
+                                                            val repo = factory.defaultRepository
+                                                            loadRepository(repo?.indexUrl.orEmpty(), repo?.mirrorUrl)
+                                                        }
+                                                    },
+                                                ) {
+                                                    Text("仓库")
+                                                }
                                             }
                                         }
                                     } else {
@@ -786,6 +820,203 @@ fun HostSourcesTab(
                 TextButton(onClick = { textEngine = null }) { Text("取消") }
             },
         )
+    }
+
+    if (repoOpen) {
+        val defaultRepo = factories.firstOrNull { it.engine == "mihon" }?.defaultRepository
+        val repo = repoData
+        val query = repoQuery.trim().lowercase()
+        val filtered = if (repo == null) {
+            emptyList()
+        } else if (query.isEmpty()) {
+            repo.entries
+        } else {
+            repo.entries.filter { entry ->
+                entry.name.lowercase().contains(query) ||
+                    entry.lang.lowercase().contains(query) ||
+                    entry.sources.any { it.lowercase().contains(query) }
+            }
+        }
+        Dialog(
+            onDismissRequest = {
+                if (repoInstalling == null && !repoLoading) repoOpen = false
+            },
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "漫画源仓库",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (defaultRepo != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "内置：${defaultRepo.name}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text(
+                                    text = defaultRepo.description.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(
+                                enabled = !repoLoading && repoInstalling == null,
+                                onClick = { loadRepository(defaultRepo.indexUrl, defaultRepo.mirrorUrl) },
+                            ) { Text("重载") }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = repoCustomUrl,
+                            onValueChange = { repoCustomUrl = it },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("自定义仓库地址") },
+                            placeholder = { Text("https://.../index.min.json") },
+                            singleLine = true,
+                        )
+                        TextButton(
+                            enabled = !repoLoading && repoCustomUrl.isNotBlank(),
+                            onClick = {
+                                val url = repoCustomUrl.trim()
+                                if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                                    repoError = "请输入 http(s) 开头的仓库地址"
+                                } else {
+                                    loadRepository(url, null)
+                                }
+                            },
+                        ) { Text("加载") }
+                    }
+                    if (repoLoading) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text("正在加载仓库索引…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    repoError?.let { error ->
+                        Text(
+                            text = "加载失败：$error",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (repo != null && repo.entries.isNotEmpty()) {
+                        Text(
+                            text = "${repo.name} · 共 ${repo.entries.size} 个扩展，匹配 ${filtered.size} 个",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedTextField(
+                            value = repoQuery,
+                            onValueChange = { repoQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("搜索扩展名称 / 语言") },
+                            singleLine = true,
+                        )
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().height(320.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listItems(filtered, key = { entry -> entry.packageName.ifBlank { entry.apkUrl } }) { entry ->
+                                val installingEntry = repoInstalling == entry.apkUrl
+                                val installed = sources.any { src ->
+                                    src.meta.engine == "mihon" &&
+                                        (src.name == entry.name || src.name in entry.sources)
+                                }
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                text = entry.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = buildString {
+                                                    append(entry.lang.ifBlank { "?" })
+                                                    if (entry.version.isNotBlank()) append(" · v${entry.version}")
+                                                    if (entry.nsfw) append(" · NSFW")
+                                                    if (entry.sources.isNotEmpty()) {
+                                                        append(" · ${entry.sources.take(2).joinToString("/")}")
+                                                    }
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        TextButton(
+                                            enabled = repoInstalling == null && !installed,
+                                            onClick = {
+                                                repoInstalling = entry.apkUrl
+                                                scope.launch {
+                                                    val outcome = SourceRepository.importFromRepository(hostId, entry)
+                                                    repoInstalling = null
+                                                    Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
+                                                }
+                                            },
+                                        ) {
+                                            Text(
+                                                when {
+                                                    installingEntry -> "安装中…"
+                                                    installed -> "已安装"
+                                                    else -> "安装"
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (!repoLoading && repoError == null && repo != null) {
+                        Text(
+                            text = "仓库里没有可安装的扩展",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(
+                            enabled = repoInstalling == null && !repoLoading,
+                            onClick = { repoOpen = false },
+                        ) { Text("关闭") }
+                    }
+                }
+            }
+        }
     }
 }
 

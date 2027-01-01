@@ -1,39 +1,152 @@
+@file:Suppress("PropertyName", "DEPRECATION")
+
 package eu.kanade.tachiyomi.source.model
+
+import android.net.Uri
+import eu.kanade.tachiyomi.network.ProgressListener
+import kotlinx.serialization.json.JsonObject
+import java.io.Serializable
+import java.math.RoundingMode
+import kotlin.time.Instant
 
 /**
  * Mihon / Tachiyomi 源 API 兼容层 —— 数据模型。
  *
- * 这些类的包名、类名、字段名、方法签名必须与 Mihon 完全一致，
- * 否则第三方源 APK 在 DexClassLoader 下会 NoSuchMethodError / NoSuchFieldError。
- *
- * 参考：mihon/src/main/java/eu/kanade/tachiyomi/source/model/
+ * 对齐 Mihon source-api（extensions-lib 1.6 / 1.7）：
+ * - SManga / SChapter 是**接口**，具体实例由 companion 的 create() 返回 Impl
+ * - 扩展 APK 通过 invokeinterface 调用这些属性访问器，因此类型、属性名、嵌套类型必须一致
+ * - 同时保留了 0.21.x 时代的属性，并对新版本属性给出默认值
  */
 
-/**
- * 漫画条目。对应 Mihon 的 SManga。
- *
- * 注意：Mihon 里 SManga 与 SChapter 是**平级**关系，都只实现
- * `Serializable`，不存在继承。早期 Tachiyomi 版本也没有继承关系。
- * 所以这里必须让两者独立，否则第三方源里的类型判断会出错。
- */
-open class SManga {
+interface SManga : Serializable {
 
-    /** 源内唯一 id。通常是 url 或数字 */
-    var url: String = ""
+    var url: String
 
-    /** 标题 */
-    var title: String = ""
+    var title: String
 
-    var artist: String? = null
-    var author: String? = null
-    var description: String? = null
-    var genre: String? = null
+    var altTitles: List<String>
 
-    var status: Int = 0
-    var thumbnail_url: String? = null
+    var thumbnail_url: String?
 
-    /** 已初始化标记，App 维护 */
-    var initialized: Boolean = false
+    var banner: String?
+
+    var artist: String?
+
+    var author: String?
+
+    var status: Int
+
+    var language: String?
+
+    var originalLanguage: String?
+
+    var contentRating: ContentRating?
+
+    var rating: Rating?
+
+    var description: String?
+
+    @Deprecated("Provide SManga.genres instead")
+    var genre: String?
+
+    var genres: List<String>
+
+    var externalLinks: List<ExternalLink>
+
+    var extraInfo: List<ExtraInfo>
+
+    var trackers: Map<Tracker, String>
+
+    var stats: Stats
+
+    var readingMode: ReadingMode?
+
+    var update_strategy: UpdateStrategy
+
+    var initialized: Boolean
+
+    var memo: JsonObject
+
+    fun copy(): SManga = create().also {
+        it.url = url
+        it.title = title
+        it.altTitles = altTitles
+        it.artist = artist
+        it.author = author
+        it.description = description
+        it.genres = genres
+        it.status = status
+        it.thumbnail_url = thumbnail_url
+        it.banner = banner
+        it.language = language
+        it.originalLanguage = originalLanguage
+        it.contentRating = contentRating
+        it.rating = rating
+        it.externalLinks = externalLinks
+        it.extraInfo = extraInfo
+        it.trackers = trackers
+        it.stats = stats
+        it.readingMode = readingMode
+        it.update_strategy = update_strategy
+        it.initialized = initialized
+        it.memo = memo
+    }
+
+    @Suppress("unused")
+    fun getGenres(): List<String>? {
+        if (genres.isNotEmpty()) return genres
+        if (genre.isNullOrBlank()) return null
+        return genre?.split(", ")?.map { it.trim() }?.filterNot { it.isBlank() }?.distinct()
+    }
+
+    class Rating(
+        val score: Int,
+        val votes: Int? = null,
+    )
+
+    class ExternalLink(
+        val label: String,
+        val url: String,
+        val language: String? = null,
+    )
+
+    class ExtraInfo(
+        val label: String,
+        val value: String,
+    )
+
+    enum class Tracker {
+        AniList,
+        Bangumi,
+        Comick,
+        Hikka,
+        Kitsu,
+        MangaBaka,
+        MangaUpdates,
+        MyAnimeList,
+        Shikimori,
+        AnimePlanet,
+        NovelUpdates,
+    }
+
+    data class Stats(
+        val views: Long? = null,
+        val likes: Long? = null,
+        val followers: Long? = null,
+    )
+
+    enum class ContentRating {
+        Everyone,
+        Teen,
+        Mature,
+        Adults,
+    }
+
+    enum class ReadingMode {
+        RightToLeft,
+        LeftToRight,
+        LongStrip,
+    }
 
     companion object {
         const val UNKNOWN = 0
@@ -43,132 +156,338 @@ open class SManga {
         const val PUBLISHING_FINISHED = 4
         const val CANCELLED = 5
         const val ON_HIATUS = 6
+        const val DROPPED = 7
+        const val UPCOMING = 8
 
-        fun create(): SManga = SManga()
+        fun create(): SManga = SMangaImpl()
     }
 }
 
-/** 章节基类。与 SManga 平级，不存在继承关系。 */
-open class SChapter {
+class SMangaImpl : SManga {
 
-    /** 源内唯一 id。源自己决定格式，通常是 url 或数字 */
-    var url: String = ""
+    override lateinit var url: String
 
-    var name: String = ""
+    override var title: String = ""
 
-    /** 章节号，可为小数（番外 1.5） */
-    var chapter_number: Float = -1f
+    override var altTitles: List<String> = emptyList()
 
-    /** 扫描组 / 汉化组 */
-    var scanlator: String? = null
+    override var thumbnail_url: String? = null
 
-    /** 发布时间，毫秒 */
-    var date_upload: Long = 0L
+    override var banner: String? = null
 
-    /** 已读标记，App 维护 */
-    var read: Boolean = false
+    override var artist: String? = null
 
-    /** 书签，App 维护 */
-    var bookmark: Boolean = false
+    override var author: String? = null
 
-    /** 最后一页的阅读位置，App 维护 */
-    var last_page_read: Int = 0
+    override var status: Int = 0
 
-    var thumbnail_url: String? = null
-    var manga_id: Long = 0L
+    override var language: String? = null
 
-    /** 该章节是否需要 VIP / 付费 */
-    var isLocked: Boolean = false
+    override var originalLanguage: String? = null
+
+    override var contentRating: SManga.ContentRating? = null
+
+    override var rating: SManga.Rating? = null
+
+    override var externalLinks: List<SManga.ExternalLink> = emptyList()
+
+    override var extraInfo: List<SManga.ExtraInfo> = emptyList()
+
+    override var trackers: Map<SManga.Tracker, String> = emptyMap()
+
+    override var stats: SManga.Stats = SManga.Stats()
+
+    override var description: String? = null
+
+    override var genre: String?
+        get() = genres.joinToString().ifEmpty { null }
+        set(value) {
+            genres = value.orEmpty()
+                .split(", ")
+                .map { it.trim() }
+                .filterNot { it.isBlank() }
+                .distinct()
+        }
+
+    override var genres: List<String> = emptyList()
+
+    override var readingMode: SManga.ReadingMode? = null
+
+    override var update_strategy: UpdateStrategy = UpdateStrategy.ALWAYS_UPDATE
+
+    override var initialized: Boolean = false
+
+    override var memo: JsonObject = JsonObject.EMPTY
+
+    override fun getGenres(): List<String>? = genres.ifEmpty { null }
+}
+
+interface SChapter : Serializable {
+
+    var url: String
+
+    var name: String
+
+    var thumbnail: Thumbnail?
+
+    var volume: String?
+
+    @Deprecated("Provide SChapter.number instead")
+    var chapter_number: Float
+
+    var number: String?
+
+    @Deprecated("Provide SChapter.scanlators instead")
+    var scanlator: String?
+
+    var scanlators: List<String>
+
+    var date_upload: Long
+
+    var language: String?
+
+    var contentAccess: ContentAccess
+
+    var note: String?
+
+    var stats: Stats
+
+    var hasMusic: Boolean
+
+    var memo: JsonObject
 
     fun copyFrom(other: SChapter) {
-        url = other.url
         name = other.name
-        chapter_number = other.chapter_number
-        scanlator = other.scanlator
+        url = other.url
         date_upload = other.date_upload
-        read = other.read
-        bookmark = other.bookmark
-        last_page_read = other.last_page_read
+        volume = other.volume
+        chapter_number = other.chapter_number
+        number = other.number
+        scanlator = other.scanlator
+        scanlators = other.scanlators
+        language = other.language
+        contentAccess = other.contentAccess
+        note = other.note
+        stats = other.stats
+        hasMusic = other.hasMusic
+        memo = other.memo
+        thumbnail = other.thumbnail
+    }
+
+    class Thumbnail(
+        val url: String,
+        val aspectRatio: Double = 1.0,
+    )
+
+    data class Stats(
+        val views: Long? = null,
+        val likes: Long? = null,
+    )
+
+    sealed interface ContentAccess {
+        data object Open : ContentAccess
+        data object Unlocked : ContentAccess
+        data object Locked : ContentAccess
+        data class Scheduled(val unlockAt: Instant) : ContentAccess
     }
 
     companion object {
-        fun create(): SChapter = SChapter()
+        fun create(): SChapter = SChapterImpl()
     }
 }
 
-/** 一页图片。对应 Mihon 的 Page。 */
-open class Page(
-    var index: Int,
-    var url: String = "",
-    var imageUrl: String? = null,
-) {
-    var uri: String? = null
+class SChapterImpl : SChapter {
 
-    /** 是否需要 Referer 等请求头，由源在 fetchImageUrl 里设置 */
-    var headers: Map<String, String>? = null
+    override lateinit var url: String
 
-    constructor(index: Int, url: String) : this(index, url, null)
+    override lateinit var name: String
 
-    val number: Int get() = index + 1
+    override var volume: String? = "nan"
+
+    override var chapter_number: Float
+        get() {
+            val numberString = number?.ifEmpty { null } ?: return -1f
+            val letter = numberString.last().takeIf { it.isLetter() }
+            val value = numberString.removeSuffix(letter?.toString().orEmpty()).toFloatOrNull() ?: return -1f
+            val tenths = letter?.let { it - 'a' + 1 }
+            return if (tenths != null && tenths < 10 && '.' !in numberString) value + tenths / 10f else value
+        }
+        set(value) {
+            val isKnown = value.isFinite() && (value > -1f || value == -2f)
+            number = if (isKnown) {
+                value.toBigDecimal().setScale(3, RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString()
+            } else {
+                "nan"
+            }
+        }
+
+    override var number: String? = "nan"
+
+    override var scanlator: String?
+        get() = scanlators.joinToString().ifEmpty { null }
+        set(value) {
+            scanlators = listOfNotNull(value?.trim()?.ifEmpty { null })
+        }
+
+    override var scanlators: List<String> = emptyList()
+
+    override var date_upload: Long = 0
+
+    override var language: String? = null
+
+    override var contentAccess: SChapter.ContentAccess = SChapter.ContentAccess.Open
+
+    override var note: String? = null
+
+    override var stats: SChapter.Stats = SChapter.Stats()
+
+    override var hasMusic: Boolean = false
+
+    override var memo: JsonObject = JsonObject.EMPTY
+
+    override var thumbnail: SChapter.Thumbnail? = null
 }
 
-/** 章节列表分页。对应 Mihon 的 MangasPage。 */
+open class Page(
+    val url: String = "",
+    var imageUrl: String? = null,
+    var musicKey: String? = null,
+) : ProgressListener {
+
+    private var legacyIndex: Int? = null
+
+    open val index: Int
+        get() = legacyIndex ?: error(LEGACY_ONLY)
+
+    var uri: Uri? = null
+
+    constructor(index: Int, url: String, imageUrl: String?, musicKey: String?) : this(url, imageUrl, musicKey) {
+        legacyIndex = index
+    }
+
+    constructor(
+        index: Int,
+        url: String = "",
+        imageUrl: String? = null,
+        uri: Uri? = null,
+    ) : this(url, imageUrl) {
+        legacyIndex = index
+        this.uri = uri
+    }
+
+    val number: Int
+        get() = (legacyIndex ?: 0) + 1
+
+    override fun update(bytesRead: Long, contentLength: Long, done: Boolean) = Unit
+
+    companion object {
+        private const val LEGACY_ONLY = "Only available for a Page made with an index"
+    }
+}
+
 class MangasPage(
     val mangas: List<SManga>,
     val hasNextPage: Boolean,
-)
+) {
+    operator fun component1(): List<SManga> = mangas
+    operator fun component2(): Boolean = hasNextPage
+    fun copy(mangas: List<SManga> = this.mangas, hasNextPage: Boolean = this.hasNextPage): MangasPage =
+        MangasPage(mangas, hasNextPage)
+}
 
-/** 章节列表分页。对应 Mihon 的 ChaptersPage。 */
 class ChaptersPage(
     val chapters: List<SChapter>,
     val hasNextPage: Boolean,
 )
 
-/** 图片列表分页。对应 Mihon 的 PagesPage（Mihon 里 Page 不继承任何基类）。 */
 class PagesPage(
     val pages: List<Page>,
     val hasNextPage: Boolean,
 )
 
-/** 筛选条件。对应 Mihon 的 FilterList / Filter。 */
-open class Filter<T>(
-    val name: String,
-    var state: T? = null,
-) {
-    open fun state(): T? = state
-}
+sealed class Filter<T>(val name: String, var state: T) {
+    open class Header(name: String) : Filter<Any>(name, 0)
+    open class Separator(name: String = "") : Filter<Any>(name, 0)
+    abstract class Select<V>(name: String, val values: Array<V>, state: Int = 0) : Filter<Int>(name, state)
+    abstract class Text(name: String, state: String = "") : Filter<String>(name, state)
+    abstract class CheckBox(name: String, state: Boolean = false) : Filter<Boolean>(name, state)
+    abstract class TriState(name: String, state: Int = STATE_IGNORE) : Filter<Int>(name, state) {
+        fun isIgnored() = state == STATE_IGNORE
+        fun isIncluded() = state == STATE_INCLUDE
+        fun isExcluded() = state == STATE_EXCLUDE
 
-class FilterList(
-    vararg val filters: Filter<*>,
-) {
-    fun isEmpty(): Boolean = filters.isEmpty()
-    operator fun iterator(): Iterator<Filter<*>> = filters.iterator()
-}
+        companion object {
+            const val STATE_IGNORE = 0
+            const val STATE_INCLUDE = 1
+            const val STATE_EXCLUDE = 2
+        }
+    }
 
-/** 文本型筛选 */
-class FilterText(name: String, state: String? = null) : Filter<String>(name, state)
+    abstract class Group<V>(name: String, state: List<V>) : Filter<List<V>>(name, state)
 
-/** 选择型筛选 */
-open class FilterSelect<T>(
-    name: String,
-    val values: List<Pair<String, T>>,
-    state: T? = null,
-) : Filter<T>(name, state) {
-    val valuesStrings: Array<String> get() = values.map { it.first }.toTypedArray()
-}
+    abstract class Sort(name: String, val values: Array<String>, state: Selection? = null) :
+        Filter<Sort.Selection?>(name, state) {
+        data class Selection(val index: Int, val ascending: Boolean)
+    }
 
-/** 三态筛选（全选 / 包含 / 排除） */
-class FilterTriState(name: String, state: Int = STATE_IGNORE) : Filter<Int>(name, state) {
-    companion object {
-        const val STATE_IGNORE = 0
-        const val STATE_INCLUDE = 1
-        const val STATE_EXCLUDE = 2
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is Filter<*>) return false
+        return name == other.name && state == other.state
+    }
+
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + (state?.hashCode() ?: 0)
+        return result
     }
 }
 
-/** 排序筛选 */
-class FilterSort(
-    name: String,
-    val values: Array<String>,
-    state: Int = 0,
-) : Filter<Int>(name, state)
+class FilterList(
+    val list: List<Filter<*>>,
+) : List<Filter<*>> by list {
+
+    constructor(vararg fs: Filter<*>) : this(if (fs.isNotEmpty()) fs.asList() else emptyList())
+
+    override fun equals(other: Any?): Boolean = false
+
+    override fun hashCode(): Int = list.hashCode()
+}
+
+enum class UpdateStrategy {
+    ALWAYS_UPDATE,
+    ONLY_FETCH_ONCE,
+}
+
+class SMangaUpdate(
+    val manga: suspend () -> SManga,
+    val chapters: suspend () -> List<SChapter>,
+    val related: (suspend () -> List<SManga>)? = null,
+) {
+    private var legacyManga: SManga? = null
+    private var legacyChapters: List<SChapter>? = null
+
+    constructor(
+        manga: SManga,
+        chapters: List<SChapter>,
+        related: List<SManga>? = null,
+    ) : this({ manga }, { chapters }, related?.let { list -> suspend { list } }) {
+        legacyManga = manga
+        legacyChapters = chapters
+    }
+
+    @Deprecated("Use the constructor with related instead", level = DeprecationLevel.HIDDEN)
+    constructor(manga: SManga, chapters: List<SChapter>) : this(manga, chapters, null)
+
+    @Deprecated("Use the suspend API instead", level = DeprecationLevel.HIDDEN)
+    @JvmName("getManga")
+    fun getMangaLegacy(): SManga = legacyManga ?: error(LEGACY_ONLY)
+
+    @Deprecated("Use the suspend API instead", level = DeprecationLevel.HIDDEN)
+    @JvmName("getChapters")
+    fun getChaptersLegacy(): List<SChapter> = legacyChapters ?: error(LEGACY_ONLY)
+
+    private companion object {
+        const val LEGACY_ONLY = "Only available for an SMangaUpdate made with values"
+    }
+}

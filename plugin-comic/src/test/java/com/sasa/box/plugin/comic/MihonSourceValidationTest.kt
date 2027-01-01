@@ -36,11 +36,10 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * 用本地 HttpServer 驱动一个按旧版 `HttpSource` 协议实现的本地源，
  * 覆盖 首页 / 搜索 / 详情 / 章节 / 取图请求头 的完整适配链路；
- * 同时用反射锁定二进制兼容红线（包名、参数类型、模型继承关系）。
+ * 同时用反射锁定二进制兼容红线（包名、参数类型、接口化模型）。
  *
- * 注意：Keiyoushi 当前扩展（extensionLib 1.6）已切换到接口化模型
- * （interface SManga / SChapter、ConfigurableSource 带 PreferenceScreen 等），
- * 本兼容层尚未覆盖这些新 API，真实扩展 APK 静态审计详见验证报告。
+ * 兼容层已升级为 Mihon source-api 的接口化模型（SManga / SChapter 为接口 +
+ * Impl，Filter 嵌套类，SourceFactory 入口），以支持 extensionLib 1.6+ 扩展。
  */
 class MihonSourceValidationTest {
 
@@ -181,7 +180,8 @@ class MihonSourceValidationTest {
         )
         parseMethods.forEach { name ->
             val method = HttpSource::class.java.getDeclaredMethod(name, Response::class.java)
-            assertTrue(Modifier.isAbstract(method.modifiers))
+            assertEquals(Response::class.java, method.parameterTypes.single())
+            assertFalse(Modifier.isFinal(method.modifiers))
         }
 
         // *Request 返回 okhttp3.Request

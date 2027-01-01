@@ -92,11 +92,25 @@ interface ContentSource {
 }
 
 /**
+ * 源仓库描述。UI 可据此提供“官方仓库”入口，由宿主下载索引并浏览安装。
+ */
+data class SourceRepository(
+    val id: String,
+    val name: String,
+    val indexUrl: String,
+    val mirrorUrl: String? = null,
+    val description: String? = null,
+)
+
+/**
  * 源的工厂。插件通过实现它来提供源列表。
  */
 interface SourceFactory {
     /** 工厂标识，如 "js"、"mihon-apk"、"catvod-js" */
     val engine: String
+
+    /** 可选：默认源仓库（例如 Mihon 扩展仓库），内置展示在 UI 中 */
+    val defaultRepository: SourceRepository? get() = null
 
     /**
      * 从配置构造源。

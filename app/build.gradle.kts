@@ -87,6 +87,11 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.gson)
+    // Mihon 扩展兼容层运行期依赖（由宿主 classloader 提供给外部漫画插件）
+    implementation(libs.jsoup)
+    implementation(libs.rxjava)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.preference)
 
     // 内容消费层：视频/音频播放器
     implementation(libs.media3.exoplayer)

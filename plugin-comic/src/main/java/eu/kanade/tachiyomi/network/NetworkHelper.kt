@@ -1,52 +1,61 @@
 package eu.kanade.tachiyomi.network
 
+import okhttp3.Cookie
 import okhttp3.CookieJar
-import okhttp3.Headers
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
 import java.util.concurrent.TimeUnit
 
 /**
- * Mihon 网络兼容层。
+ * 兼容层的最小网络服务。
  *
- * 第三方源里常见写法：
- * ```
- * client.newCall(request).execute()
- * client.newCall(request).await()      // ← 这个需要扩展函数
- * ```
- * 所以除了 OkHttpClient，还要提供 `.await()` 扩展。
+ * 扩展通过 `HttpSource.network` / `HttpSource.client` 取网络客户端，
+ * 只需要 OkHttpClient + 默认 UA，不依赖 Mihon 的 Injekt / DoH 配置。
  */
-object NetworkHelper {
+class NetworkHelper {
 
-    /**
-     * 全局共享的 OkHttpClient。
-     *
-     * 注意：Mihon 的 NetworkHelper 是懒加载单例，
-     * 第三方源通过 `NetworkHelper.client` 拿。这里保持一致。
-     */
+    val cookieJar: CookieJar = object : CookieJar {
+        private val cookies = mutableListOf<Cookie>()
+
+        @Synchronized
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            this.cookies.removeAll { old -> cookies.any { it.name == old.name && it.domain == old.domain } }
+            this.cookies.addAll(cookies)
+        }
+
+        @Synchronized
+        override fun loadForRequest(url: HttpUrl): List<Cookie> =
+            cookies.filter { it.matches(url) }
+    }
+
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .cookieJar(cookieJar)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .cookieJar(CookieJar.NO_COOKIES)
+            .callTimeout(2, TimeUnit.MINUTES)
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val builder = request.newBuilder()
+                if (request.header("User-Agent") == null) {
+                    builder.header("User-Agent", defaultUserAgentProvider())
+                }
+                chain.proceed(builder.build())
+            }
             .build()
     }
 
-    /** 默认请求头。Mihon 里是 Chrome UA */
-    val defaultHeaders: Headers by lazy {
-        Headers.Builder()
-            .add("User-Agent", USER_AGENT)
-            .build()
+    val cloudflareClient: OkHttpClient
+        get() = client
+
+    fun defaultUserAgentProvider(): String = DEFAULT_UA
+
+    companion object {
+        const val DEFAULT_UA =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/120.0.0.0 Mobile Safari/537.36"
+
+        @JvmField
+        val shared: NetworkHelper = NetworkHelper()
     }
-
-    const val USER_AGENT =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-
-    /** 同步执行，供源内部使用 */
-    fun execute(request: Request): Response = client.newCall(request).execute()
 }

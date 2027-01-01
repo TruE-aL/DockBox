@@ -79,11 +79,20 @@ dependencies {
         testImplementation(project(":sasa-kernel"))
     }
 
-    // 宿主 classloader 已提供协程与 OkHttp，插件 APK 不再重复打包
+    // 宿主 classloader 已提供这些库：协程、OkHttp、Jsoup、RxJava、
+    // kotlinx-serialization、androidx.preference（扩展用到的 API 类型）
     compileOnly(libs.kotlinx.coroutines.android)
     compileOnly(libs.okhttp)
+    compileOnly(libs.jsoup)
+    compileOnly(libs.rxjava)
+    compileOnly(libs.kotlinx.serialization.json)
+    compileOnly(libs.androidx.preference)
     testImplementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.okhttp)
+    testImplementation(libs.jsoup)
+    testImplementation(libs.rxjava)
+    testImplementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.androidx.preference)
     testImplementation(libs.junit)
 }
 

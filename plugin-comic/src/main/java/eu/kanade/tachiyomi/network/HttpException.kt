@@ -1,6 +1,6 @@
 package eu.kanade.tachiyomi.network
 
 /**
- * Mihon 网络异常兼容类型。源在解析响应时可能 `throw HttpException(code)`。
+ * Exception that handles HTTP codes considered not successful by OkHttp.
  */
-class HttpException(val code: Int) : Exception("HTTP error $code")
+class HttpException(val code: Int) : IllegalStateException("HTTP error $code")

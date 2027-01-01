@@ -13,8 +13,11 @@ import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.kernel.source.SourceMeta
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.FilterList
+import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.online.HttpSource
+import okhttp3.Request
 
 /**
  * 把 Mihon 的 [Source] 适配成内核的 [ContentSource]。
@@ -103,7 +106,7 @@ class MihonSourceAdapter(
             url = itemId
             title = itemId
         }
-        val manga = source.getMangaDetails(stub)
+        val manga = source.getMangaUpdate(stub, emptyList(), true, false).manga()
 
         MediaDetail(
             item = manga.toMediaItem(),
@@ -112,7 +115,8 @@ class MihonSourceAdapter(
             metadata = buildMap {
                 manga.author?.takeIf { it.isNotBlank() }?.let { put("作者", it) }
                 manga.artist?.takeIf { it.isNotBlank() }?.let { put("画师", it) }
-                manga.genre?.takeIf { it.isNotBlank() }?.let { put("类型", it) }
+                val genreText = manga.genre ?: manga.genres.joinToString(", ")
+                genreText.takeIf { it.isNotBlank() }?.let { put("类型", it) }
                 manga.status.takeIf { it != SManga.UNKNOWN }?.let {
                     put("状态", statusText(it))
                 }
@@ -125,7 +129,7 @@ class MihonSourceAdapter(
             url = itemId
             title = itemId
         }
-        source.getChapterList(stub)
+        source.getMangaUpdate(stub, emptyList(), false, true).chapters()
             .mapIndexed { index, ch ->
                 Chapter(
                     // 章节 id 直接用 Mihon 的 url，content() 时还原
@@ -151,19 +155,34 @@ class MihonSourceAdapter(
             val pages = source.getPageList(stub)
             if (pages.isEmpty()) return@runCatching ContentPayload.Images(emptyList())
 
-            // 请求头：从源拿，用于防盗链
+            val imageUrls = pages.map { page ->
+                page.imageUrl?.takeIf { it.isNotBlank() }
+                    ?: runCatching { (source as? HttpSource)?.getImageUrl(page) }.getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                    ?: page.url
+            }
+
+            // 请求头：优先旧接口，其次反射调用 HttpSource.imageRequest(page)，用于防盗链
             val headers = runCatching {
-                source.getImageRequest(stub)?.let { req ->
+                val request = source.getImageRequest(stub)
+                    ?: pages.firstOrNull()?.let { resolveImageRequest(it) }
+                request?.let { req ->
                     req.headers.names().associateWith { req.header(it) ?: "" }
                 }
             }.getOrNull() ?: emptyMap()
 
             ContentPayload.Images(
-                urls = filterImages(pages.map { it.imageUrl ?: it.url }),
+                urls = filterImages(imageUrls),
                 headers = headers,
                 needProxy = headers.isNotEmpty(),
             )
         }.getOrElse { ContentPayload.Images(emptyList()) }
+
+    private fun resolveImageRequest(page: Page): Request? = runCatching {
+        val method = HttpSource::class.java.getDeclaredMethod("imageRequest", Page::class.java)
+        method.isAccessible = true
+        method.invoke(source, page) as? Request
+    }.getOrNull()
 
     /**
      * 依次执行 host.comic/content.filter 上已绑定的子插件。
@@ -202,10 +221,12 @@ class MihonSourceAdapter(
         cover = thumbnail_url?.takeIf { it.isNotBlank() },
         subtitle = author?.takeIf { it.isNotBlank() },
         description = description?.takeIf { it.isNotBlank() },
-        tags = genre?.split(',', '，', '/')
-            ?.map { it.trim() }
-            ?.filter { it.isNotBlank() }
-            ?: emptyList(),
+        tags = genres.ifEmpty {
+            genre?.split(',', '，', '/')
+                ?.map { it.trim() }
+                ?.filter { it.isNotBlank() }
+                ?: emptyList()
+        },
         extra = mapOf("status" to status.toString()),
         sourceId = id,
     )
@@ -217,6 +238,8 @@ class MihonSourceAdapter(
         SManga.PUBLISHING_FINISHED -> "出版完结"
         SManga.CANCELLED -> "已取消"
         SManga.ON_HIATUS -> "休刊中"
+        SManga.DROPPED -> "已弃坑"
+        SManga.UPCOMING -> "即将连载"
         else -> "未知"
     }
 }
