@@ -228,7 +228,8 @@ UI 结构：
 - 模式：`ComicReaderSettings.readerMode` = `vertical`（纵向连续）/ `ltr`（左翻）/ `rtl`（日漫右翻）；顶部按钮循环切换，并通过 `PluginContext.config("host.comic.reader_mode")` 持久化。
 - 翻页：点击左右 30% 区域、音量键（`Key.VolumeUp/Down`）、进度条跳页；左右区域在 `rtl` 下反向；中间轻点显示/隐藏控制栏。
 - 手势：`detectTapGestures`（单击/双击缩放）与 `detectTransformGestures`（双指缩放 1x–4x、拖动）；缩放时禁用 Pager/LazyColumn 滚动并在离开页面时重置。
-- 图片加载：`ReaderImageCache` 使用 OkHttp + `LruCache<Bitmap>`，支持每页 `imageHeaders`、`resolveImage` 按需解析、`ImagePage.transform` 字节变换；自动预加载当前页 ±1/±2，失败可重试；保持屏幕常亮。
+- 图片加载：`ReaderImageCache` 使用 OkHttp + `LruCache<PageImage>`，支持每页 `imageHeaders`、`resolveImage` 按需解析、`ImagePage.transform` 字节变换；长图按约 4MB 切成竖向 tile 后用 Compose `Canvas` 仅提交可见 strip，避免 GPU 最大纹理限制导致的白带/错位；自动预加载当前页 ±1/±2，失败可重试；保持屏幕常亮。
+- 手势：`detectTapGestures` 管点击/双击缩放；自定义 `awaitEachGesture` 仅在双指或已放大时消费拖动，1x 单指拖动交给 `LazyColumn`/`HorizontalPager`，修复长条漫无法纵向滚动。
 - 章节：`ComicReaderRoute` 负责取图加载/重试与章节索引；上一章/下一章按钮、向后翻越边界自动切章、纵向模式末尾「下一章」按钮。
 - **小说阅读器**：位置 `plugin-novel/src/main/java/com/sasa/box/plugin/novel/NovelReader.kt`；`NovelHostPlugin` 实现 `HostContentViewProvider`，返回原生 `NovelReaderView`（纯 framework View，不依赖 Compose）。支持章节切换与目录跳转、HTML/纯文本正文渲染、字号（14–30sp）与四套主题（白色 / 纸张 / 护眼 / 夜间）设置、滚动进度、章节内存缓存与相邻章节预取；设置持久化在 `PluginContext.config` 的 `host.novel.reader_font_sp` / `host.novel.reader_theme`。
 - 说明：插件内部漫画用 `ComposeView`（`compileOnly` 引用宿主 Compose 运行时），小说用原生 View；内核契约仍是纯原生 `View`，宿主不再包含漫画或小说的专属阅读器代码，仅在插件未提供 Provider 时回退通用 `ImagesViewer` / `TextViewer`。

@@ -93,6 +93,8 @@ import com.sasa.box.kernel.plugin.PluginContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -742,6 +744,7 @@ private object ReaderImageCache {
     }
 
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<PageImage>>()
+    private val decodePermit = Semaphore(1)
 
     fun peek(payload: ContentPayload.Images, index: Int): PageImage? {
         if (payload.resolveImage != null) return null
@@ -771,7 +774,7 @@ private object ReaderImageCache {
                     page.transform?.let { transform ->
                         bytes = transform(bytes) ?: bytes
                     }
-                    decodeTiles(bytes)
+                    decodePermit.withPermit { decodeTiles(bytes) }
                 }
             }
             cache.put(key, pageImage)
