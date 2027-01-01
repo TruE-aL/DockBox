@@ -536,34 +536,72 @@ function __dockboxHasImageLoader() {
         typeof globalThis.__source.comic.onImageLoad === 'function');
 }
 
-async function __dockboxResolveImage(comicId, epId, imageKey) {
-    var c = globalThis.__source.comic;
-    if (!c || typeof c.onImageLoad !== 'function') {
-        return { url: imageKey, headers: null, hasTransform: false };
-    }
-    var cfg = await c.onImageLoad(imageKey, comicId, epId);
+function __dockboxNormalizeImageConfig(cfg, imageKey) {
+    var key = String(imageKey);
+    if (!globalThis.__dockboxTransforms) globalThis.__dockboxTransforms = {};
+    if (!globalThis.__dockboxOnLoadFailed) globalThis.__dockboxOnLoadFailed = {};
     if (!cfg || typeof cfg !== 'object') {
-        return { url: imageKey, headers: null, hasTransform: false };
+        delete globalThis.__dockboxTransforms[key];
+        delete globalThis.__dockboxOnLoadFailed[key];
+        return {
+            url: imageKey,
+            headers: null,
+            hasTransform: false,
+            modifyImage: null,
+            hasFallback: false
+        };
     }
     var url = cfg.url != null ? String(cfg.url) : imageKey;
     var headers = (cfg.headers && typeof cfg.headers === 'object') ? cfg.headers : null;
     var hasTransform = false;
     if (typeof cfg.onResponse === 'function') {
-        if (!globalThis.__dockboxTransforms) globalThis.__dockboxTransforms = {};
-        globalThis.__dockboxTransforms[String(imageKey)] = cfg.onResponse;
+        globalThis.__dockboxTransforms[key] = cfg.onResponse;
         hasTransform = true;
+    } else {
+        delete globalThis.__dockboxTransforms[key];
     }
     var modifyImage = null;
     if (typeof cfg.modifyImage === 'string' && cfg.modifyImage.trim().length > 0) {
         modifyImage = cfg.modifyImage;
         hasTransform = true;
     }
+    var hasFallback = false;
+    if (typeof cfg.onLoadFailed === 'function') {
+        globalThis.__dockboxOnLoadFailed[key] = cfg.onLoadFailed;
+        hasFallback = true;
+    } else {
+        delete globalThis.__dockboxOnLoadFailed[key];
+    }
     return {
         url: url,
         headers: headers,
         hasTransform: hasTransform,
-        modifyImage: modifyImage
+        modifyImage: modifyImage,
+        hasFallback: hasFallback
     };
+}
+
+async function __dockboxResolveImage(comicId, epId, imageKey) {
+    var c = globalThis.__source.comic;
+    if (!c || typeof c.onImageLoad !== 'function') {
+        return __dockboxNormalizeImageConfig(null, imageKey);
+    }
+    var cfg = await c.onImageLoad(imageKey, comicId, epId);
+    return __dockboxNormalizeImageConfig(cfg, imageKey);
+}
+
+async function __dockboxResolveImageFallback(comicId, epId, imageKey) {
+    var key = String(imageKey);
+    var fn = globalThis.__dockboxOnLoadFailed
+        ? globalThis.__dockboxOnLoadFailed[key]
+        : null;
+    if (typeof fn !== 'function') {
+        return __dockboxNormalizeImageConfig(null, imageKey);
+    }
+    // 与 Venera 一致：每次重试消费一次 onLoadFailed，新配置若自带 onLoadFailed 会继续登记
+    delete globalThis.__dockboxOnLoadFailed[key];
+    var cfg = await fn();
+    return __dockboxNormalizeImageConfig(cfg, imageKey);
 }
 
 async function __dockboxApplyTransform(imageKey, buffer) {

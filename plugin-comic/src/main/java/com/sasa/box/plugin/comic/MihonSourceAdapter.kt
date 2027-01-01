@@ -38,6 +38,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import java.util.Locale
 
@@ -183,31 +184,58 @@ class MihonSourceAdapter(
             if (pages.isEmpty()) return@sourceCall ContentPayload.Images(emptyList<String>())
 
             val imageUrls = pages.map { page ->
-                page.imageUrl?.takeIf { it.isNotBlank() }
+                val raw = page.imageUrl?.takeIf { it.isNotBlank() }
                     ?: catchingNonCancellationOrNull { (source as? HttpSource)?.getImageUrl(page) }
                         ?.takeIf { it.isNotBlank() }
                     ?: page.url
+                if (raw.startsWith("//")) "https:$raw" else raw
             }
 
             // 请求头：旧接口 getImageRequest(chapter) 优先（老扩展常在这里放防盗链头），
             // 新扩展走 HttpSource.imageRequest(page)（按页提供防盗链 / 登录 Cookie）
             val chapterRequest = catchingNonCancellationOrNull { source.getImageRequest(stub) }
-            val pageHeaders = pages.map { page ->
-                catchingNonCancellation(emptyMap<String, String>()) {
+            val pageHeaders = pages.mapIndexed { index, page ->
+                val base = catchingNonCancellation(emptyMap<String, String>()) {
                     // 旧扩展用 getImageRequest(chapter)，新扩展按页覆写 imageRequest(page)
                     val request = chapterRequest ?: resolveImageRequest(page)
                     request?.headers?.names()?.associateWith { request.header(it) ?: "" }.orEmpty()
                 }
+                val headers = LinkedHashMap(base)
+                if (headers.keys.none { it.equals("Cookie", ignoreCase = true) }) {
+                    cookieHeaderFor(imageUrls.getOrNull(index))?.let { headers["Cookie"] = it }
+                }
+                headers
             }
             val headers = pageHeaders.firstOrNull { it.isNotEmpty() } ?: emptyMap()
 
+            // 内容过滤可能剔除图片，保留 url 与每页请求头的一一对应
+            val filteredUrls = filterImages(imageUrls)
+            val queues = HashMap<String, java.util.ArrayDeque<Map<String, String>>>()
+            imageUrls.forEachIndexed { index, url ->
+                queues.getOrPut(url) { java.util.ArrayDeque() }.addLast(pageHeaders[index])
+            }
+            val filteredHeaders = filteredUrls.map { url ->
+                val queue = queues[url]
+                if (queue != null && queue.isNotEmpty()) queue.removeFirst() else headers
+            }
+
             ContentPayload.Images(
-                urls = filterImages(imageUrls),
+                urls = filteredUrls,
                 headers = headers,
                 needProxy = headers.isNotEmpty(),
-                imageHeaders = pageHeaders,
+                imageHeaders = filteredHeaders,
             )
         }
+
+    private fun cookieHeaderFor(url: String?): String? {
+        val trimmed = url?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val httpUrl = trimmed.toHttpUrlOrNull() ?: return null
+        val jar = (source as? HttpSource)?.client?.cookieJar ?: MihonCookieStore.jar
+        val cookies = catchingNonCancellationOrNull { jar.loadForRequest(httpUrl) }.orEmpty()
+        if (cookies.isEmpty()) return null
+        return cookies.joinToString("; ") { "${it.name}=${it.value}" }
+    }
 
     // ────────────────────────────────────────────────
     // 源设置与网页登录（Mihon ConfigurableSource + Cookie 同步）

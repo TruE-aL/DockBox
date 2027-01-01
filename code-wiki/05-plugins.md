@@ -138,12 +138,12 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 | `VeneraJsEngine.kt` | 每个源一个 QuickJS 上下文与独立单线程执行器；负责 `init.js` 初始化、源脚本求值、`sendMessage` 原生桥、异步调用包装、图片解析/解密、账号与设置操作 |
 | `VeneraJsInit.kt` | 内嵌压缩后的 Venera `init.js`（GPL-3.0，仅将 `setTimeout` 改为同步）+ `dockbox.js` 辅助函数；源码保留在 `plugin-comic/src/main/venera/` |
 | `VeneraSourceStore.kt` | 按源 key 持久化 `<key>.json`（等价 Venera `.data`）：账号、token、settings、`_localStorage` 等 |
-| `VeneraSourceAdapter.kt` | `ComicSource` → 内核 `ContentSource`：首页（first explore）、搜索、详情/章节、取图（`resolveImage` 按需解析 `onImageLoad`、`onResponse` 与 `modifyImage` 变换）、设置/登录委托 |
+| `VeneraSourceAdapter.kt` | `ComicSource` → 内核 `ContentSource`：首页（first explore）、搜索、详情/章节、取图（`resolveImage` 按需解析 `onImageLoad`、`onResponse` / `modifyImage` / `onLoadFailed` 重试）；对 `chapters` 为空的单章/画廊型源（ehentai、hitomi、nhentai 等）合成入口章节并以 `epId=null` 调 `loadEp`、图片回调 eid 用 `"0"`；给图片请求补充源 CookieJar、规范化 `//` 地址、移除手写 `Accept-Encoding`；设置/登录委托 |
 | `VeneraSourceFactory.kt` | `engine = "venera"`；从 JS 文本/URL 解析类名与 key（提取 key 后按 `^[A-Za-z0-9_]+$` 校验值，并以引擎实际 `meta.key` 为准），加载脚本并生成适配器；内置官方仓库 `venera-app/venera-configs` |
 
 原生桥 `sendMessage` 同步实现：
-- `http`：OkHttp（带每源 `PersistentCookieJar`），支持字符串/字节/JSON/表单 body 与自定义 headers；会移除源脚本手写的 `Accept-Encoding`，交由 OkHttp 自动协商并透明解压 gzip（避免 JS 侧拿到压缩字节导致解析失败）；
-- `html`：基于 jsoup 的 `HtmlDocument` / `HtmlElement` / `HtmlNode`（querySelector、attributes、text、innerHTML、children、siblings、node 类型等）；
+- `http`：OkHttp（带每源 `PersistentCookieJar`），支持字符串/字节/JSON/表单 body 与自定义 headers；会移除源脚本手写的 `Accept-Encoding`，交由 OkHttp 自动协商并透明解压 gzip（避免 JS 侧拿到压缩字节导致解析失败）；源脚本显式设置的 `Cookie` 通过网络拦截器与 CookieJar 合并（手工值在前，且只作用于原始 host，与 Venera `CookieManagerSql` 一致）；
+- `html`：基于 jsoup 的 `HtmlDocument` / `HtmlElement` / `HtmlNode`（querySelector、attributes、text、innerHTML、children、siblings、node 类型等）；`getText`/`node_text` 按 DOM `textContent` 语义返回（保留空白并包含 `<script>/<style>` 的 DataNode 内容，修复依赖内联脚本 JSON/变量的源）；`parent` 遇到 Document 返回 null 与 Dart 实现一致；
 - `convert`：UTF-8/GBK/Base64、MD5/SHA1/SHA256/SHA512、HMAC、AES ECB/CBC/CFB/OFB、RSA；
 - `load_data` / `save_data` / `delete_data` / `load_setting` / `isLogged` / `cookie` / `random` / `uuid` / `delay` / `compute` / `UI` / `getLocale` / `getPlatform` 等。
 - `init()` 延迟到首次使用源时执行，避免启动恢复已安装源时被源脚本的初始化网络请求阻塞；包装层容忍源脚本自身未处理的 Promise 拒绝。
@@ -158,7 +158,7 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 | `ComicReaderRoute` | 消费 `HostContentViewRequest`：拉取 `source.content`、章节切换、加载/失败重试，并转调 `ComicReaderScreen` |
 | `createComicReaderView` | 返回 `ComposeView`（`DisposeOnDetachedFromWindowOrReleasedFromPool`），复用宿主 classloader 里的 Compose 运行时 |
 | `ComicReaderSettings` | 通过 `PluginContext.config("host.comic.reader_mode")` 读写阅读模式 |
-| `ReaderImageCache` | OkHttp + `LruCache<PageImage>`：支持 `imageHeaders`、`resolveImage`、`ImagePage.transform` 与当前页 ±1/±2 预加载；长图用 `BitmapRegionDecoder` 切成约 4MB 竖向 strip（JPEG/PNG/WebP，其他格式回退整图切片），单页内存预算约 64MB、宽度上限 2048px，避免超过 GPU 最大纹理尺寸导致的白带/错位 |
+| `ReaderImageCache` | OkHttp + `LruCache<PageImage>`：支持 `imageHeaders`、`resolveImage`、`ImagePage.transform` / `onLoadFailed`（HTTP/解码失败最多重试 5 次）与当前页 ±1/±2 预加载；下载时移除 `Accept-Encoding`、缺省补默认 User-Agent；长图用 `BitmapRegionDecoder` 切成约 4MB 竖向 strip（JPEG/PNG/WebP，其他格式回退整图切片），单页内存预算约 64MB、宽度上限 2048px，避免超过 GPU 最大纹理尺寸导致的白带/错位 |
 | Venera `modifyImage` | `VeneraJsEngine.applyModifyImageScript` 在临时 QuickJS 上下文执行 `onImageLoad.modifyImage`（如 JMComic 的区块重排），实现 `Image.empty/copyRange/copyAndRotate90/fillImageAt/fillImageRangeAt` 与宽高查询，结果 PNG 编码回传；先执行 `onResponse` 再执行 `modifyImage` |
 | 手势与绘制 | 页面用 `Canvas` 按 tile 只绘制可见区域并显式按宽高比占位；仅双指缩放或已放大时消费拖动，1x 单指拖动交给 `LazyColumn` / `Pager`，解决长条漫无法上滑；`peek` 让无 `resolveImage` 的源可直接用预加载结果占位 |
 

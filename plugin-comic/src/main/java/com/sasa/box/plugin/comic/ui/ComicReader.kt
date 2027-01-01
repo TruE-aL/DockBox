@@ -797,18 +797,25 @@ private object ReaderImageCache {
 
         try {
             val pageImage = withContext(Dispatchers.IO) {
-                val builder = Request.Builder().url(page.url)
-                page.headers.forEach { (headerKey, headerValue) ->
-                    if (headerKey.isNotBlank()) builder.header(headerKey, headerValue)
-                }
-                client.newCall(builder.build()).execute().use { response ->
-                    if (!response.isSuccessful) error("HTTP ${response.code}")
-                    var bytes = response.body.bytes()
-                    page.transform?.let { transform ->
-                        bytes = transform(bytes) ?: bytes
+                var current = page
+                var attempts = 0
+                var loaded: PageImage? = null
+                while (loaded == null) {
+                    try {
+                        loaded = fetchPageImage(current)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        val fallback = current.onLoadFailed
+                        if (fallback != null && attempts < MAX_IMAGE_RETRIES) {
+                            attempts++
+                            current = fallback() ?: throw t
+                        } else {
+                            throw t
+                        }
                     }
-                    decodePermit.withPermit { decodeTiles(bytes) }
                 }
+                loaded!!
             }
             cache.put(key, pageImage)
             deferred.complete(pageImage)
@@ -818,6 +825,27 @@ private object ReaderImageCache {
             throw t
         } finally {
             inFlight.remove(key)
+        }
+    }
+
+    private suspend fun fetchPageImage(page: ImagePage): PageImage {
+        val builder = Request.Builder().url(page.url)
+        var hasUserAgent = false
+        page.headers.forEach { (headerKey, headerValue) ->
+            if (headerKey.isBlank() || headerValue.isBlank()) return@forEach
+            // 与 Venera 一致：不让源脚本手写的 Accept-Encoding 阻止 OkHttp 透明解压
+            if (headerKey.equals("Accept-Encoding", ignoreCase = true)) return@forEach
+            if (headerKey.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
+            runCatching { builder.header(headerKey, headerValue) }
+        }
+        if (!hasUserAgent) builder.header("User-Agent", DEFAULT_IMAGE_UA)
+        return client.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) error("HTTP ${response.code}")
+            var bytes = response.body.bytes()
+            page.transform?.let { transform ->
+                bytes = transform(bytes) ?: bytes
+            }
+            decodePermit.withPermit { decodeTiles(bytes) }
         }
     }
 
@@ -930,15 +958,14 @@ private object ReaderImageCache {
         val fallback = fallbackPage(payload, index)
         val resolver = payload.resolveImage ?: return fallback
         return withContext(Dispatchers.IO) {
-            try {
-                resolver(index)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                null
-            }
+            resolver(index)
         } ?: fallback
     }
+
+    private const val MAX_IMAGE_RETRIES = 5
+    private const val DEFAULT_IMAGE_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36"
 }
 
 /**
@@ -997,15 +1024,18 @@ private fun ComicReaderRoute(
         }
         loading = true
         error = null
-        runCatching {
-            withContext(Dispatchers.IO) { request.source.content(request.item.id, chapter.id) }
-        }.onSuccess {
-            payload = it
-        }.onFailure {
-            error = it.message ?: it.javaClass.simpleName
+        try {
+            payload = withContext(Dispatchers.IO) {
+                request.source.content(request.item.id, chapter.id)
+            }
+            loading = false
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            error = t.message ?: t.javaClass.simpleName
             payload = ContentPayload.Empty
+            loading = false
         }
-        loading = false
     }
 
     ComicReaderScreen(

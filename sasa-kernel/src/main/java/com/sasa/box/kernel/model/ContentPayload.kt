@@ -18,6 +18,11 @@ data class ImagePage(
     val headers: Map<String, String> = emptyMap(),
     /** 对下载到的原始字节做变换（例如 AES 解密），返回处理后的图片字节 */
     val transform: (suspend (ByteArray) -> ByteArray?)? = null,
+    /**
+     * 图片下载/解密失败时的重试回调（对应 Venera 的 onLoadFailed）：
+     * 返回新的页面配置后由阅读器重新请求，多次失败会沿链继续调用。
+     */
+    val onLoadFailed: (suspend () -> ImagePage?)? = null,
 )
 
 sealed class ContentPayload {

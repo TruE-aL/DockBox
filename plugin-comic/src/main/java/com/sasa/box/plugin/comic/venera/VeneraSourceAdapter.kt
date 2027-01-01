@@ -110,14 +110,7 @@ class VeneraSourceAdapter(
         cachedDetail = detail
         MediaDetail(
             item = detail.comic.toMediaItem(),
-            chapters = detail.chapters.mapIndexed { index, chapter ->
-                Chapter(
-                    id = chapter.id,
-                    title = chapter.title,
-                    order = index,
-                    group = chapter.group,
-                )
-            },
+            chapters = toChapters(detail),
             chaptersReversed = false,
             metadata = buildMap {
                 detail.tagMap.forEach { (namespace, values) ->
@@ -134,27 +127,52 @@ class VeneraSourceAdapter(
             ?: logged("章节") { engine.loadDetail(itemId) }
         cachedDetailId = itemId
         cachedDetail = detail
-        detail.chapters.mapIndexed { index, chapter ->
-            Chapter(
-                id = chapter.id,
-                title = chapter.title,
-                order = index,
-                group = chapter.group,
-            )
+        toChapters(detail)
+    }
+
+    /**
+     * Venera 允许单章/画廊型源不返回 chapters（仅提供 loadEp + maxPage/thumbnails，
+     * 如 ehentai、hitomi、nhentai 等）。这类源由 Venera 阅读器直接以 epId=null 调用 loadEp；
+     * 这里合成一个入口章节，保证 UI 能进入阅读。
+     */
+    private fun toChapters(detail: VeneraDetail): List<Chapter> {
+        if (detail.chapters.isNotEmpty()) {
+            return detail.chapters.mapIndexed { index, chapter ->
+                Chapter(
+                    id = chapter.id,
+                    title = chapter.title,
+                    order = index,
+                    group = chapter.group,
+                )
+            }
         }
+        return listOf(
+            Chapter(
+                id = SINGLE_CHAPTER_ID,
+                title = "阅读全部",
+                order = 0,
+                group = null,
+            ),
+        )
     }
 
     override suspend fun content(itemId: String, chapterId: String): ContentPayload =
         withContext(Dispatchers.IO) {
-            val pages = logged("章节图片") { engine.loadPages(itemId, chapterId) }
+            // 单章源：loadEp 要收到 null（与 Venera 一致），图片回调里的 eid 用 "0"
+            val pageEpId: String? = chapterId.takeUnless { it == SINGLE_CHAPTER_ID }
+            val imageEpId = pageEpId ?: "0"
+            val pages = logged("章节图片") { engine.loadPages(itemId, pageEpId) }
             if (pages.urls.isEmpty() && pages.keys.isEmpty()) {
                 return@withContext ContentPayload.Images(emptyList())
             }
             if (!pages.hasImageLoader) {
+                val filtered = filterImages(pages.urls)
+                val headersList = filtered.map { url -> imageHeadersFor(url, emptyMap()) }
                 ContentPayload.Images(
-                    urls = filterImages(pages.urls),
+                    urls = filtered,
                     headers = emptyMap(),
                     needProxy = false,
+                    imageHeaders = headersList,
                 )
             } else {
                 val keys = if (pages.keys.size == pages.urls.size && pages.keys.any { it.isNotEmpty() }) {
@@ -164,6 +182,42 @@ class VeneraSourceAdapter(
                 }
                 val fallbackUrls = pages.urls
                 val resolvedCache = ConcurrentHashMap<String, VeneraResolvedImage>()
+
+                fun buildPage(resolved: VeneraResolvedImage, rawKey: String): ImagePage {
+                    val resolvedUrl = normalizeImageUrl(resolved.url)
+                    val transform: (suspend (ByteArray) -> ByteArray?)? =
+                        if (resolved.hasTransform || !resolved.modifyImage.isNullOrBlank()) {
+                            { bytes ->
+                                engine.applyImageTransform(
+                                    imageKey = rawKey,
+                                    bytes = bytes,
+                                    applyOnResponse = resolved.hasTransform,
+                                    modifyImageScript = resolved.modifyImage,
+                                )
+                            }
+                        } else {
+                            null
+                        }
+                    val fallback: (suspend () -> ImagePage?)? =
+                        if (resolved.hasFallback) {
+                            val retry: suspend () -> ImagePage? = {
+                                val next = logged("图片重试") {
+                                    engine.resolveImageFallback(itemId, imageEpId, rawKey)
+                                }
+                                buildPage(next, rawKey)
+                            }
+                            retry
+                        } else {
+                            null
+                        }
+                    return ImagePage(
+                        url = resolvedUrl,
+                        headers = imageHeadersFor(resolvedUrl, resolved.headers),
+                        transform = transform,
+                        onLoadFailed = fallback,
+                    )
+                }
+
                 val resolve: suspend (Int) -> ImagePage? = { index ->
                     val rawKey = keys.getOrNull(index) ?: fallbackUrls.getOrNull(index)
                     if (rawKey.isNullOrEmpty()) {
@@ -171,28 +225,11 @@ class VeneraSourceAdapter(
                     } else {
                         val resolved = resolvedCache[rawKey]
                             ?: logged("图片配置") {
-                                engine.resolveImage(itemId, chapterId, rawKey)
+                                engine.resolveImage(itemId, imageEpId, rawKey)
                             }.also {
                                 resolvedCache[rawKey] = it
                             }
-                        val transform: (suspend (ByteArray) -> ByteArray?)? =
-                            if (resolved.hasTransform || !resolved.modifyImage.isNullOrBlank()) {
-                                { bytes ->
-                                    engine.applyImageTransform(
-                                        imageKey = rawKey,
-                                        bytes = bytes,
-                                        applyOnResponse = resolved.hasTransform,
-                                        modifyImageScript = resolved.modifyImage,
-                                    )
-                                }
-                            } else {
-                                null
-                            }
-                        ImagePage(
-                            url = resolved.url,
-                            headers = resolved.headers,
-                            transform = transform,
-                        )
+                        buildPage(resolved, rawKey)
                     }
                 }
                 ContentPayload.Images(
@@ -203,6 +240,24 @@ class VeneraSourceAdapter(
                 )
             }
         }
+
+    private fun normalizeImageUrl(url: String): String = when {
+        url.startsWith("//") -> "https:$url"
+        else -> url
+    }
+
+    private fun imageHeadersFor(url: String, base: Map<String, String>): Map<String, String> {
+        val headers = LinkedHashMap<String, String>()
+        base.forEach { (key, value) ->
+            if (!key.equals("Accept-Encoding", ignoreCase = true)) {
+                headers[key] = value
+            }
+        }
+        if (headers.keys.none { it.equals("Cookie", ignoreCase = true) }) {
+            engine.cookieHeader(url)?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
+        }
+        return headers
+    }
 
     /** 执行引擎调用：失败时记录日志并把真实错误抛给 UI，而不是伪装成「没有内容」。 */
     private inline fun <T> logged(what: String, block: () -> T): T =
@@ -306,5 +361,9 @@ class VeneraSourceAdapter(
             }
         }
         return result
+    }
+
+    private companion object {
+        const val SINGLE_CHAPTER_ID = "__dockbox_single_chapter__"
     }
 }

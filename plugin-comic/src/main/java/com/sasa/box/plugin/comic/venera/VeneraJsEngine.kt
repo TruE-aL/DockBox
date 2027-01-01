@@ -24,6 +24,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Comment
+import org.jsoup.nodes.DataNode
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
@@ -252,6 +253,7 @@ data class VeneraResolvedImage(
     val headers: Map<String, String>,
     val hasTransform: Boolean,
     val modifyImage: String? = null,
+    val hasFallback: Boolean = false,
 )
 
 data class VeneraPageResult(
@@ -281,8 +283,28 @@ class VeneraJsEngine(
         filesDir?.let { File(File(it, "venera-cookies").apply { mkdirs() }, "$safeKey.json") },
     )
 
+    /** 单源引擎单线程执行，用 ThreadLocal 传递本次请求手写的 Cookie 给网络拦截器 */
+    private val manualCookie = ThreadLocal<String?>()
+    private val manualCookieHost = ThreadLocal<String?>()
+
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieJar)
+        .addNetworkInterceptor { chain ->
+            // 源脚本手写的 Cookie 与持久 CookieJar 合并（与 Venera 的 CookieManagerSql 行为一致），
+            // 只在原始 host 上生效，重定向到其他域名时不泄漏。
+            val manual = manualCookie.get()
+            val host = manualCookieHost.get()
+            val request = chain.request()
+            if (manual.isNullOrBlank() ||
+                (host != null && !request.url.host.equals(host, ignoreCase = true))
+            ) {
+                chain.proceed(request)
+            } else {
+                val existing = request.header("Cookie")
+                val merged = if (existing.isNullOrBlank()) manual else "$manual; $existing"
+                chain.proceed(request.newBuilder().header("Cookie", merged).build())
+            }
+        }
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .callTimeout(2, TimeUnit.MINUTES)
@@ -574,10 +596,12 @@ class VeneraJsEngine(
         )
     }
 
-    fun loadPages(comicId: String, epId: String): VeneraPages = onEngine {
+    fun loadPages(comicId: String, epId: String?): VeneraPages = onEngine {
         ensureInit()
         ensureSourceInit()
-        val list = callAsync("__dockboxLoadPages(${jsString(comicId)}, ${jsString(epId)})") as? List<*> ?: emptyList<Any?>()
+        val list = callAsync(
+            "__dockboxLoadPages(${jsString(comicId)}, ${jsNullableString(epId)})",
+        ) as? List<*> ?: emptyList<Any?>()
         val keys = ArrayList<String>(list.size)
         val urls = ArrayList<String>(list.size)
         list.forEach { item ->
@@ -591,19 +615,43 @@ class VeneraJsEngine(
         VeneraPages(keys = keys, urls = urls, hasImageLoader = hasLoader)
     }
 
-    fun resolveImage(comicId: String, epId: String, imageKey: String): VeneraResolvedImage = onEngine {
+    fun resolveImage(comicId: String, epId: String?, imageKey: String): VeneraResolvedImage = onEngine {
         ensureInit()
         ensureSourceInit()
         val map = callAsync(
-            "__dockboxResolveImage(${jsString(comicId)}, ${jsString(epId)}, ${jsString(imageKey)})",
+            "__dockboxResolveImage(${jsString(comicId)}, ${jsNullableString(epId)}, ${jsString(imageKey)})",
         ) as? Map<*, *> ?: return@onEngine VeneraResolvedImage(imageKey, emptyMap(), false)
+        parseResolvedImage(map, imageKey)
+    }
+
+    fun resolveImageFallback(comicId: String, epId: String?, imageKey: String): VeneraResolvedImage = onEngine {
+        ensureInit()
+        ensureSourceInit()
+        val map = callAsync(
+            "__dockboxResolveImageFallback(${jsString(comicId)}, ${jsNullableString(epId)}, ${jsString(imageKey)})",
+        ) as? Map<*, *> ?: return@onEngine VeneraResolvedImage(imageKey, emptyMap(), false)
+        parseResolvedImage(map, imageKey)
+    }
+
+    private fun parseResolvedImage(map: Map<*, *>, fallbackUrl: String): VeneraResolvedImage =
         VeneraResolvedImage(
-            url = map["url"]?.toString()?.takeIf { it.isNotBlank() } ?: imageKey,
+            url = map["url"]?.toString()?.takeIf { it.isNotBlank() } ?: fallbackUrl,
             headers = parseStringMap(map["headers"]),
             hasTransform = map["hasTransform"] == true,
             modifyImage = map["modifyImage"]?.toString()?.takeIf { it.isNotBlank() },
+            hasFallback = map["hasFallback"] == true,
         )
+
+    /** 当前源 CookieJar 对某个 URL 生效的 Cookie 请求头（图片下载等绕过 JS HTTP 桥时使用）。 */
+    fun cookieHeader(url: String): String? {
+        val httpUrl = url.toHttpUrlOrNull() ?: return null
+        val cookies = runCatching { cookieJar.matching(httpUrl) }.getOrNull().orEmpty()
+        if (cookies.isEmpty()) return null
+        return cookies.joinToString("; ") { "${it.name}=${it.value}" }
     }
+
+    private fun jsNullableString(value: String?): String =
+        if (value == null) "null" else jsString(value)
 
     fun applyImageTransform(
         imageKey: String,
@@ -1198,13 +1246,19 @@ class VeneraJsEngine(
         headers.keys
             .filter { it.equals("Accept-Encoding", ignoreCase = true) || it.equals("http_client", ignoreCase = true) }
             .forEach { headers.remove(it) }
+        val manualCookieValue = headers.entries
+            .firstOrNull { it.key.equals("Cookie", ignoreCase = true) }
+            ?.value
+        headers.keys
+            .filter { it.equals("Cookie", ignoreCase = true) }
+            .forEach { headers.remove(it) }
         val contentType = headers.entries.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }?.value
-            ?: headers.entries.firstOrNull { it.key.equals("content-type", ignoreCase = true) }?.value
         val data = message["data"]
         val bytesWanted = message["bytes"] == true
         val body = buildBody(method, data, contentType, headers)
         val response = LinkedHashMap<String, Any?>()
         val responseHeaders = LinkedHashMap<String, String>()
+        val requestUrl = url.toHttpUrlOrNull()
         try {
             val builder = Request.Builder().url(url)
             headers.forEach { (key, value) ->
@@ -1219,19 +1273,28 @@ class VeneraJsEngine(
                 "PATCH" -> builder.patch(body ?: EMPTY_BODY)
                 else -> builder.method(method, body)
             }
-            httpClient.newCall(builder.build()).execute().use { result ->
-                val bytes = result.body.bytes()
-                result.headers.names().forEach { name ->
-                    responseHeaders[name.lowercase(Locale.ROOT)] =
-                        result.headers.values(name).joinToString(",")
+            if (!manualCookieValue.isNullOrBlank()) {
+                manualCookie.set(manualCookieValue)
+                manualCookieHost.set(requestUrl?.host)
+            }
+            try {
+                httpClient.newCall(builder.build()).execute().use { result ->
+                    val bytes = result.body.bytes()
+                    result.headers.names().forEach { name ->
+                        responseHeaders[name.lowercase(Locale.ROOT)] =
+                            result.headers.values(name).joinToString(",")
+                    }
+                    response["status"] = result.code
+                    response["headers"] = responseHeaders
+                    if (bytesWanted) {
+                        response["body"] = bytes
+                    } else {
+                        response["body"] = String(bytes, charsetOf(result.header("Content-Type")))
+                    }
                 }
-                response["status"] = result.code
-                response["headers"] = responseHeaders
-                if (bytesWanted) {
-                    response["body"] = bytes
-                } else {
-                    response["body"] = String(bytes, charsetOf(result.header("Content-Type")))
-                }
+            } finally {
+                manualCookie.remove()
+                manualCookieHost.remove()
             }
         } catch (e: Throwable) {
             response["status"] = 0
@@ -1327,7 +1390,7 @@ class VeneraJsEngine(
                 val element = state.doc.getElementById(id) ?: return null
                 return addElement(state, element)
             }
-            "getText" -> return elementAt(state, message)?.text() ?: ""
+            "getText" -> return elementAt(state, message)?.let(::elementTextContent) ?: ""
             "getAttributes" -> {
                 val element = elementAt(state, message) ?: return emptyMap<String, String>()
                 val map = LinkedHashMap<String, String>()
@@ -1358,6 +1421,8 @@ class VeneraJsEngine(
             "getParent" -> {
                 val element = elementAt(state, message) ?: return null
                 val parent = element.parent() ?: return null
+                // Dart package:html 的 Element.parent 只返回父 Element，<html> 的父节点是 Document 时返回 null
+                if (parent is Document) return null
                 return addElement(state, parent)
             }
             "getClassNames" -> {
@@ -1383,15 +1448,16 @@ class VeneraJsEngine(
             "node_type" -> {
                 val node = nodeAt(state, message) ?: return "unknown"
                 return when (node) {
+                    is Document -> "document"
                     is Element -> "element"
                     is TextNode -> "text"
                     is Comment -> "comment"
-                    is Document -> "document"
                     else -> "unknown"
                 }
             }
             "node_toElement" -> {
-                val node = nodeAt(state, message) as? Element ?: return null
+                val node = nodeAt(state, message)
+                if (node !is Element || node is Document) return null
                 return addElement(state, node)
             }
         }
@@ -1410,9 +1476,28 @@ class VeneraJsEngine(
 
     private fun nodeText(node: Node): String = when (node) {
         is TextNode -> node.wholeText
-        is Element -> node.text()
+        is DataNode -> node.wholeData
         is Comment -> node.data
+        is Element -> elementTextContent(node)
         else -> ""
+    }
+
+    /**
+     * 对应 DOM 的 textContent / Dart package:html 的 Element.text：
+     * 保留原始空白并包含 <script>/<style> 的内容（jsoup 的 Element.text() 会归一化空白且跳过 DataNode，
+     * 会导致大量解析内联 script JSON/变量的 Venera 源失败）。
+     */
+    private fun elementTextContent(element: Element): String {
+        val builder = StringBuilder()
+        fun appendNode(node: Node) {
+            when (node) {
+                is TextNode -> builder.append(node.wholeText)
+                is DataNode -> builder.append(node.wholeData)
+                is Element -> node.childNodes().forEach(::appendNode)
+            }
+        }
+        element.childNodes().forEach(::appendNode)
+        return builder.toString()
     }
 
     private fun addElement(state: HtmlDocumentState, element: Element): Int {

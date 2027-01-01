@@ -109,8 +109,13 @@ dependencies {
     // - zstd-kmp 需要随已安装 APK 分发 native 库，部分真实扩展会直接引用 okhttp3.zstd.Zstd
     // - jsoup 同时供漫画/小说插件使用
     // - androidx.preference 依赖宿主资源表，不能放进无资源的 DEX 插件
+    // - kotlinx-serialization：lifecycle-viewmodel-compose 会传递带入旧版 core（1.7.x），
+    //   而真实 Mihon 扩展用较新的编译器插件生成 serializer；父加载器优先加载宿主里的旧版 core
+    //   会触发 GeneratedSerializer.typeParametersSerializers() 的 AbstractMethodError。
+    //   这里显式对齐 plugin-comic 的版本，保证宿主/插件/扩展看到同一份 core + json。
     // - QuickJS native 库不能从可写数据目录 dlopen，只能随已安装 APK 分发；
-    //   漫画插件专属的 rxjava / serialization / brotli/logging 等已移到 plugin-comic 自身
+    //   漫画插件专属的 rxjava / brotli/logging 等已移到 plugin-comic 自身
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp.zstd)
     implementation(libs.jsoup)
     implementation(libs.androidx.preference)

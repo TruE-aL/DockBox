@@ -5,6 +5,10 @@
 # 漫画插件（外部 DEX）依赖宿主 classloader 提供的 androidx.preference
 -keep class androidx.preference.** { *; }
 
+# Mihon 扩展的 kotlinx.serialization serializer 通过父 classloader 使用宿主的序列化运行时
+-keep class kotlinx.serialization.** { *; }
+-dontwarn kotlinx.serialization.**
+
 # Mihon 扩展通过父 classloader 使用宿主提供的 zstd 解压支持
 -keep class okhttp3.zstd.** { *; }
 -keep class com.squareup.zstd.** { *; }
