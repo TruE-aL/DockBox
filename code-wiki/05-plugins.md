@@ -1,0 +1,272 @@
+# 05 · 内容插件
+
+本文覆盖四个内容主插件与两个测试插件：
+
+| 模块 | 插件 id | 类型 | 形态 | 内容类型 | 引擎 |
+|---|---|---|---|---|---|
+| `plugin-comic` | `host.comic` | HOST | 外部 `.sasap`（DEX） | `COMIC` | `dex` |
+| `plugin-novel` | `host.novel` | HOST | 内置（library，编译进 app） | `NOVEL` | `builtin` |
+| `plugin-video-zero` | `host.video` | HOST | 内置（library，编译进 app） | `VIDEO` | `builtin` |
+| `plugin-test-filter` | `addon.video.testfilter` | ADDON | 预置外部 DEX（打包进 assets） | —（挂 `host.comic/content.filter`） | `dex` |
+| `plugin-test-host` | `host.test` | HOST | 预置外部 DEX（打包进 assets） | `MUSIC` | `dex` |
+
+---
+
+## 5.1 漫画主插件 `plugin-comic`（host.comic）
+
+### 5.1.1 模块与清单
+
+- 模块类型：`com.android.application`，`namespace/applicationId = com.sasa.box.plugin.comic`，代码仅编译为 DEX，不装到系统。
+- `plugin.json` 与 `ComicHostPlugin.manifest` 一致：`id=host.comic`、`version=1.3.0`、`kind=HOST`、`contentType=COMIC`、`engine=dex`、`entryClass=com.sasa.box.plugin.comic.ComicHostPlugin`、`minKernel=1.0.0`。
+- 依赖：`compileOnly(project(":sasa-kernel"))`（或 `sasaKernelFromRepo=true` 时 `compileOnly("com.sasa.box:sasa-kernel:<ver>")`）以及 `compileOnly` 的协程、OkHttp、Jsoup、RxJava、kotlinx-serialization、androidx.preference（宿主 classloader 已提供这些库）。
+- `packageSasap` 任务：`Zip` 打包 `outputs/apk/debug/*.apk` 重命名为 `plugin.apk`，加上 `plugin.json`，产出 `plugin-comic/build/outputs/sasap/plugin-comic.sasap`。
+
+### 5.1.2 `ComicHostPlugin`
+
+```kotlin
+class ComicHostPlugin : HostPlugin {
+    override val manifest = PluginManifest(
+        id = "host.comic", name = "漫画", version = "1.3.0",
+        kind = PluginKind.HOST, contentType = ContentType.COMIC,
+        engine = "dex", entryClass = "...ComicHostPlugin", minKernel = "1.0.0",
+        extensionPoints = StandardExtensions.ALL,   // 声明全部 7 个标准扩展点
+    )
+
+    override fun onInstall(context: PluginContext) {
+        MihonInjektHolder.install(context.androidContext())
+        val sourceRoot = File(context.cacheDir(), "mihon-sources")
+        val loader = MihonSourceLoader(sourceRoot.absolutePath, context)
+        factories = listOf(MihonSourceFactory(loader))
+        factories.forEach { context.registerSourceFactory(it) }
+    }
+    override fun onUninstall() { mihonLoader?.closeAll(); factories = emptyList() }
+    fun loadedMihonSources(): List<ContentSource>
+}
+```
+
+注意：
+- 入口类**无参构造**，由 `DexPluginLoader` 反射实例化；依赖通过 `onInstall` 注入。
+- 注释提到支持 Legado 漫画源，但当前源码**只注册了 `MihonSourceFactory`（engine = `mihon`）**，Legado 漫画源未实现。
+- 声明 `StandardExtensions.ALL` 后，子插件可以挂翻译/图片增强/内容过滤等扩展点；当前实际被消费的是 `content.filter`。
+
+### 5.1.3 `MihonSourceLoader`：零格式转换加载 Mihon 源 APK
+
+流程（`ComicHostPlugin.kt`）：
+
+1. 校验 APK 存在，`setReadOnly()`。
+2. 创建独立优化目录 `sourceRoot/dexopt/<apkName>`。
+3. `DexClassLoader(apkFile, optDir, null, hostClassLoader)`，其中 `hostClassLoader` 来自 `MihonSourceFactory::class.java.classLoader`（漫画插件的 classloader，包含 `eu.kanade.tachiyomi.*` 兼容层）。
+4. `dexClassNames(apk)`：用 `ZipFile` 读取所有 `classes\d*\.dex`，由 `DexStrings.classDescriptors()` 解析 dex 头部 `string_ids_size/off`，扫描字符串表取出 `L...;` 类型描述符转为类名（不引入 dexlib2，避免体积）。
+5. 逐类 `cl.loadClass(name)`（失败忽略），然后：
+   - **新式扩展（extensions-lib 1.6+）**：找非接口/非抽象且实现 `eu.kanade.tachiyomi.source.SourceFactory` 的类，无参实例化并调用 `createSources()`；
+   - 若上面没产出源，则回退**旧式扩展**：找非接口/非抽象且实现 `Source` 的类，无参实例化。
+6. `addSource(instance)`：按 `instance.id` 去重，`loaded["<apkName>:<id>"] = cl to instance`，包一层 `MihonSourceAdapter`。
+7. `loadedSources()` 返回已加载源的适配器列表；`closeAll()` 清空缓存。
+
+兼容性要点：
+- 源 APK 中 `: HttpSource()`、`SManga`/`SChapter` 等父类型通过父 classloader 解析到本插件重建的兼容层。
+- 若 `SourceFactory` 类构造/调用异常，会记录日志并继续尝试其他类。
+
+### 5.1.4 `MihonSourceAdapter`：`Source` → 内核 `ContentSource`
+
+| 属性/方法 | 实现 |
+|---|---|
+| `id` | `"mihon:${source.id}"` |
+| `name` | `source.name` |
+| `contentType` | `COMIC` |
+| `capabilities` | `HOME`、`SEARCH`、`DETAIL`、`CHAPTERS`、`CONTENT`；`source.supportsLatest == true` 时增加 `CATEGORY` |
+| `meta` | `SourceMeta(engine="mihon", iconUrl, lang, group=lang, extra={mihonId, supportsLatest})` |
+| `home()` | `source.getPopularManga(1)` → `MediaItem` 列表（整体 `runCatching`，异常返回空） |
+| `category(categoryId, page, filter)` | `categoryId == "latest"` 走 `getLatestUpdates(page)`，否则 `getPopularManga(page)`；映射 `hasNextPage` |
+| `search(query, page)` | `getSearchManga(page, query, FilterList())` |
+| `detail(itemId)` | 以 `SManga.create().apply { url = itemId; title = itemId }` 为桩，调用 `getMangaUpdate(stub, emptyList(), true, false)`；`chapters` 留空（由 `chapters()` 单独拉取）；`metadata` 写入作者/画师/类型/状态（中文状态映射） |
+| `chapters(itemId)` | `getMangaUpdate(stub, emptyList(), false, true).chapters()`；`Chapter(id = ch.url, title = ch.name, order = index, group = scanlator, extra={chapterNumber, dateUpload, scanlator})` |
+| `content(itemId, chapterId)` | 用 `SChapter.create().apply { url = chapterId }` 调 `getPageList(stub)`；图片 URL 优先级：`page.imageUrl` → `(source as? HttpSource)?.getImageUrl(page)` → `page.url`；请求头：先 `source.getImageRequest(stub)`，否则反射调用 `HttpSource.imageRequest(page)` 取 `Request.headers`；最后经 `filterImages()` 执行 `host.comic/content.filter` 扩展点，返回 `ContentPayload.Images(urls, headers, needProxy = headers.isNotEmpty())` |
+| `close()` | 空实现（网络资源由共享 client 管理） |
+| 模型转换 | `SManga.toMediaItem()`：`id=url`、`title`、`cover=thumbnail_url`、`subtitle=author`、`description`、`tags=genres`（为空时解析 `genre`）、`extra={status}`、`sourceId=id` |
+
+`filterImages(urls)`（`MihonSourceAdapter.kt`）：
+- `pluginContext == null` 时直接返回原列表；
+- 查询 `hostId="host.comic"`、扩展点 `content.filter`、契约 `StandardExtensions.ContentFilter` 的所有实现；
+- 按绑定顺序依次调用 `filter(filterImages(result))`，单个插件异常时 `runCatching` 记录日志并保留当前结果；
+- 完成后日志记录「内容过滤完成：N -> M 张图片」。
+
+### 5.1.5 Mihon 兼容层（`plugin-comic/src/main/java/eu/kanade/tachiyomi/` 与 `uy/kohesive/injekt/`）
+
+重建包名与类名，让 Mihon 源 APK **零修改**运行。核心文件：
+
+| 文件 | 内容 |
+|---|---|
+| `source/Source.kt` | `Source` 接口（`id/name/lang/language/iconUrl/supportsLatest`、`getFilterList`、suspend 方法 `getPopularManga/getLatestUpdates/getSearchManga/getMangaDetails/getChapterList/getMangaUpdate/getPageList/getImageRequest`，以及旧版 `fetch*` Observable 方法默认抛 `UnsupportedOperationException`）；`CatalogueSource`（默认实现委托 `fetch*().awaitSingle()`，并 `supervisorScope` 并行取详情与章节）；`SourceFactory { createSources() }`；`ResolvableSource` |
+| `source/online/HttpSource.kt` | 抽象基类，`network: NetworkHelper`、`baseUrl`、`id`（MD5 生成）、`headers`、`client`；旧式 `*Request`/`*Parse`（`protected open`，默认抛 `UnsupportedOperationException`）通过 `client.newCall(...).asObservableSuccess().map { parse(response) }` 串起；`getImageUrl(page)`、`getImage(page, existingSize)`、`getImageRequest` 等辅助；`SChapter/SManga.setUrlWithoutDomain` 扩展 |
+| `source/online/ParsedHttpSource.kt` | 解析型 HttpSource 抽象 |
+| `source/model/Models.kt` | `SManga`、`SChapter` 为**接口**（`create()` 返回 `SMangaImpl`/`SChapterImpl`），字段对齐 Mihon extensions-lib 1.6/1.7 并保留 0.21.x 属性默认值；`Page`、`MangasPage`、`ChaptersPage`、`PagesPage`、`Filter<T>`、`FilterList`、`SMangaUpdate` 等 |
+| `network/NetworkHelper.kt` | 共享 OkHttpClient：CookieJar、默认 UA、Cloudflare/UA 拦截器、日志等 |
+| `network/OkHttpExtensions.kt` / `Requests.kt` / `ProgressListener.kt` / `HttpException.kt` | `awaitSingle()`、`awaitSuccess()`、`GET/POST` 构造、下载进度、异常类型 |
+| `network/interceptor/*.kt` | `CloudflareInterceptor`、`NetworkInterceptors`、`UserAgentInterceptor` |
+| `source/ConfigurableSource.kt` / `UnmeteredSource.kt` | 扩展常用可选接口 |
+| `util/JsoupExtensions.kt` | Jsoup 扩展辅助 |
+| `AppInfo.kt` | `AppInfo.versionName="1.0.0"` / `versionCode=1` |
+| `uy/kohesive/injekt/Injekt.kt` + `api/InjektApi.kt` | `MihonInjektHolder` 保存宿主 `ApplicationContext` 与宽松 `Json`；`Injekt` scope 提供扩展所需的 `Injekt.get<Application>()` / `get<Json>()` 等绑定 |
+
+二进制兼容红线（改动时必须保持）：
+1. `*Request` / `*Parse` 的参数类型必须是 `okhttp3.Request` / `okhttp3.Response`（不能换成 `Any`）。
+2. `SManga` 与 `SChapter` 是彼此独立的接口（不能改成谁继承谁），属性名/嵌套类型与 Mihon 一致。
+3. 加载源 APK 的 `DexClassLoader` 父加载器必须是能解析兼容层的 classloader。
+
+测试：
+- `MihonSourceValidationTest.kt`（3 个用例）：端到端跑 home/search/detail/chapters/pages；验证 `HttpSource` 位于规范包 `eu.kanade.tachiyomi.source.online`；验证二进制兼容红线（`*Parse` 参数为 okhttp Response、`SManga`/`SChapter` 独立等）。
+- `MihonSourceAdapterFilterTest.kt`（2 个用例）：用假源与假 `PluginContext` 验证 `content()` 会调用 `content.filter`、过滤 `banner` 图片并记录日志（2 -> 1）。
+
+---
+
+## 5.2 小说主插件 `plugin-novel`（host.novel）
+
+### 5.2.1 模块与清单
+
+- `com.android.library`，编译进主 App。依赖：`implementation(project(":sasa-kernel"))`、协程、Gson、Jsoup、OkHttp。
+- `NovelHostPlugin`：`id=host.novel`、`version=1.0.0`、`kind=HOST`、`contentType=NOVEL`、`engine=builtin`、`extensionPoints = StandardExtensions.ALL`。
+- `onInstall`：创建 `LegadoSourceFactory(context)` 并 `context.registerSourceFactory(factory)`。
+
+### 5.2.2 `LegadoSourceFactory`（engine = `legado`）
+
+- `create(config)`：`createAll(config.raw).firstOrNull()`。
+- `createAll(raw)`（IO 线程）：
+  1. `resolveText(raw)`：若以 `http://`/`https://` 开头则 `context.http().get(url)`，否则视为原始文本；
+  2. `JsonParser.parseString(text)` 解析，接受三种形态：JSON 数组、`{ "bookSources": [...] }`、单个对象；
+  3. 每项 `LegadoBookSource.parse(...)`，过滤 `enabled == true` 且 `searchUrl` 非空；
+  4. 生成 `LegadoNovelSource(bookSource, context)`。
+
+`LegadoBookSource` 解析字段：
+- 名称：`bookSourceName` 或 `name` 或「未命名书源」；地址：`bookSourceUrl` 或 `sourceUrl`。
+- `header`：支持对象或 JSON 字符串两种形式，转 `Map<String,String>`。
+- 四套规则集 `LegadoRuleSet`（对象映射）：`ruleSearch`、`ruleBookInfo`、`ruleToc`、`ruleContent`。
+- `enabled` 默认 true。
+
+### 5.2.3 `LegadoNovelSource`（`ContentSource`）
+
+- `id = "legado:" + stableId(baseUrl + name)`（小写 hash 的十六进制字符串）；`contentType = NOVEL`。
+- `capabilities`：`SEARCH`、`DETAIL`、`CHAPTERS`、`CONTENT`，若 `exploreUrl` 非空再加 `HOME`。
+- `meta`：`author="Legado"`、`engine="legado"`、`group="小说"`、`extra={baseUrl}`。
+
+| 方法 | 规则与行为 |
+|---|---|
+| `home()` | 解析 `exploreUrl`（按 `\n , ;` 分行；`名称::URL` 或直接 URL）取第一项，`fetchList(url, 1)` 用 `searchRule` 抽取列表 |
+| `search(query, page)` | `buildRequest(searchUrl, query, page)`：模板按第一个逗号拆成「URL + 可选 JSON 选项」；URL 变量替换 `{{key}}`/`{{searchKey}}`/`{{page}}`/`{{searchPage}}`/`{{baseUrl}}`；选项支持 `method`（GET/POST）、`body`、`headers`；POST 以 `application/x-www-form-urlencoded` 发送；Jsoup 解析后按 `searchRule` 的 `bookList`（默认 `body`）选择元素，抽 `name`/`bookUrl`/`coverUrl`/`author`/`intro`/`kind`；`hasMore = items.isNotEmpty()` |
+| `detail(itemId)` | 请求 `itemId` 页面，用 `infoRule` 抽 `name`/`coverUrl`/`author`/`intro`/`kind`，`metadata` 写入作者/类型/最新；章节不在此处返回 |
+| `chapters(itemId)` | 用 `tocRule`：如 `tocUrl` 与 itemId 不同则再抓目录页；`chapterList` 选择元素后抽 `chapterName`/`chapterUrl`，生成 `Chapter(id=url, title=name, order=index, extra={baseUrl})` |
+| `content(itemId, chapterId)` | 请求章节页，用 `contentRule["content"]` 抽取 HTML，返回 `ContentPayload.Text(content=html, isHtml=true)` |
+
+### 5.2.4 `LegadoRuleEngine` 规则子集
+
+- `select(doc/element, rule)`：去掉 `##` 之后的正则替换部分；按 `@` 拆 token；忽略 `text` 等提取 token 与 `@js:` token；`normalizeSelector` 处理 `@css:`、`class.xxx → .xxx`、`id.xxx → #xxx`、`tag.xxx → xxx`。
+- `extract(root, rawRule, baseUrl)`：
+  - 规则按 `##` 拆为 `选择器 ## 正则 [## 替换文本]`，抽取后做 `Regex.replace`；
+  - 抽取器 `extractOnce`：`@js:` 规则**直接返回空字符串（不执行脚本）**；token 支持 `tag./class./id./` CSS 选择器、提取键 `text/ownText/html/outerHtml/href/src/content/title/value`；相对链接用 `absUrl`。
+- 设计取舍（见源码注释与测试）：覆盖常见 CSS + 正则规则，**刻意不执行 `@js` 规则**，避免执行不可信脚本；不支持 `@js` 的源可能取不到内容。
+
+### 5.2.5 测试（`LegadoSourceValidationTest.kt`，6 个用例）
+
+- 导入真实形态 CSS 规则书源并跑通全链路（搜索→详情→目录→正文）；
+- `home()` 使用 `exploreUrl` 且列表复用搜索规则；
+- 支持远程订阅 URL 作为 raw 输入；
+- 过滤 `enabled=false` 和缺少 `searchUrl` 的书源；
+- 畸形订阅 JSON 返回空列表而不抛异常；
+- 断言 `@js` 规则不被执行。
+
+---
+
+## 5.3 影视主插件 `plugin-video-zero`（host.video）
+
+### 5.3.1 模块与清单
+
+- `com.android.library`，编译进主 App。依赖：`:sasa-kernel`、`:runtime-python-api`、协程、Gson、OkHttp。
+- `VideoHostPlugin`：`id=host.video`、`version=0.1.0`、`kind=HOST`、`contentType=VIDEO`、`engine=builtin`、`extensionPoints = StandardExtensions.ALL`。
+- `onInstall(context)`：
+  - `context.runtime(PythonRuntimeService.RUNTIME_ID) as? PythonRuntimeService ?: error("缺少内置 Python 运行时服务：python")`；
+  - 创建 `ZeroSourceFactory(runtime, http)` 并 `context.registerSourceFactory(sourceFactory)`。
+- `onEnable`/`onDisable`：只记日志（启动 Python 是重量级操作，首次导入源时惰性启动）。
+- `onUninstall`：`runCatching { pythonRuntime?.clear() }`、清空工厂，不关闭宿主运行时服务。
+- 提供 UI/调试辅助方法：
+  - `selfCheck(): String`：调用 `runtime.start()` 并输出 Python 版本、端口、pyc/cache 目录、`t4_api`、`runtime.selfCheck()` 与最近 20 条 Python 日志。
+  - `loadSource(key, ext?)`：确保 `runtime.start()` 成功 → `loadSpider` → `setRecentPyKey` → 注册到 factory。
+
+### 5.3.2 `ZeroSourceFactory`（engine = `hipy`）
+
+- `create(config)`：`key = config.extra["key"] ?: config.key`；`runtime.loadSpider(key)`（失败返回 null）；`setRecentPyKey(key)`；显示名 `loaded.data ?: config.name ?: key`；返回 `ZeroSource`。
+- `createAll(raw)`（IO 线程）：
+  - raw 以 `[` 开头：解析 JSON 数组 `[{key,name}]`；否则按换行分隔，忽略空行与 `#` 注释，每行 `key to key`。
+  - 空条目返回空列表。
+  - `runtime.start()`，失败抛 `IllegalStateException("Python 运行时启动失败：...")`（由上层展示给用户）。
+  - 对每个 `(key, name)`：`runtime.loadSpider(key)`，失败抛 `check` 异常「加载源失败（key）」；`setRecentPyKey`；记录显示名；生成 `ZeroSource`。
+- `register(key, name)` / `clear()`：维护 `discovered` 映射。
+
+### 5.3.3 `ZeroSource`：CatVod 协议 ↔ 内核模型
+
+- `id = key`、`name = displayName`、`contentType = VIDEO`。
+- `capabilities = HOME, CATEGORY, SEARCH, DETAIL, CHAPTERS, CONTENT`。
+- `meta = SourceMeta(engine="hipy", extra={key, t4_api=runtime.t4Api() ?: ""})`。
+
+所有方法都通过 `runtime.invoke(key, method, ...args)` 调 Python 侧 Spider，再解析其返回的 CatVod JSON：
+
+| 内核方法 | 调用 Python | 参数 | 解析要点 |
+|---|---|---|---|
+| `home()` | `homeContent` | `false` | `list[]` → `MediaItem` |
+| `category(categoryId, page, filter)` | `categoryContent` | `categoryId, page.toString(), filter.isNotEmpty(), filter` | `list/page/pagecount`，`hasMore = page < pagecount` |
+| `search(query, page)` | `searchContent` | `query, false, page.toString()` | 同上分页解析 |
+| `detail(itemId)` | `detailContent` | `listOf(itemId)` | `list[0]` → `MediaDetail(item, chapters, metadata={director, actor, year, area, lang})` |
+| `chapters(itemId)` | — | — | 直接复用 `detail(itemId)?.chapters` |
+| `content(itemId, chapterId)` | `playerContent` | `flag, rawId, null` | `chapterId` 按 `\|` 拆成 `flag\|\|url`；解析 `playerContent` JSON |
+| `filters()` | `homeContent` | `true` | 取 `filters[]`：`key/name/value[{v,n}]`（当前 UI 未直接使用 `filters()`） |
+
+JSON 字段映射（`toMediaItem`）：
+- `id`：`vod_id` 或 `id`；`title`：`vod_name` 或 `name`；
+- `cover`：`vod_pic` 或 `pic`；`subtitle`：`vod_remarks` 或 `remarks`；
+- `description`：`vod_content` 或 `desc`；`tags`：`vod_class` 按 `,` `/` 切分；
+- `extra`：`year=vod_year`、`area=vod_area`、`typeName=type_name`；`sourceId = id`。
+
+章节解析（`parseChapters`）：
+- CatVod 约定：`vod_play_from = "线路1$$$线路2"`；`vod_play_url = "第1集$url1#第2集$url2$$$..."`。
+- 按 `$$$` 拆线路、按 `#` 拆剧集、每条再按第一个 `$` 拆「标题/URL」。
+- 生成的 `Chapter.id = "$lineName||$url"`、`title = 标题或"第N集"`、`order` 递增、`group = lineName`、`extra={flag, url}`。
+
+播放解析（`parsePlayer`）：
+- 读取 `header` 对象为 headers；`parse`（缺省 0）；`url = playUrl ?: url`。
+- `parse == 1 && url 非空` → `ContentPayload.Web(url, headers)`（需要 WebView 嗅探）。
+- 否则 `ContentPayload.Video(url, headers, line = flag.ifEmpty { null }, needProxy = headers.isNotEmpty())`。
+
+---
+
+## 5.4 测试子插件
+
+### 5.4.1 `plugin-test-filter`（addon.video.testfilter）
+
+- 模块：`com.android.application`，`compileOnly` 内核与协程；构建产物被主 App 的 `copyTestPluginAssets` 复制为 `assets/plugins/addon.video.testfilter/plugin.apk`，并动态生成 `plugin.json`。
+- 清单（`TestFilterPlugin.manifest` 与构建脚本生成的 `plugin.json` 一致）：
+  - `id = addon.video.testfilter`、`version = 1.0.0`、`kind = ADDON`；
+  - `parentId = host.comic`、`extensionPointId = content.filter`；
+  - `engine = dex`、`entryClass = com.sasa.box.plugin.testfilter.TestFilterPlugin`。
+- 实现 `AddonPlugin.provide()` 返回 `FilterImpl : StandardExtensions.ContentFilter`：
+  - `filterText`：剔除含「更多精彩请访问 / 本站域名 / 请记住本站」或 `【广告】` 开头的行；
+  - `filterImages`：过滤 URL 含 `/ad/` 或 `banner` 的图片；
+  - `filterPlayUrl`：把 `http://` 升级为 `https://`。
+- 用途：端到端验证「磁盘 dex → `DexClassLoader` → `SasaPlugin` → 内核 `installAll` → 绑定到 `host.comic/content.filter` → `MihonSourceAdapter` 调用」。
+- 已知命名问题：id 含 `video` 但父插件是 `host.comic`，语义不一致（不影响功能）。
+
+### 5.4.2 `plugin-test-host`（host.test）
+
+- 模块：`com.android.application`，`compileOnly` 内核与协程；`plugin.json` 随模块提交，构建时复制到 `assets/plugins/host.test/`；也支持 `:plugin-test-host:packageSasap` 产出 `.sasap`。
+- 清单：`id=host.test`、`name=测试主插件`、`version=1.0.0`、`kind=HOST`、`contentType=MUSIC`、`engine=dex`、`entryClass=com.sasa.box.plugin.testhost.TestHostPlugin`、`minKernel=1.0.0`、`extensionPoints=StandardExtensions.ALL`。
+- 同时实现 `HostPlugin` 与 `HostUiProvider`：
+  - `onInstall` 注册 `TestHostSourceFactory`（engine=`testhost`）；
+  - `TestHostSource`（`id=testhost:sample`，MUSIC，支持 HOME/SEARCH/DETAIL/CHAPTERS/CONTENT）返回示例数据；
+  - `customScreens()` 返回一个 `HostCustomScreen(title="插件页")`，`createView` 构造原生 `LinearLayout`（两个 TextView + 一个计数按钮 + 显示 `pluginContext.pluginDataDir("host.test")`）。
+- 用途：验证外部 DEX 主插件热插拔（安装后侧边栏即时出现新页面，卸载后页面与源一起清理）以及第二层原生 UI 扩展。
+
+---
+
+## 5.5 插件间协作与扩展点现状
+
+- **已实际消费**：`host.comic` 的 `content.filter` ← `addon.video.testfilter`（`MihonSourceAdapter.filterImages`）。
+- **已声明未消费**：`translate`、`image.enhance`、`search.rank`、`downloader`、`payload.post`、`source.adapter`，各 HOST 通过 `StandardExtensions.ALL` 声明，供后续子插件挂载。
+- **插件间通信规则**：只能 `PluginContext.extensionsOf(pluginId, pointId, cls)` 获取契约实现，或 `childrenOf`/`manifestOf` 读元数据；不能持有其他插件实例。
