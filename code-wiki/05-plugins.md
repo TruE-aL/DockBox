@@ -164,6 +164,13 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 
 宿主 `ContentViewerDialog` 通过内核 `HostContentViewProvider` 拿到该原生 View 后全屏嵌入；未提供 Provider 的旧插件仍走宿主通用 `ImagesViewer` 兜底。
 
+### 5.1.8 插件自定义 Dock 与进度上报（可选契约）
+
+- `HostDockProvider.createDockView(context, pluginContext): View?`：返回非空原生 View 时整页替换该 HOST 的默认骨架（发现/搜索/源/设置 + 底栏隐藏）；返回 null 或抛异常回退默认骨架并记录日志。顶栏始终由宿主统一持有。
+- 手势约定：自定义 Dock 内的横向滚动组件（`HorizontalScrollView` / `ViewPager2` / `RecyclerView`）需自行消费横向触摸，避免与宿主顶层横向翻页冲突；`plugin-test-host` 示例包含横向滚动条供真机回归。
+- `HostContentViewCallbacks.onProgress(chapterId, page, total)`：默认空实现，老插件无需改动；新插件在阅读器翻页时上报，宿主写入 `LibraryStore` 的进度/历史，供「聚合」页继续阅读。
+- `PluginManifest.uiHint`（可选）：`accentColor`（`#RRGGBB`/`#AARRGGBB`）、`title`、`icon`，用于顶栏标题与底栏强调色；不升 `apiVersion`。
+
 ---
 
 ## 5.2 小说主插件 `plugin-novel`（host.novel）

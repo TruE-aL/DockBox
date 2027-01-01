@@ -15,9 +15,8 @@
 > 声明自己的扩展点，所以「子插件的子插件」天然成立。
 
 ```
-app ──→ plugin-comic ──→ sasa-kernel
- │                            ↑
- └────────────────────────────┘
+app（宿主） ──→ sasa-kernel（内核）
+外部 HOST / ADDON 插件（.sasap） ──compileOnly──→ sasa-kernel
 ```
 
 | 模块 | 角色 |
@@ -41,6 +40,9 @@ app ──→ plugin-comic ──→ sasa-kernel
 - 入口类必须无参构造，依赖通过 `onInstall(context)` 的 `PluginContext` 获取（如 `context.runtime("python")`）。
 - 内核记录 `Source` / `SourceFactory` 归属：卸载 HOST 时自动注销工厂、移除并 `close()` 名下所有源。
 - HOST 支持可选界面扩展 [HostUiProvider](sasa-kernel/src/main/java/com/sasa/box/kernel/plugin/HostUi.kt)：返回原生 Android `View` 页面，宿主追加到底部导航，避免动态插件与 Compose 运行时 ABI 耦合。
+- HOST 还可实现 `HostDockProvider`：`createDockView()` 返回非空原生 `View` 时整页替换该 HOST 的默认四 Tab 骨架（顶栏仍由宿主统一持有，底栏隐藏）；返回 null 或异常自动回退默认骨架。插件清单可声明可选 `uiHint`（标题 / 强调色）做轻度换肤。
+- 阅读器可通过 `HostContentViewCallbacks.onProgress(chapterId, page, total)` 上报进度，宿主写入本地书架 / 历史 / 进度并在「聚合」页提供继续阅读与跨源聚合搜索。
+- 插件同 id 可原地升级：版本比较防降级、升级前备份旧目录、失败回滚并保留 `plugin-data/<id>` 与源配置；安装前展示确认页（id / 名称 / 版本 / 作者 / 来源 / SHA-256 可选校验），zip 解压限制条目数 / 单文件 / 总大小。
 - 示例插件：`:plugin-test-host`（`host.test`，`contentType=MUSIC`）。构建产物：
   - `plugin-test-host/build/outputs/sasap/plugin-test-host.sasap` 可手动 SAF 导入
   - APK 构建时也会把该示例打进 `assets/plugins/host.test/`，启动即作为外部 DEX 主插件加载，方便验证卸载/重装
@@ -243,7 +245,7 @@ DockBox/
 │       ├── extension/        标准扩展点（含 ContentFilter）
 │       ├── loader/           DexPluginLoader / PluginInstaller
 │       └── SasaKernel.kt     注册中心：拓扑安装、扩展点查询、级联卸载
-├── app/                  宿主：Compose UI + PluginBootstrap（SAF 导入）
+├── app/                  宿主：Compose UI + PluginBootstrap（SAF 导入 / 确认页 / 原地升级）+ LibraryStore（书架历史进度）
 ├── runtime-python/       内置运行时服务：Chaquopy CPython 3.11 + pyc + Python 桥接
 ├── pyramid/              归零box Python 明文重建源码
 ├── plugin-comic/         漫画主插件：Mihon 兼容层 + Venera JS 源 + eu.kanade.tachiyomi.*
@@ -269,7 +271,12 @@ DockBox/
 - ✅ Mihon 源设置偏好持久化 + 网页登录 Cookie 同步（`MihonCookieStore`）
 - ✅ 漫画阅读器迁入 `plugin-comic`：纵向 / 左翻 / 右翻、缩放、点击与音量键翻页、进度条、邻页预加载、章节切换
 - ✅ 小说插件完整 Legado 引擎（Rhino `@js`、JSONPath/XPath/正则、变量、Cookie、多页目录/正文）+ 内置阅读器，外置 `.sasap` 分发
-- ⬜ 真实 Mihon 源 APK / Venera 源 / Legado 书源真机验证
+- ✅ 顶层 Dock 页整页横向跟手翻页（含边缘手势兜底模式）+ 插件 `HostDockProvider` 自定义整页 + `uiHint` 换肤
+- ✅ UI 拆分与 ViewModel 单向数据流（原巨型文件全部 ≤ 500 行）
+- ✅ 插件原地升级（防降级 / 备份回滚 / 保留数据与源配置）
+- ✅ 安全 L0/L1：安装确认页、可选/强制 SHA-256 校验、zip 条目与体积上限
+- ✅ 消费闭环最小集：书架、阅读历史、章节进度持久化、继续阅读、跨源聚合搜索
+- ⬜ 真实 Mihon 源 APK / Venera 源 / Legado 书源真机验证 + instrumented CI（见 `docs/SourceCompatibility.md`）
 - ⬜ 批量导入（父插件 + 子插件一个包）
 - ⬜ 影视主插件真实源验证（CatVod / hipy）
 - ⬜ 音乐（洛雪 ES module）

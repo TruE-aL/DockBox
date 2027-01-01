@@ -568,6 +568,17 @@ Android 15 / SDK 35 真机冷启动无闪退，日志确认完整链路：
 
 > **安全边界**：Legado 书源中的 `@js` / `jsLib` 会在宿主进程内通过 Rhino 执行（`plugin-novel` 外部 DEX）。实现已限制内部类白名单、禁止 `android.*` 与宿主/内核类访问，并限制单次 JS 执行 8 秒；但仍不应把来源不明的书源当作可信输入。
 
+### UI / 安全 / 升级 / 消费闭环改造（2027-01-01，main@d86454b）
+
+- 顶层导航已从 `VerticalPager(userScrollEnabled=false)` + 顶栏下拉/底栏上滑，改为 **`HorizontalPager` 整页横向跟手翻页**（`beyondViewportPageCount=1`、页间距 56dp、松手吸附 `PagerSnapDistance.atMost(1)`）；抽屉仅第一页启用边缘手势；`UiSettings.edgeOnlyPageSwipe` 为「仅左右边缘 24dp 切页」兜底模式。
+- `SasaBoxApp` 使用 `AppViewModel` + `AppUiState` 单向数据流；文件拆分（全部 ≤ 500 行）：`ui/AppDestinations.kt`、`Sidebar.kt`、`AppPanels.kt`、`PluginDashboard.kt`、`HostModule.kt`、`AppComponents.kt`、`AppDialogs.kt`、`AggregatePanel.kt`、`content/HostCommon.kt`、`HostDiscoverTab.kt`、`HostSearchTab.kt`、`HostSourcesTab.kt`、`HostDetail.kt`、`SourceImportDialogs.kt`、`SourceSettingsSections.kt`、`SourceWebLoginDialog.kt`、`ContentViewerPayloads.kt`（原 `HostContent.kt` 已删除）。
+- 新内核契约：`HostDockProvider.createDockView()` 整页自定义 Dock；`HostContentViewCallbacks.onProgress()` 上报进度；`PluginManifest.uiHint`（可选，不升 apiVersion）。`plugin-test-host` 已实现 `HostDockProvider` 示例。
+- 插件数据目录与代码目录分离：`filesDir/plugin-data/<id>`（`AndroidPluginContext.pluginDataDir`，旧布局自动迁移非代码文件）。
+- 插件原地升级：`PluginBootstrap.preparePackage` + `importPreparedPackage`；`PluginInstaller.inspect/backup/restoreBackup`；版本比较防降级、失败回滚旧版并保留数据/源配置；`DexPluginLoader.scan` 跳过 `.staging-*`/`.backup-*` 隐藏目录。
+- 安全 L0/L1：导入前确认页（id/名称/版本/作者/来源/SHA-256 可选校验/风险提示）；`PluginInstaller` 限制包大小 256MB、条目 512、单文件 64MB、总解压 128MB；`importPreparedPackage(requireSha256=true)` 供市场渠道强制校验。
+- 消费闭环：`LibraryStore`（SQLite，三表：`shelf_items` / `history_entries` / `progress_entries`）；`AggregatePanel` 提供聚合搜索（单源失败局部错误）+ 继续阅读 + 书架 + 历史；`ContentDetailDialog` 支持加入/移出书架与 `initialChapterId` 续读；`plugin-comic` 阅读器已接入 `onProgress`。
+- 真实源兼容清单见 `docs/SourceCompatibility.md`；instrumented 冒烟（真机/托管设备）仍待 CI 接入。
+
 ### 🔴 安全事项（最高优先级，仍未处理）
 
 当前使用的 GitHub classic token（**完整值不写在这里**，去 `~/.git-credentials` 或 `~/.config/gh/hosts.yml` 查看）**权限极大**，包含 `admin:org`、`delete_repo`、`workflow`。

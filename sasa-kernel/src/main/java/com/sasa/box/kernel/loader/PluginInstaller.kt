@@ -52,8 +52,8 @@ class PluginInstaller(
                 throw InstallError("plugin.json 超过大小上限")
             }
             zf.getInputStream(entry).use { input ->
-                val bytes = input.readAtMost(MAX_MANIFEST_BYTES + 1)
-                if (bytes.size > MAX_MANIFEST_BYTES) {
+                val bytes = input.readAtMost(MAX_MANIFEST_BYTES + 1L)
+                if (bytes.size.toLong() > MAX_MANIFEST_BYTES) {
                     throw InstallError("plugin.json 超过大小上限")
                 }
                 bytes.toString(Charsets.UTF_8)
@@ -270,6 +270,6 @@ class PluginInstaller(
         const val MAX_ENTRY_COUNT = 512
         const val MAX_ENTRY_BYTES = 64L * 1024 * 1024
         const val MAX_TOTAL_BYTES = 128L * 1024 * 1024
-        private const val MAX_MANIFEST_BYTES = 1024 * 1024
+        private const val MAX_MANIFEST_BYTES = 1024L * 1024L
     }
 }

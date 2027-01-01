@@ -68,7 +68,7 @@ data class ImportOutcome(val success: Boolean, val message: String, val pluginId
 
 | 方法 | 实现 |
 |---|---|
-| `pluginDataDir(id)` | `filesDir/plugins/<sanitize(id)>`（mkdirs） |
+| `pluginDataDir(id)` | `filesDir/plugin-data/<sanitize(id)>`（与插件代码目录分离，升级保留；首次访问会把旧布局 `filesDir/plugins/<id>` 的非代码文件迁移过来） |
 | `cacheDir()` | `appContext.cacheDir` |
 | `log` | `Log.i("DockBox/Plugin", "[id] msg")` |
 | `http()` | OkHttp 实现 `OkHttpPluginHttp`：connect 15s / read 20s / 跟随重定向，强制默认移动 UA |
