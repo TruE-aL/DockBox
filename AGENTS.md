@@ -202,6 +202,24 @@ Chaquopy/CPython 被定性为**宿主编译期内置的运行时服务**，放�
 - 约束：不能用运行时切换第二套 Chaquopy 模块；Python 版本锁 3.11（匹配原版 pyc magic
   `a70d0d0a`），升级 pip 依赖或解释器需要重发 APK。
 
+### 2.9 主插件热插拔与第二层 UI 扩展
+
+- HOST 插件入口必须**无参构造**，依赖统一从 `onInstall(context)` 的 `PluginContext` 获取
+  （例如 `context.runtime("python")` 取内置 Python 运行时），这样同一套代码既可作为
+  内置插件，也可打包成外部 DEX 插件。
+- 内核按插件归属管理资源：`registerSource(source, ownerPluginId)` 记录归属，
+  `uninstall` 时注销该 HOST 的 `SourceFactory` 并移除、`close()` 名下所有源；
+  安装失败回滚同样清理。新增 HOST 时不要绕过 `SourceRepository` 直接写死源引用。
+- `PluginBootstrap` 在外部插件导入成功后调用 `SourceRepository.onHostInstalled(hostId)`
+  恢复该宿主此前保存的源配置；重启时由 `SourceRepository.bind` 统一恢复。
+- 第二层原生 UI：HOST 可选实现 `HostUiProvider`（`sasa-kernel/.../plugin/HostUi.kt`），
+  返回 `HostCustomScreen`（原生 `View` 工厂），宿主在底部导航追加页面并用 `AndroidView` 嵌入。
+  不采用 Compose 契约，避免动态 DEX 插件与宿主 Compose 运行时 ABI 耦合。
+- 示例：`:plugin-test-host` 产出 `host.test`（HOST + 自定义 View 页面）；
+  `:plugin-test-host:packageSasap` 生成可导入的 `.sasap`，APK 也会把它打进 assets 便于真机验证。
+- 限制：Android 无法可靠卸载已加载的 DEX 类，热替换/升级仍建议重建 classloader 或重启进程；
+  随 assets 分发的示例插件卸载后重启会被重新释放。
+
 ---
 
 ## 3. 关键 API 速查

@@ -1,7 +1,10 @@
 package com.sasa.box.kernel
 
 import com.google.gson.JsonParseException
+import com.sasa.box.kernel.model.Capability
+import com.sasa.box.kernel.model.ContentPayload
 import com.sasa.box.kernel.model.ContentType
+import com.sasa.box.kernel.model.PagedResult
 import com.sasa.box.kernel.plugin.AddonPlugin
 import com.sasa.box.kernel.plugin.ExtensionPointDecl
 import com.sasa.box.kernel.plugin.HostPlugin
@@ -10,7 +13,10 @@ import com.sasa.box.kernel.plugin.PluginHttp
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.runtime.RuntimeService
+import com.sasa.box.kernel.source.ContentSource
+import com.sasa.box.kernel.source.SourceConfig
 import com.sasa.box.kernel.source.SourceFactory
+import com.sasa.box.kernel.source.SourceMeta
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -362,6 +368,67 @@ class SasaKernelTest {
     }
 
     @Test
+    fun `host install calls onEnable and uninstall cleans owned sources and factories`() {
+        val context = FakePluginContext()
+        val kernel = SasaKernel(context)
+        context.registerFactory = { factory -> kernel.registerSourceFactory(factory) }
+        val source = CloseTrackingSource("owned.source")
+        val factory = object : SourceFactory {
+            override val engine: String = "fake-engine"
+            override suspend fun create(config: SourceConfig): ContentSource? = source
+            override suspend fun createAll(raw: String): List<ContentSource> = listOf(source)
+        }
+        val host = ResourceHost(
+            manifest("host.owned", kind = PluginKind.HOST, contentType = ContentType.COMIC),
+            factory,
+        )
+
+        val report = kernel.installAll(listOf(host))
+        assertTrue(report.isSuccess)
+        assertTrue(host.enabled)
+        assertNotNull(kernel.sourceFactory("fake-engine"))
+
+        // 模拟 SourceRepository 以 HOST 名义注册源
+        kernel.registerSource(source, "host.owned")
+        assertNotNull(kernel.source("owned.source"))
+
+        assertTrue(kernel.uninstall("host.owned"))
+        assertNull(kernel.sourceFactory("fake-engine"))
+        assertNull(kernel.source("owned.source"))
+        assertTrue(source.closed)
+        assertTrue(host.uninstalled)
+    }
+
+    @Test
+    fun `host onInstall failure rolls back registered factory and sources`() {
+        val context = FakePluginContext()
+        val kernel = SasaKernel(context)
+        context.registerFactory = { factory -> kernel.registerSourceFactory(factory) }
+        val source = CloseTrackingSource("rollback.source")
+        val factory = object : SourceFactory {
+            override val engine: String = "rollback-engine"
+            override suspend fun create(config: SourceConfig): ContentSource? = source
+            override suspend fun createAll(raw: String): List<ContentSource> = listOf(source)
+        }
+        val host = object : HostPlugin {
+            override val manifest = manifest(
+                "host.failing",
+                kind = PluginKind.HOST,
+                contentType = ContentType.COMIC,
+            )
+            override val sourceFactories: List<SourceFactory> = listOf(factory)
+            override fun onInstall(context: PluginContext) {
+                context.registerSourceFactory(factory)
+                error("模拟 HOST onInstall 失败")
+            }
+        }
+
+        val report = kernel.installAll(listOf(host))
+        assertTrue(report.failures.any { it.pluginId == "host.failing" })
+        assertNull(kernel.sourceFactory("rollback-engine"))
+    }
+
+    @Test
     fun `runtime services are registered separately from plugins`() {
         val kernel = kernel()
         val runtime = object : RuntimeService {
@@ -396,6 +463,46 @@ class SasaKernelTest {
         override fun onInstall(context: PluginContext) = Unit
     }
 
+    private class ResourceHost(
+        override val manifest: PluginManifest,
+        private val factory: SourceFactory,
+    ) : HostPlugin {
+        var enabled = false
+        var uninstalled = false
+        override val sourceFactories: List<SourceFactory> get() = listOf(factory)
+
+        override fun onInstall(context: PluginContext) {
+            context.registerSourceFactory(factory)
+        }
+
+        override fun onEnable() {
+            enabled = true
+        }
+
+        override fun onUninstall() {
+            uninstalled = true
+        }
+    }
+
+    private class CloseTrackingSource(
+        override val id: String,
+    ) : ContentSource {
+        var closed = false
+        override val name: String = id
+        override val contentType: ContentType = ContentType.COMIC
+        override val capabilities: Set<Capability> = setOf(Capability.HOME)
+        override val meta: SourceMeta = SourceMeta()
+        override suspend fun home() = emptyList<com.sasa.box.kernel.model.MediaItem>()
+        override suspend fun content(itemId: String, chapterId: String): ContentPayload =
+            ContentPayload.Empty
+        override suspend fun search(query: String, page: Int): PagedResult<com.sasa.box.kernel.model.MediaItem> =
+            PagedResult(emptyList(), page, false)
+
+        override fun close() {
+            closed = true
+        }
+    }
+
     private class FakeAddon(
         override val manifest: PluginManifest,
         private val impl: Any,
@@ -408,7 +515,9 @@ class SasaKernelTest {
         }
     }
 
-    private class FakePluginContext : PluginContext {
+    private class FakePluginContext(
+        var registerFactory: (SourceFactory) -> Unit = {},
+    ) : PluginContext {
         val logs = mutableListOf<Pair<String, String>>()
         private val config = mutableMapOf<String, String>()
 
@@ -424,7 +533,9 @@ class SasaKernelTest {
             if (value == null) config.remove(key) else config[key] = value
         }
 
-        override fun registerSourceFactory(factory: SourceFactory) = Unit
+        override fun registerSourceFactory(factory: SourceFactory) {
+            registerFactory(factory)
+        }
 
         override fun <T : Any> extensionsOf(pluginId: String, pointId: String, cls: Class<T>): List<T> =
             emptyList()

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  测试主插件的最小清单。
+
+  这个 APK 不会被安装到系统，它只是 DockBox 读取代码的容器。
+  真正被加载的是里面的 classes.dex。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:hasCode="true"
+        android:label="DockBox 测试主插件" />
+
+</manifest>

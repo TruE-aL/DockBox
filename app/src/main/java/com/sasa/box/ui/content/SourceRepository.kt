@@ -107,7 +107,7 @@ object SourceRepository {
             }
             if (created.isEmpty()) return@withContext Outcome(false, "没有解析到有效的内容源")
 
-            created.forEach { currentKernel.registerSource(it) }
+            created.forEach { currentKernel.registerSource(it, hostId) }
             val ids = created.map { it.id }.toSet()
             val configDir = File(context.filesDir, "source-configs").apply { mkdirs() }
             val configFile = File(configDir, "${UUID.randomUUID()}.cfg")
@@ -225,24 +225,38 @@ object SourceRepository {
     }
 
     private suspend fun restoreAll() {
-        val currentKernel = kernel ?: return
+        if (kernel == null) return
         val (records, disabled) = loadPrefs()
-        records.forEach { record ->
-            val hostId = record.hostId ?: return@forEach
-            val engine = record.engine ?: return@forEach
-            val configPath = record.configFile ?: return@forEach
-            val factory = factoriesOf(hostId)
-                .firstOrNull { it.engine == engine }
-                ?: return@forEach
-            val configFile = File(configPath)
-            if (!configFile.isFile) return@forEach
-            val raw = runCatching { configFile.readText() }.getOrNull() ?: return@forEach
-            val created = runCatching { factory.createAll(raw) }.getOrNull().orEmpty()
-            created.forEach { source ->
-                if (source.id !in disabled) currentKernel.registerSource(source)
-            }
+        records.forEach { record -> restoreRecord(record, disabled) }
+        _revision.value += 1
+    }
+
+    /**
+     * 外部 HOST 插件安装/导入后，恢复该宿主之前保存的源配置。
+     * 启动时 restoreAll 已覆盖全部宿主；这里用于运行中热安装 HOST 的场景。
+     */
+    suspend fun onHostInstalled(hostId: String) = withContext(Dispatchers.IO) {
+        if (kernel == null) return@withContext
+        val (records, disabled) = loadPrefs()
+        records.filter { it.hostId == hostId }.forEach { record ->
+            restoreRecord(record, disabled)
         }
         _revision.value += 1
+    }
+
+    private suspend fun restoreRecord(record: StoredRecord, disabled: Set<String>) {
+        val currentKernel = kernel ?: return
+        val hostId = record.hostId ?: return
+        val engine = record.engine ?: return
+        val configPath = record.configFile ?: return
+        val factory = factoriesOf(hostId).firstOrNull { it.engine == engine } ?: return
+        val configFile = File(configPath)
+        if (!configFile.isFile) return
+        val raw = runCatching { configFile.readText() }.getOrNull() ?: return
+        val created = runCatching { factory.createAll(raw) }.getOrNull().orEmpty()
+        created.forEach { source ->
+            if (source.id !in disabled) currentKernel.registerSource(source, hostId)
+        }
     }
 
     // ────────────────────────────────────────────────

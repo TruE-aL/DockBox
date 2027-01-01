@@ -33,6 +33,21 @@ app ──→ plugin-comic ──→ sasa-kernel
 
 ---
 
+## 主插件热插拔（HOST）
+
+外部 DEX 插件也可以声明 `kind: HOST`，安装后自动出现在侧边栏，卸载后即时消失：
+
+- 入口类必须无参构造，依赖通过 `onInstall(context)` 的 `PluginContext` 获取（如 `context.runtime("python")`）。
+- 内核记录 `Source` / `SourceFactory` 归属：卸载 HOST 时自动注销工厂、移除并 `close()` 名下所有源。
+- HOST 支持可选界面扩展 [HostUiProvider](sasa-kernel/src/main/java/com/sasa/box/kernel/plugin/HostUi.kt)：返回原生 Android `View` 页面，宿主追加到底部导航，避免动态插件与 Compose 运行时 ABI 耦合。
+- 示例插件：`:plugin-test-host`（`host.test`，`contentType=MUSIC`）。构建产物：
+  - `plugin-test-host/build/outputs/sasap/plugin-test-host.sasap` 可手动 SAF 导入
+  - APK 构建时也会把该示例打进 `assets/plugins/host.test/`，启动即作为外部 DEX 主插件加载，方便验证卸载/重装
+
+> 说明：示例 `host.test` 目前随 APK 资产分发，卸载后重启会再次释放；真正的内置插件转 DEX 化与完整“进程内热替换”仍在后续阶段。
+
+---
+
 ## 内置运行时服务
 
 Python 运行时不是插件，而是宿主编译期内置的**运行时服务**：

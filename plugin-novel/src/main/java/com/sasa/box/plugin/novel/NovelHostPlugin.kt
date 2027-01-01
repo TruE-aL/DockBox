@@ -29,9 +29,7 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
-class NovelHostPlugin(
-    private val context: PluginContext,
-) : HostPlugin {
+class NovelHostPlugin : HostPlugin {
     override val manifest = PluginManifest(
         id = "host.novel",
         name = "小说",
@@ -44,13 +42,19 @@ class NovelHostPlugin(
         extensionPoints = StandardExtensions.ALL,
     )
 
-    private val factory = LegadoSourceFactory(context)
+    private var factories: List<SourceFactory> = emptyList()
 
-    override val sourceFactories: List<SourceFactory> = listOf(factory)
+    override val sourceFactories: List<SourceFactory> get() = factories
 
     override fun onInstall(context: PluginContext) {
+        val factory = LegadoSourceFactory(context)
+        factories = listOf(factory)
         context.registerSourceFactory(factory)
         context.log(manifest.id, "小说主插件已安装")
+    }
+
+    override fun onUninstall() {
+        factories = emptyList()
     }
 }
 

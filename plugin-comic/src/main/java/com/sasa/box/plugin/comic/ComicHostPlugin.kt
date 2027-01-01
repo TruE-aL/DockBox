@@ -24,10 +24,7 @@ import java.io.File
  *
  * 它声明了全部标准扩展点，所以翻译、图片增强、去广告等子插件都能挂上来。
  */
-class ComicHostPlugin(
-    private val kernelContext: PluginContext,
-    private val sourceRoot: String,
-) : HostPlugin {
+class ComicHostPlugin : HostPlugin {
 
     override val manifest = PluginManifest(
         id = "host.comic",
@@ -41,24 +38,34 @@ class ComicHostPlugin(
         extensionPoints = StandardExtensions.ALL,
     )
 
-    private val mihonLoader = MihonSourceLoader(sourceRoot, kernelContext)
+    private var kernelContext: PluginContext? = null
+    private var mihonLoader: MihonSourceLoader? = null
+    private var factories: List<SourceFactory> = emptyList()
 
-    override val sourceFactories: List<SourceFactory> = listOf(
-        MihonSourceFactory(mihonLoader),
-    )
+    override val sourceFactories: List<SourceFactory> get() = factories
 
     override fun onInstall(context: PluginContext) {
+        kernelContext = context
+        val sourceRoot = File(context.pluginDataDir(manifest.id), "mihon-sources")
+            .apply { mkdirs() }
+            .absolutePath
+        val loader = MihonSourceLoader(sourceRoot, context)
+        mihonLoader = loader
+        factories = listOf(MihonSourceFactory(loader))
+        factories.forEach { context.registerSourceFactory(it) }
         context.log(manifest.id, "漫画主插件已安装")
-        sourceFactories.forEach { context.registerSourceFactory(it) }
     }
 
     override fun onUninstall() {
-        mihonLoader.closeAll()
-        kernelContext.log(manifest.id, "漫画主插件卸载")
+        mihonLoader?.closeAll()
+        mihonLoader = null
+        factories = emptyList()
+        kernelContext?.log(manifest.id, "漫画主插件卸载")
     }
 
     /** 暴露给 UI：列出已加载的 Mihon 源 */
-    fun loadedMihonSources(): List<ContentSource> = mihonLoader.loadedSources()
+    fun loadedMihonSources(): List<ContentSource> =
+        mihonLoader?.loadedSources().orEmpty()
 }
 
 /**

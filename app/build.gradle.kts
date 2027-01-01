@@ -166,12 +166,30 @@ val buildTestPluginAssets = tasks.register("buildTestPluginAssets") {
     dependsOn(copyTestPluginAssets, genTestPluginManifest)
 }
 
+// 示例 HOST 插件：验证外部 DEX 主插件的安装 / 卸载热插拔
+val testHostPluginId = "host.test"
+val generatedHostAssetsDir = layout.buildDirectory.dir("generated/testHostPluginAssets")
+
+val copyTestHostAssets = tasks.register<Copy>("copyTestHostAssets") {
+    dependsOn(":plugin-test-host:assembleDebug")
+    from(rootProject.layout.projectDirectory.dir("plugin-test-host/build/outputs/apk/debug")) {
+        include("*.apk")
+        rename { "plugin.apk" }
+    }
+    from(rootProject.layout.projectDirectory.file("plugin-test-host/plugin.json"))
+    into(generatedHostAssetsDir.map { it.dir("plugins/$testHostPluginId") })
+}
+
+val buildTestHostAssets = tasks.register("buildTestHostAssets") {
+    dependsOn(copyTestHostAssets)
+}
+
 androidComponents {
     onVariants { variant ->
         val name = variant.name.replaceFirstChar { it.uppercase() }
         // 用 configureEach 避免任务尚未注册时报 UnknownTaskException
         tasks.matching { it.name == "merge${name}Assets" }.configureEach {
-            dependsOn(buildTestPluginAssets)
+            dependsOn(buildTestPluginAssets, buildTestHostAssets)
         }
     }
 }
@@ -179,5 +197,6 @@ androidComponents {
 android {
     sourceSets.getByName("main") {
         assets.directories += generatedAssetsDir.get().asFile.absolutePath
+        assets.directories += generatedHostAssetsDir.get().asFile.absolutePath
     }
 }

@@ -61,3 +61,5 @@ include(":plugin-video-zero")
 include(":pyramid")
 // 示例子插件：验证 DEX 跨 classloader 装载
 include(":plugin-test-filter")
+// 示例主插件：验证外部 DEX HOST 热插拔（安装/卸载即时生效）
+include(":plugin-test-host")

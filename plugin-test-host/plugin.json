@@ -1,0 +1,12 @@
+{
+  "id": "host.test",
+  "name": "测试主插件",
+  "version": "1.0.0",
+  "kind": "HOST",
+  "contentType": "MUSIC",
+  "description": "外部 DEX HOST 热插拔验证：安装后导航即时出现，卸载后导航与源一起清理。",
+  "author": "DockBox",
+  "engine": "dex",
+  "entryClass": "com.sasa.box.plugin.testhost.TestHostPlugin",
+  "minKernel": "1.0.0"
+}

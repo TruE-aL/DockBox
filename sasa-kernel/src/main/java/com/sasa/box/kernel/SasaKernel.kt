@@ -58,6 +58,12 @@ class SasaKernel(
     /** 已创建的源：id -> 源 */
     private val sources = LinkedHashMap<String, ContentSource>()
 
+    /** 源归属：sourceId -> 所属插件 id，卸载插件时按此清理 */
+    private val sourceOwners = HashMap<String, String>()
+
+    /** 插件注册的源工厂：pluginId -> factories，卸载插件时按此注销 */
+    private val pluginFactories = HashMap<String, List<SourceFactory>>()
+
     /** 内核版本，供插件校验 minKernel */
     var kernelVersion: String = "1.0.0"
         private set
@@ -277,6 +283,11 @@ class SasaKernel(
             bindOne(plugin)
             installStarted = true
             plugin.onInstall(context)
+            (plugin as? HostPlugin)?.sourceFactories?.takeIf { it.isNotEmpty() }?.let { list ->
+                synchronized(lock) { pluginFactories[m.id] = list.toList() }
+            }
+            runCatching { plugin.onEnable() }
+                .onFailure { context.log(m.id, "onEnable 失败：${it.message}") }
         } catch (e: Throwable) {
             synchronized(lock) {
                 plugins.remove(m.id)
@@ -288,6 +299,7 @@ class SasaKernel(
                     byPoint.values.forEach { list -> list.removeAll { it.pluginId == m.id } }
                 }
             }
+            cleanupResources(m.id, plugin)
             // onInstall 已经开始就给它一次清理机会，即使 onInstall 自身抛异常。
             if (installStarted) runCatching { plugin.onUninstall() }
             throw IllegalStateException("安装失败：${e.message ?: e.javaClass.simpleName}", e)
@@ -423,8 +435,19 @@ class SasaKernel(
 
     fun engines(): List<String> = synchronized(lock) { factories.keys.toList() }
 
-    fun registerSource(source: ContentSource) {
-        synchronized(lock) { sources[source.id] = source }
+    /**
+     * 注册一个内容源。
+     * @param ownerPluginId 提供该源的 HOST 插件 id；卸载该插件时会自动移除此源并 close()
+     */
+    fun registerSource(source: ContentSource, ownerPluginId: String? = null) {
+        synchronized(lock) {
+            sources[source.id] = source
+            if (ownerPluginId != null) {
+                sourceOwners[source.id] = ownerPluginId
+            } else {
+                sourceOwners.remove(source.id)
+            }
+        }
     }
 
     fun sourcesOf(type: ContentType): List<ContentSource> = synchronized(lock) {
@@ -434,7 +457,10 @@ class SasaKernel(
     fun source(id: String): ContentSource? = synchronized(lock) { sources[id] }
 
     fun removeSource(id: String) {
-        val old = synchronized(lock) { sources.remove(id) }
+        val old = synchronized(lock) {
+            sourceOwners.remove(id)
+            sources.remove(id)
+        }
         runCatching { old?.close() }
     }
 
@@ -490,8 +516,40 @@ class SasaKernel(
             children.values.forEach { it.remove(pluginId) }
             plugins.remove(pluginId)
         }
+        cleanupResources(pluginId, plugin)
         runCatching { plugin?.onUninstall() }
             .onFailure { context.log(pluginId, "onUninstall 失败：${it.message}") }
+    }
+
+    /**
+     * 释放插件拥有的资源：
+     * - 注销该 HOST 注册的 SourceFactory
+     * - 移除并 close() 归属该插件的所有 ContentSource
+     * 卸载与安装失败回滚共用，保证不会留下“卸载了但源还在”的状态。
+     */
+    private fun cleanupResources(pluginId: String, plugin: SasaPlugin?) {
+        val factoriesToRemove = mutableSetOf<SourceFactory>()
+        synchronized(lock) {
+            pluginFactories.remove(pluginId)?.let { factoriesToRemove += it }
+        }
+        if (plugin is HostPlugin) {
+            factoriesToRemove += plugin.sourceFactories
+        }
+        val sourcesToClose = mutableListOf<ContentSource>()
+        synchronized(lock) {
+            if (factoriesToRemove.isNotEmpty()) {
+                val engines = factories.filterValues { factory ->
+                    factoriesToRemove.any { it === factory }
+                }.keys.toList()
+                engines.forEach { factories.remove(it) }
+            }
+            val owned = sourceOwners.filterValues { it == pluginId }.keys.toList()
+            owned.forEach { id ->
+                sourceOwners.remove(id)
+                sources.remove(id)?.let { sourcesToClose += it }
+            }
+        }
+        sourcesToClose.forEach { runCatching { it.close() } }
     }
 
     /** 启用/停用走通用逻辑，供 UI 调用 */

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
@@ -94,12 +95,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sasa.box.BuildConfig
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
+import com.sasa.box.kernel.plugin.HostCustomScreen
+import com.sasa.box.kernel.plugin.HostUiProvider
+import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
@@ -369,8 +374,11 @@ fun SasaBoxApp() {
                                     )
                                 }
                             }
-                            if (destination.kind == DestinationKind.HOST) {
+                            if (destination.kind == DestinationKind.HOST && ready != null) {
                                 HostBottomBar(
+                                    kernel = ready.kernel,
+                                    hostId = destination.hostId,
+                                    revision = ready.revision,
                                     contentType = destination.contentType,
                                     selected = hostSubTabs[destination.id] ?: 0,
                                     onSelect = { hostSubTabs[destination.id] = it },
@@ -958,9 +966,14 @@ private fun TreeRowView(row: TreeRow) {
 // HOST 插件
 // ────────────────────────────────────────────────
 
+private const val BASE_HOST_TABS = 4
+
 private data class HostSubTabDef(val title: String, val icon: ImageVector)
 
-private fun hostSubTabs(type: ContentType): List<HostSubTabDef> {
+private fun hostSubTabs(
+    type: ContentType,
+    customScreens: List<HostCustomScreen> = emptyList(),
+): List<HostSubTabDef> {
     val sourceLabel = when (type) {
         ContentType.VIDEO, ContentType.LIVE -> "影视源"
         ContentType.COMIC -> "漫画源"
@@ -972,17 +985,29 @@ private fun hostSubTabs(type: ContentType): List<HostSubTabDef> {
         HostSubTabDef("搜索", Icons.Default.Search),
         HostSubTabDef(sourceLabel, Icons.Default.MenuBook),
         HostSubTabDef("设置", Icons.Default.Settings),
-    )
+    ) + customScreens.map { screen ->
+        HostSubTabDef(screen.title, Icons.Default.Extension)
+    }
 }
 
 @Composable
 private fun HostBottomBar(
+    kernel: SasaKernel,
+    hostId: String?,
+    revision: Long,
     contentType: ContentType?,
     selected: Int,
     onSelect: (Int) -> Unit,
     onSwipeUp: () -> Unit,
 ) {
-    val tabs = remember(contentType) { hostSubTabs(contentType ?: ContentType.COMIC) }
+    val customScreens = remember(kernel, hostId, revision) {
+        hostId?.let { id -> (kernel.plugin(id) as? HostUiProvider)?.customScreens().orEmpty() }
+            .orEmpty()
+    }
+    val tabs = remember(contentType, customScreens) {
+        hostSubTabs(contentType ?: ContentType.COMIC, customScreens)
+    }
+    val safeSelected = selected.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
     NavigationBar(
         modifier = Modifier.pagerBarDrag(
             direction = DragDirection.Up,
@@ -991,7 +1016,7 @@ private fun HostBottomBar(
     ) {
         tabs.forEachIndexed { index, tab ->
             NavigationBarItem(
-                selected = index == selected,
+                selected = index == safeSelected,
                 onClick = { onSelect(index) },
                 icon = { Icon(tab.icon, contentDescription = tab.title) },
                 label = { Text(tab.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -1015,8 +1040,17 @@ private fun HostModule(
     val host = remember(kernel, hostId, revision) {
         kernel.manifest(hostId)
     }
+    val customScreens = remember(kernel, hostId, revision) {
+        (kernel.plugin(hostId) as? HostUiProvider)?.customScreens().orEmpty()
+    }
+    val customIndex = subTab - BASE_HOST_TABS
+    if (customIndex in customScreens.indices) {
+        HostCustomScreenView(customScreens[customIndex], kernel.pluginContext)
+        return
+    }
+    val effectiveSubTab = if (subTab >= BASE_HOST_TABS) 0 else subTab
 
-    when (subTab) {
+    when (effectiveSubTab) {
         0 -> HostDiscoverTab(
             kernel = kernel,
             hostId = hostId,
@@ -1051,6 +1085,25 @@ private fun HostModule(
             onUninstall = onUninstall,
         )
     }
+}
+
+@Composable
+private fun HostCustomScreenView(
+    screen: HostCustomScreen,
+    pluginContext: PluginContext,
+) {
+    AndroidView(
+        factory = { context ->
+            runCatching { screen.createView(context, pluginContext) }
+                .getOrElse { error ->
+                    android.widget.TextView(context).apply {
+                        text = "自定义界面创建失败：${error.message ?: error.javaClass.simpleName}"
+                        setPadding(48, 48, 48, 48)
+                    }
+                }
+        },
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
 @Composable

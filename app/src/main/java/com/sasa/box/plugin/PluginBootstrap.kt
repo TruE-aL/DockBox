@@ -284,18 +284,11 @@ object PluginBootstrap {
             val pythonRuntime = ChaquopyPythonRuntime(appContext)
             realKernel.registerRuntime(pythonRuntime)
 
-            // 编译进 APK 的主插件
+            // 编译进 APK 的主插件（入口类保持无参构造，后续可改为外部 DEX 插件）
             val builtin = listOf(
-                ComicHostPlugin(
-                    kernelContext = ctx,
-                    sourceRoot = File(appContext.filesDir, "mihon-sources").absolutePath,
-                ),
-                NovelHostPlugin(ctx),
-                // 影视：归零box 逆向还原；Python 能力来自内置运行时服务。
-                VideoHostPlugin(
-                    context = ctx,
-                    pythonRuntime = pythonRuntime,
-                ),
+                ComicHostPlugin(),
+                NovelHostPlugin(),
+                VideoHostPlugin(),
             )
             realKernel.installAll(builtin).failures.forEach {
                 warnings += "内置插件 ${it.pluginId}：${it.reason}"
@@ -360,7 +353,8 @@ object PluginBootstrap {
      */
     suspend fun importPackage(context: Context, uri: Uri): ImportOutcome =
         withContext(Dispatchers.IO) {
-            synchronized(operationLock) {
+            var restoreHostId: String? = null
+            val outcome = synchronized(operationLock) {
                 val ready = mutableState.value as? State.Ready
                     ?: return@synchronized ImportOutcome(
                         false,
@@ -413,6 +407,8 @@ object PluginBootstrap {
                     }
 
                     committed = true
+                    // 记录待恢复的 HOST；suspend 调用放到临界区外执行
+                    restoreHostId = installedResult.pluginId
                     revision += 1
                     mutableState.value = State.Ready(ready.kernel, revision, startupWarnings)
                     Log.i(
@@ -438,6 +434,11 @@ object PluginBootstrap {
                     packageFile.delete()
                 }
             }
+            // 在锁外恢复该 HOST 之前保存的源配置（热安装场景）
+            restoreHostId?.let { hostId ->
+                runCatching { SourceRepository.onHostInstalled(hostId) }
+            }
+            outcome
         }
 
     /**
