@@ -192,7 +192,8 @@ class MihonSourceAdapter(
             val chapterRequest = runCatching { source.getImageRequest(stub) }.getOrNull()
             val pageHeaders = pages.map { page ->
                 runCatching {
-                    val request = resolveImageRequest(page) ?: chapterRequest
+                    // 旧扩展用 getImageRequest(chapter)，新扩展按页覆写 imageRequest(page)
+                    val request = chapterRequest ?: resolveImageRequest(page)
                     request?.headers?.names()?.associateWith { request.header(it) ?: "" }.orEmpty()
                 }.getOrDefault(emptyMap())
             }
