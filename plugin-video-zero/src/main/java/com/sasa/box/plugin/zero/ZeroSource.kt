@@ -69,8 +69,9 @@ class ZeroSource(
 
     override suspend fun home(): List<MediaItem> {
         val r = runtime.invoke(key, "homeContent", false)
-        if (!r.ok || r.data.isNullOrBlank()) return emptyList()
-        return parseList(r.data)
+        val data = r.data
+        if (!r.ok || data.isNullOrBlank()) return emptyList()
+        return parseList(data)
     }
 
     // ────────────────────────────────────────────────────────────
@@ -92,10 +93,11 @@ class ZeroSource(
             filter.isNotEmpty(),
             filter,
         )
-        if (!r.ok || r.data.isNullOrBlank()) {
+        val data = r.data
+        if (!r.ok || data.isNullOrBlank()) {
             return PagedResult(emptyList(), page, false)
         }
-        return parsePaged(r.data, page)
+        return parsePaged(data, page)
     }
 
     // ────────────────────────────────────────────────────────────
@@ -105,10 +107,11 @@ class ZeroSource(
     override suspend fun search(query: String, page: Int): PagedResult<MediaItem> {
         // CatVod: searchContent(key, quick, pg)
         val r = runtime.invoke(key, "searchContent", query, false, page.toString())
-        if (!r.ok || r.data.isNullOrBlank()) {
+        val data = r.data
+        if (!r.ok || data.isNullOrBlank()) {
             return PagedResult(emptyList(), page, false)
         }
-        return parsePaged(r.data, page)
+        return parsePaged(data, page)
     }
 
     // ────────────────────────────────────────────────────────────
@@ -117,8 +120,9 @@ class ZeroSource(
 
     override suspend fun detail(itemId: String): MediaDetail? {
         val r = runtime.invoke(key, "detailContent", listOf(itemId))
-        if (!r.ok || r.data.isNullOrBlank()) return null
-        return parseDetail(r.data)
+        val data = r.data
+        if (!r.ok || data.isNullOrBlank()) return null
+        return parseDetail(data)
     }
 
     override suspend fun chapters(itemId: String): List<Chapter> {
@@ -137,15 +141,17 @@ class ZeroSource(
 
         // CatVod: playerContent(flag, id, vipFlags)
         val r = runtime.invoke(key, "playerContent", flag, rawId, null)
-        if (!r.ok || r.data.isNullOrBlank()) return ContentPayload.Empty
+        val data = r.data
+        if (!r.ok || data.isNullOrBlank()) return ContentPayload.Empty
 
-        return parsePlayer(r.data, flag)
+        return parsePlayer(data, flag)
     }
 
     override suspend fun filters(): List<Filter> {
         val r = runtime.invoke(key, "homeContent", true)
-        if (!r.ok || r.data.isNullOrBlank()) return emptyList()
-        return parseFilters(r.data)
+        val data = r.data
+        if (!r.ok || data.isNullOrBlank()) return emptyList()
+        return parseFilters(data)
     }
 
     // ────────────────────────────────────────────────────────────

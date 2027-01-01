@@ -871,9 +871,10 @@ fun ContentDetailDialog(
                                             style = MaterialTheme.typography.titleLarge,
                                             fontWeight = FontWeight.Bold,
                                         )
-                                        if (!shown.subtitle.isNullOrBlank()) {
+                                        val subtitle = shown.subtitle
+                                        if (!subtitle.isNullOrBlank()) {
                                             Text(
-                                                text = shown.subtitle,
+                                                text = subtitle,
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )

@@ -302,13 +302,17 @@ private class LegadoNovelSource(
         return runCatching { Jsoup.parse(html, absolute) }.getOrNull()
     }
 
-    private fun buildRequest(template: String, query: String, page: Int): Triple<String, String, Map<String, String>>? {
+    private fun buildRequest(
+        template: String,
+        query: String,
+        page: Int,
+    ): Triple<String, Map<String, String>, String?>? {
         if (template.isBlank()) return null
         val parts = template.split(",", limit = 2)
         val url = replaceVariables(parts[0], query, page)
-        if (parts.size == 1) return Triple(url, "", emptyMap())
+        if (parts.size == 1) return Triple(url, emptyMap(), null)
         val options = runCatching { JsonParser.parseString(parts[1]).asJsonObject }.getOrNull()
-            ?: return Triple(url, "", emptyMap())
+            ?: return Triple(url, emptyMap(), null)
         val method = options.get("method")?.takeUnless(JsonElement::isJsonNull)?.asString ?: "GET"
         val body = options.get("body")?.takeUnless(JsonElement::isJsonNull)?.asString
             ?.let { replaceVariables(it, query, page) }
@@ -317,7 +321,11 @@ private class LegadoNovelSource(
                 element.asJsonObject.entrySet().associate { (k, v) -> k to v.asString }
             }.getOrDefault(emptyMap())
         }.orEmpty()
-        return Triple(url, if (method.equals("POST", true)) body.orEmpty() else "", headers)
+        return Triple(
+            url,
+            headers,
+            if (method.equals("POST", true)) body.orEmpty() else null,
+        )
     }
 
     private fun replaceVariables(text: String, query: String, page: Int): String =
