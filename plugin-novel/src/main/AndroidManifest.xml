@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  小说主插件的容器清单。
+
+  这个 APK 不会被安装到系统，它只是 DockBox 读取代码的容器。
+  真正的元数据来自包根目录的 plugin.json。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:hasCode="true"
+        android:label="DockBox 小说插件" />
+
+</manifest>

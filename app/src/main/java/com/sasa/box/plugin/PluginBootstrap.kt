@@ -13,7 +13,6 @@ import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.plugin.SasaPlugin
 import com.sasa.box.kernel.runtime.RuntimeService
 import com.sasa.box.kernel.source.SourceFactory
-import com.sasa.box.plugin.novel.NovelHostPlugin
 import com.sasa.box.plugin.zero.VideoHostPlugin
 import com.sasa.box.runtime.python.RemotePythonRuntime
 import com.sasa.box.ui.content.SourceRepository
@@ -324,9 +323,8 @@ object PluginBootstrap {
             val pythonRuntime = RemotePythonRuntime(appContext)
             realKernel.registerRuntime(pythonRuntime)
 
-            // 编译进 APK 的主插件（入口类保持无参构造，后续可改为外部 DEX 插件）
+            // 仍编译进 APK 的主插件。小说与漫画主插件已改为外部 .sasap 插件。
             val builtin = listOf(
-                NovelHostPlugin(),
                 VideoHostPlugin(),
             )
             realKernel.installAll(builtin).failures.forEach {
