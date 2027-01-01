@@ -148,7 +148,8 @@ class PluginInstallerSecurityTest {
         installer.install(pkg, allowOverwrite = true)
         val backup = installer.backup("host.sample")
         assertNotNull(backup)
-        assertTrue(File(backup, "classes.dex").isFile)
+        val backupDir = backup ?: error("backup is null")
+        assertTrue(File(backupDir, "classes.dex").isFile)
 
         val upgraded = File(work, "upgrade.sasap")
         buildZip(upgraded, listOf("plugin.json" to manifestJson(version = "1.1.0"), "classes.dex" to byteArrayOf(9, 9)))
@@ -159,7 +160,7 @@ class PluginInstallerSecurityTest {
         )
         assertEquals("1.1.0", upgradedManifest.version)
 
-        assertTrue(installer.restoreBackup("host.sample", backup))
+        assertTrue(installer.restoreBackup("host.sample", backupDir))
         assertEquals("1.0.0", PluginManifest.gson().fromJson(File(root, "host.sample/plugin.json").readText(), PluginManifest::class.java).version)
         assertEquals(3, File(root, "host.sample/classes.dex").length().toInt())
     }
