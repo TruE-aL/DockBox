@@ -294,6 +294,8 @@ object PluginBootstrap {
         val installedVersion: String? = null,
         val signature: PluginSignature.VerifyResult = PluginSignature.VerifyResult.Unsigned,
         val trustDecision: PluginTrustDecision = PluginTrustDecision.Unsigned,
+        /** 市场/仓库渠道的期望 SHA-256；非空时安装阶段强制再校验。 */
+        val expectedSha256: String? = null,
     ) {
         val isUpgrade: Boolean get() = installedVersion != null
         fun cleanup() {
@@ -466,32 +468,118 @@ object PluginBootstrap {
                     }
                     if (!opened) error("无法读取所选文件")
 
-                    val installer = installerFor(context)
-                    val inspection = installer.inspectDetailed(packageFile)
-                    val manifest = inspection.manifest
-                    val existing = ready.kernel.manifest(manifest.id)
-                    if (existing != null) {
-                        if (existing.engine != "dex") error("内置插件不能通过导入升级")
-                        if (SasaKernel.compareVersion(manifest.version, existing.version) < 0) {
-                            error("不允许降级：已安装 ${existing.version}，所选包为 ${manifest.version}")
-                        }
-                    }
-                    PreparedPackage(
-                        packageFile = packageFile,
-                        displayName = displayName,
-                        manifest = manifest,
-                        sha256 = DexPluginLoader.sha256(packageFile),
-                        sizeBytes = packageFile.length(),
-                        installedVersion = existing?.version,
-                        signature = inspection.signature,
-                        trustDecision = PluginTrustStore.check(context, inspection.signature),
-                    )
+                    buildPrepared(context, packageFile, displayName, expectedSha256 = null)
                 } catch (e: Throwable) {
                     runCatching { packageFile.delete() }
                     throw e
                 }
             }
         }
+
+    private fun buildPrepared(
+        context: Context,
+        packageFile: File,
+        displayName: String,
+        expectedSha256: String?,
+    ): PreparedPackage {
+        val ready = mutableState.value as? State.Ready
+            ?: error("内核尚未就绪，请稍后再试")
+        val installer = installerFor(context)
+        val inspection = installer.inspectDetailed(packageFile)
+        val manifest = inspection.manifest
+        val existing = ready.kernel.manifest(manifest.id)
+        if (existing != null) {
+            if (existing.engine != "dex") error("内置插件不能通过导入升级")
+            if (SasaKernel.compareVersion(manifest.version, existing.version) < 0) {
+                error("不允许降级：已安装 ${existing.version}，所选包为 ${manifest.version}")
+            }
+        }
+        return PreparedPackage(
+            packageFile = packageFile,
+            displayName = displayName,
+            manifest = manifest,
+            sha256 = DexPluginLoader.sha256(packageFile),
+            sizeBytes = packageFile.length(),
+            installedVersion = existing?.version,
+            signature = inspection.signature,
+            trustDecision = PluginTrustStore.check(context, inspection.signature),
+            expectedSha256 = expectedSha256,
+        )
+    }
+
+    /**
+     * 市场下载完成后构造 [PreparedPackage]：重新计算并校验 SHA-256，
+     * 校验通过后进入与 SAF 导入相同的确认页/批量安装流程。
+     */
+    suspend fun prepareDownloadedPackage(
+        context: Context,
+        packageFile: File,
+        displayName: String,
+        expectedSha256: String,
+    ): Result<PreparedPackage> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!packageFile.isFile) error("安装包不存在")
+            if (packageFile.length() > PluginInstaller.MAX_PACKAGE_BYTES) {
+                error("安装包超过大小上限（${PluginInstaller.MAX_PACKAGE_BYTES / 1024 / 1024}MB）")
+            }
+            val normalized = expectedSha256.trim()
+                .removePrefix("sha256:")
+                .removePrefix("SHA256:")
+                .lowercase()
+            val actual = DexPluginLoader.sha256(packageFile)
+            if (!actual.equals(normalized, ignoreCase = true)) {
+                error("安装包校验失败：SHA-256 不匹配（实际 $actual）")
+            }
+            buildPrepared(context, packageFile, displayName, normalized)
+        }.onFailure { error ->
+            runCatching { packageFile.delete() }
+            Log.w("DockBox/Market", "准备市场安装包失败：${error.message}")
+        }
+    }
+
+    data class BatchImportOutcome(
+        val success: Boolean,
+        val message: String,
+        val results: List<ImportOutcome> = emptyList(),
+    )
+
+    /**
+     * 批量安装/升级：按传入顺序（已由市场依赖闭包按拓扑排序）逐个走原地升级流程。
+     * 任一项失败即停止并清理剩余临时包，已成功的保留并在结果里列出。
+     */
+    suspend fun importPreparedPackages(
+        context: Context,
+        packages: List<PreparedPackage>,
+        allowKeyChange: Boolean = false,
+    ): BatchImportOutcome = withContext(Dispatchers.IO) {
+        if (packages.isEmpty()) {
+            return@withContext BatchImportOutcome(false, "没有待安装插件")
+        }
+        val results = mutableListOf<ImportOutcome>()
+        packages.forEachIndexed { index, pkg ->
+            val outcome = importPreparedPackage(
+                context = context,
+                prepared = pkg,
+                expectedSha256 = pkg.expectedSha256,
+                requireSha256 = pkg.expectedSha256 != null,
+                allowKeyChange = allowKeyChange,
+            )
+            results += outcome
+            if (!outcome.success) {
+                packages.drop(index + 1).forEach { runCatching { it.cleanup() } }
+                return@withContext BatchImportOutcome(
+                    success = false,
+                    message = "批量安装中断：${pkg.manifest.name} 失败（${outcome.message}）",
+                    results = results,
+                )
+            }
+        }
+        BatchImportOutcome(
+            success = true,
+            message = "已安装/升级 ${packages.size} 个插件",
+            results = results,
+        )
+    }
 
     /**
      * 安全 L1：检查预期 sha256；为 null 时跳过（本地导入可选校验）。
@@ -540,7 +628,11 @@ object PluginBootstrap {
             if (!packageFile.isFile) {
                 return@synchronized ImportOutcome(false, "临时安装包已失效，请重新选择文件")
             }
-            verifySha256(prepared, expectedSha256, requireSha256)?.let { error ->
+            verifySha256(
+                prepared = prepared,
+                expectedSha256 = expectedSha256 ?: prepared.expectedSha256,
+                requireSha256 = requireSha256 || prepared.expectedSha256 != null,
+            )?.let { error ->
                 runCatching { prepared.cleanup() }
                 return@synchronized ImportOutcome(false, error)
             }

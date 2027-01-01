@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 2,
+  "updatedAt": "2027-01-01T00:00:00Z",
+  "kernel": {
+    "version": "1.0.0",
+    "downloadUrl": "https://github.com/TruE-aL/DockBox/releases/tag/nightly"
+  },
+  "plugins": [
+    {
+      "id": "host.comic",
+      "name": "漫画",
+      "kind": "HOST",
+      "contentType": "COMIC",
+      "version": "2.0.0",
+      "engine": "dex",
+      "url": "https://example.com/plugins/host.comic-2.0.0.sasap",
+      "size": 4096,
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "minKernel": "1.0.0",
+      "permissions": ["network", "webview"],
+      "signature": "ed25519-demo",
+      "pubkeyId": "618343aac77a05df",
+      "author": "DockBox",
+      "userTitle": "看漫画",
+      "userBenefit": "装上后可以导入 Mihon 与 Venera 漫画源",
+      "group": "recommend",
+      "abis": ["arm64-v8a", "x86_64"]
+    },
+    {
+      "id": "addon.comic.filter",
+      "name": "去广告",
+      "kind": "ADDON",
+      "version": "1.0.0",
+      "engine": "dex",
+      "url": "https://example.com/plugins/addon.comic.filter-1.0.0.sasap",
+      "size": 1024,
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "minKernel": "1.0.0",
+      "parentId": "host.comic",
+      "extensionPointId": "content.filter",
+      "permissions": ["network"],
+      "group": "optional"
+    },
+    {
+      "id": "addon.comic.translate",
+      "name": "翻译",
+      "kind": "ADDON",
+      "version": "1.2.0",
+      "engine": "dex",
+      "url": "https://example.com/plugins/addon.comic.translate-1.2.0.sasap",
+      "size": 2048,
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "minKernel": "1.0.0",
+      "parentId": "host.comic",
+      "extensionPointId": "translate",
+      "dependsOn": ["addon.comic.filter"],
+      "permissions": ["network"],
+      "group": "optional"
+    },
+    {
+      "id": "host.future",
+      "name": "未来插件",
+      "kind": "HOST",
+      "contentType": "MUSIC",
+      "version": "1.0.0",
+      "engine": "dex",
+      "url": "https://example.com/plugins/host.future.sasap",
+      "size": 512,
+      "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "minKernel": "9.0.0",
+      "group": "optional"
+    },
+    {
+      "id": "host.bad",
+      "name": "坏条目",
+      "kind": "HOST",
+      "version": "1.0.0",
+      "url": "https://example.com/plugins/host.bad.sasap"
+    }
+  ]
+}

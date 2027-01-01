@@ -8,12 +8,13 @@ import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 
-internal enum class DestinationKind { GENERAL, PLUGINS, AGGREGATE, HOST }
+internal enum class DestinationKind { GENERAL, PLUGINS, MARKET, AGGREGATE, HOST }
 
 internal data class Destination(
     val id: String,
@@ -32,6 +33,7 @@ internal fun buildDestinations(
     val fixed = listOf(
         Destination(GENERAL_ID, "通用", Icons.Default.Settings, DestinationKind.GENERAL),
         Destination(PLUGINS_ID, "插件", Icons.Default.Add, DestinationKind.PLUGINS),
+        Destination(MARKET_ID, "市场", Icons.Default.Storefront, DestinationKind.MARKET),
         Destination(AGGREGATE_ID, "聚合", Icons.Default.Explore, DestinationKind.AGGREGATE),
     )
     val hosts = manifests
@@ -90,4 +92,5 @@ internal const val UI_PREFS = "dockbox_ui"
 internal const val KEY_SIDEBAR_ORDER = "sidebar_order"
 internal const val GENERAL_ID = "__general"
 internal const val PLUGINS_ID = "__plugins"
+internal const val MARKET_ID = "__market"
 internal const val AGGREGATE_ID = "__aggregate"

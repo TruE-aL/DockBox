@@ -284,6 +284,10 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
                                         manifests = manifests,
                                         kernelVersion = ready.kernel.kernelVersion,
                                     )
+                                    destination.kind == DestinationKind.MARKET -> MarketPanel(
+                                        ready = ready,
+                                        manifests = manifests,
+                                    )
                                     destination.kind == DestinationKind.AGGREGATE ->
                                         AggregatePanel(kernel = ready.kernel, revision = ready.revision)
                                     else -> PluginDashboard(

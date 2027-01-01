@@ -148,7 +148,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.androidx.compose.ui.tooling.preview)
 
-    // Instrumented 冒烟（真机/模拟器）：插件启动与消费闭环存储
+    // JVM 单测：市场索引解析 / 过滤 / 依赖闭包 / HTTP 缓存与下载校验
+    testImplementation(libs.junit)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.core)

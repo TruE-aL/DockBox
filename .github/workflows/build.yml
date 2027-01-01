@@ -86,7 +86,7 @@ jobs:
           DOCKBOX_KEYSTORE_PASSWORD: ${{ secrets.DOCKBOX_KEYSTORE_PASSWORD }}
           DOCKBOX_KEY_ALIAS: ${{ secrets.DOCKBOX_KEY_ALIAS }}
           DOCKBOX_KEY_PASSWORD: ${{ secrets.DOCKBOX_KEY_PASSWORD }}
-        run: ./gradlew :sasa-kernel:testDebugUnitTest :plugin-comic:testDebugUnitTest :plugin-novel:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :runtime-python:assembleDebug :plugin-comic:packageSasap :plugin-novel:packageSasap --no-daemon --stacktrace
+        run: ./gradlew :sasa-kernel:testDebugUnitTest :plugin-comic:testDebugUnitTest :plugin-novel:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :runtime-python:assembleDebug :plugin-comic:packageSasap :plugin-novel:packageSasap --no-daemon --stacktrace
 
       - name: Collect APK
         id: collect
