@@ -168,8 +168,9 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 ### 5.2.1 模块与清单
 
 - `com.android.library`，编译进主 App。依赖：`implementation(project(":sasa-kernel"))`、协程、Gson、Jsoup、OkHttp。
-- `NovelHostPlugin`：`id=host.novel`、`version=1.0.0`、`kind=HOST`、`contentType=NOVEL`、`engine=builtin`、`extensionPoints = StandardExtensions.ALL`。
-- `onInstall`：创建 `LegadoSourceFactory(context)` 并 `context.registerSourceFactory(factory)`。
+- `NovelHostPlugin`：`id=host.novel`、`version=1.1.0`、`kind=HOST`、`contentType=NOVEL`、`engine=builtin`、`extensionPoints = StandardExtensions.ALL`；同时实现 `HostContentViewProvider`。
+- `onInstall`：保存 `PluginContext`、创建 `LegadoSourceFactory(context)` 并 `context.registerSourceFactory(factory)`。
+- `createContentView`：仅对 `ContentType.NOVEL` 返回 `NovelReaderView`（原生 `View`），其他类型返回 `null` 让宿主回退通用查看器。
 
 ### 5.2.2 `LegadoSourceFactory`（engine = `legado`）
 
@@ -200,7 +201,16 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 | `chapters(itemId)` | 用 `tocRule`：如 `tocUrl` 与 itemId 不同则再抓目录页；`chapterList` 选择元素后抽 `chapterName`/`chapterUrl`，生成 `Chapter(id=url, title=name, order=index, extra={baseUrl})` |
 | `content(itemId, chapterId)` | 请求章节页，用 `contentRule["content"]` 抽取 HTML，返回 `ContentPayload.Text(content=html, isHtml=true)` |
 
-### 5.2.4 `LegadoRuleEngine` 规则子集
+### 5.2.4 内置小说阅读器（`NovelReader.kt`）
+
+- `NovelReaderView` 是纯 Android framework View（`FrameLayout`），通过 `HostContentViewProvider` 交给宿主全屏嵌入，不依赖 Compose。
+- 正文：加载 `source.content(item.id, chapter.id)`；`ContentPayload.Text` 的 HTML 先移除 `<script>/<style>`，再用 `Html.fromHtml(..., FROM_HTML_MODE_LEGACY)` 渲染为 `TextView`；纯文本直接显示。加载中/失败提供提示与点击重试。
+- 章节：顶栏显示书名与当前章节，「返回」回调 `callbacks.onDismiss()`；「上一章 / 下一章」切换章节，「目录」用单选 `AlertDialog` 跳转；每章阅读位置在本次会话内按章节记忆。
+- 阅读设置：底部「Aa」打开设置面板，可调字号 14–30sp、切换白色 / 纸张 / 护眼 / 夜间主题；持久化到 `PluginContext.config` 的 `host.novel.reader_font_sp` / `host.novel.reader_theme`。
+- 体验：底部显示章节进度与滚动百分比；内存 `LinkedHashMap` 缓存最多 12 章正文，加载后后台预取前后相邻章节；`onDetachedFromWindow` 取消协程作用域。
+- 回退：若 `HostContentViewProvider` 未返回 View（旧插件或异常），宿主 `ContentViewerDialog` 仍使用通用 `TextViewer`。
+
+### 5.2.5 `LegadoRuleEngine` 规则子集
 
 - `select(doc/element, rule)`：去掉 `##` 之后的正则替换部分；按 `@` 拆 token；忽略 `text` 等提取 token 与 `@js:` token；`normalizeSelector` 处理 `@css:`、`class.xxx → .xxx`、`id.xxx → #xxx`、`tag.xxx → xxx`。
 - `extract(root, rawRule, baseUrl)`：
@@ -208,7 +218,7 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
   - 抽取器 `extractOnce`：`@js:` 规则**直接返回空字符串（不执行脚本）**；token 支持 `tag./class./id./` CSS 选择器、提取键 `text/ownText/html/outerHtml/href/src/content/title/value`；相对链接用 `absUrl`。
 - 设计取舍（见源码注释与测试）：覆盖常见 CSS + 正则规则，**刻意不执行 `@js` 规则**，避免执行不可信脚本；不支持 `@js` 的源可能取不到内容。
 
-### 5.2.5 测试（`LegadoSourceValidationTest.kt`，6 个用例）
+### 5.2.6 测试（`LegadoSourceValidationTest.kt`，6 个用例）
 
 - 导入真实形态 CSS 规则书源并跑通全链路（搜索→详情→目录→正文）；
 - `home()` 使用 `exploreUrl` 且列表复用搜索规则；

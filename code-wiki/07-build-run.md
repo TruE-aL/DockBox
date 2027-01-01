@@ -95,7 +95,7 @@ out/plugin-comic_<YYYYMMDD>_<sha>.sasap
    - 源列表右侧齿轮进入「源设置与登录」：Mihon 可编辑 `ConfigurableSource` 偏好并网页登录同步 Cookie；Venera 可编辑 settings，并使用密码 / Cookie / 网页登录；
    - 小说：选择 Legado 书源 JSON 文件或输入订阅 URL；
    - 影视：输入 hipy 源地址、本地脚本路径或内联代码（支持 JSON 数组 `[{key,name}]` 或每行一个 key，`#` 注释）。
-6. 在「发现 / 搜索」中浏览内容，进入详情选择章节打开查看器：漫画由 `plugin-comic` 提供的内置全屏阅读器（纵向 / 左翻 / 右翻、缩放、音量键、进度条），其他类型使用文本 / ExoPlayer / WebView 查看器。
+6. 在「发现 / 搜索」中浏览内容，进入详情选择章节打开查看器：漫画由 `plugin-comic` 提供的内置全屏阅读器（纵向 / 左翻 / 右翻、缩放、音量键、进度条），小说由 `plugin-novel` 提供的内置阅读器（章节 / 目录、字号 / 主题、进度、缓存）；未提供自定义阅读器的类型使用宿主通用文本 / ExoPlayer / WebView 兜底查看器。
 7. 插件控制台可查看运行时服务状态（`PythonRuntimeProbe`），未安装/签名不一致时提示「打开下载页」（nightly Release）与「重新检测」。
 
 > 首次启动会自动释放 assets 内预置测试插件；在控制台卸载它们会写墓碑，重启不再出现。重新导入同 id 插件会清除墓碑。

@@ -59,7 +59,7 @@
 | `SasaPlugin` / `HostPlugin` / `AddonPlugin` | `plugin/Plugin.kt` | 生命周期与宿主/子插件接口 |
 | `PluginContext` / `PluginHttp` | `plugin/Plugin.kt` | 插件能力上下文与最小 HTTP |
 | `HostUiProvider` / `HostCustomScreen` | `plugin/HostUi.kt` | HOST 原生 View 页面扩展 |
-| `HostContentViewProvider` / `HostContentViewRequest` / `HostContentViewCallbacks` | `plugin/HostUi.kt` | HOST 自定义内容消费界面（返回原生 View；漫画插件用其内置阅读器） |
+| `HostContentViewProvider` / `HostContentViewRequest` / `HostContentViewCallbacks` | `plugin/HostUi.kt` | HOST 自定义内容消费界面（返回原生 View；漫画与小说插件分别用其内置阅读器） |
 | `SasaKernel.contentViewProviderFor(sourceId)` | `SasaKernel.kt` | 按源归属查找 HOST 的内容 View Provider |
 | `ContentSource` / `SourceMeta` | `source/ContentSource.kt` | 统一内容源 |
 | `SourceFactory` / `SourceConfig` / `SourceRepository` | `source/ContentSource.kt` | 源工厂、配置、仓库描述 |
@@ -106,6 +106,7 @@
 | `PersistentCookieJar` / `MihonCookieStore` / `MihonCookieJar` | `plugin-comic/.../network/PersistentCookieJar.kt` | Mihon 与 Venera 共用的持久 Cookie 存储 |
 | `eu.kanade.tachiyomi.*` / `uy.kohesive.injekt.*` | `plugin-comic/src/main/java/...` | Mihon / Injekt 兼容层 |
 | `NovelHostPlugin` / `LegadoSourceFactory` / `LegadoBookSource` / `LegadoRuleSet` / `LegadoNovelSource` / `LegadoRuleEngine` | `plugin-novel/.../NovelHostPlugin.kt` | 小说 HOST 与 Legado 规则引擎 |
+| `NovelReaderView` | `plugin-novel/.../NovelReader.kt` | 小说插件内置阅读器（原生 View，`HostContentViewProvider` 返回） |
 | `VideoHostPlugin` / `ZeroSourceFactory` / `ZeroSource` | `plugin-video-zero/...` | 影视 HOST 与 CatVod/hipy 适配 |
 | `TestFilterPlugin` / `TestHostPlugin` | `plugin-test-filter` / `plugin-test-host` | DEX 链路与热插拔验证插件 |
 
@@ -116,7 +117,7 @@
 1. **漫画插件不在主 APK 内**：`app` 未依赖 `plugin-comic`，需手动导入 `.sasap`；`README.md` 旧示意图仍写 `app → plugin-comic`，应以 Gradle 为准。
 2. **`runtime-python/assets/python-assets` 缺少 hipy 资源**：当前仓库仅跟踪 `requirements.txt`；`zero_bridge.setup()` 依赖 `proxy_handler`、`spider_test` 等模块，缺失时运行时会启动失败。需在构建环境补齐（例如放入原版 pyc 资源），否则影视 Python 源不可用。
 3. **本地代理未实现完整链路**：`base.localProxy` / `t4_api` 仅提供端口与地址约定；仓库内未发现实际 HTTP 代理服务实现，`needProxy` 字段在 `ContentViewer` 中未消费。
-4. **Legado 规则引擎为子集**：仅支持 CSS 选择器 + 正则 `##` 替换，`@js` 规则被有意跳过（测试断言），复杂书源可能解析失败；Legado 漫画源未实现（`host.comic` 现注册 `mihon` 与 `venera` 两个工厂）。
+4. **Legado 规则引擎为子集**：仅支持 CSS 选择器 + 正则 `##` 替换，`@js` 规则被有意跳过（测试断言），复杂书源可能解析失败；Legado 漫画源未实现（`host.comic` 现注册 `mihon` 与 `venera` 两个工厂）。小说阅读器目前覆盖滚动阅读、章节 / 目录、字号 / 主题、进度与内存缓存 / 预取，分页、本地持久化缓存、书签与朗读尚未实现。
 5. **Mihon 兼容层与 Venera JS 源未真机全面验证**：`AGENTS.md` 记录真机验证了 DEX 装载、扩展点绑定与 `content.filter` 调用，但真实 Mihon 源 APK 的二进制兼容与运行效果仍需验证；Venera QuickJS 桥接、`onImageLoad`/`onResponse`、密码/Cookie/WebView 登录与插件内置 `ComicReader` 手势/音量键/进度条目前只通过编译、单测与 Node 模拟验证，仍需真机实测。
 5.1 **QuickJS native 必须随已安装 APK 分发**：Android 10+ 不允许从可写应用数据目录 `dlopen` 插件解压的 `.so`，因此 QuickJS 原生库仍在宿主 `quickjs-wrapper-android` 中（已裁掉 x86/x86_64）；若将来要彻底移出宿主，需要像 Python 运行时一样做独立侧载 runtime APK，而不是放进 `.sasap`。`okhttp-zstd` 已从宿主移除（其 native 库不再需要）。
 6. **`plugin-test-filter` 命名语义不一致**：`addon.video.testfilter` 的 `parentId = host.comic`，建议改名 `addon.comic.testfilter`（`AGENTS.md` 待办）。

@@ -1,7 +1,7 @@
 # DockBox 代码 Wiki
 
 > 分析对象：当前仓库 `/workspace`（DockBox，原名 sasaBox，包名 `com.sasa.box`）
-> 代码基线提交：`d506989`（Wiki 初版基于 `2c9b834`；已同步 Venera JS 源、源登录、新版漫画阅读器，以及阅读器/专属依赖迁入 `plugin-comic` 的精简改动）
+> 代码基线提交：`8d6deb3`（Wiki 初版基于 `2c9b834`；已同步 Venera JS 源、源登录、新版漫画阅读器、阅读器/专属依赖迁入 `plugin-comic` 的精简改动，以及小说插件内置阅读器）
 > 文档依据：仓库源码、Gradle 构建脚本、CI 工作流与现有 `AGENTS.md` / `README.md`、`docs/PluginRepo.md` 交叉核对。
 > 说明：文中的路径均相对于仓库根目录；行号随代码演进仅供参考。
 
@@ -32,7 +32,7 @@
 | `runtime-python-api` | Android Library | Python 运行时轻量契约（接口、AIDL、JSON 编解码、安装探测） | 被 app 与 plugin-video-zero 共同依赖 |
 | `runtime-python` | Android Application（Chaquopy） | 独立侧载的 Python 运行时 APK，提供 `PythonRuntimeHostService` | `dockbox_python_runtime_debug.apk` |
 | `plugin-comic` | Android Application（外部插件） | 漫画 HOST：Mihon 源 APK 兼容层 + Venera JS 源（QuickJS）+ 官方源仓库 + 源设置/登录 + 新版阅读器 | `plugin-comic.sasap`（手动导入） |
-| `plugin-novel` | Android Library（内置） | 小说 HOST：Legado 书源 JSON 规则引擎（CSS + 正则，跳过 `@js`） | 编译进 app |
+| `plugin-novel` | Android Library（内置） | 小说 HOST：Legado 书源 JSON 规则引擎（CSS + 正则，跳过 `@js`）+ 内置阅读器（`HostContentViewProvider`） | 编译进 app |
 | `plugin-video-zero` | Android Library（内置） | 影视 HOST：hipy / CatVod 协议 ↔ 内核模型适配 | 编译进 app |
 | `pyramid` | Android Library（仅为 Chaquopy 提供 Python 源） | 归零box Python 层明文重建源码（`base/spider.py`、`htmlParser.py`、`localProxy.py` 等） | 被 runtime-python 以 `srcDir("../pyramid/src/python")` 引入 |
 | `plugin-test-filter` | Android Application（外部插件） | ADDON 测试插件，验证 DEX 跨 classloader 装载与 `content.filter` 绑定 | 打包进 app `assets/plugins/addon.video.testfilter/` |
@@ -89,6 +89,7 @@ python3.11 runtime-python/src/test/python/test_bridge_runtime.py
 | Venera JS 源跑在哪 | 宿主 App 提供 `wang.harlon.quickjs:wrapper-android` 原生库（`QuickJSLoader.init()`，只保留 arm64-v8a / armeabi-v7a）；漫画插件 `compileOnly` 使用 wrapper Java 类 |
 | 源登录怎么做 | Venera：密码 / Cookie 字段 / WebView；Mihon：`ConfigurableSource` 持久化偏好 + WebView 登录同步 Cookie（`MihonCookieStore` / `PersistentCookieJar`） |
 | 漫画阅读器在哪 | `plugin-comic/.../ui/ComicReader.kt`：插件实现 `HostContentViewProvider` 返回 `ComposeView`，宿主只负责嵌入；纵向 / 左翻 / 右翻、缩放、点击与音量键翻页、进度条、邻页预加载、章节切换 |
+| 小说阅读器在哪 | `plugin-novel/.../NovelReader.kt`：`NovelHostPlugin` 实现 `HostContentViewProvider` 返回原生 `NovelReaderView`；章节 / 目录、HTML 正文、字号 / 主题、滚动进度、内存缓存与邻章预取；未提供 Provider 时宿主 `TextViewer` 兜底 |
 | 插件层级怎么表达 | `PluginManifest.parentId` + `extensionPointId`；任意插件都可声明 `extensionPoints` |
 | 任务安装失败会怎样 | `SasaKernel.installAll` 先整批预检，再逐个提交；单个失败回滚自身树边/绑定/资源，不污染其他插件 |
 | Python 为什么拆 APK | 主 App 不含 Chaquopy/libpython；`runtime-python` 独立 APK 经签名权限 AIDL 提供服务 |

@@ -208,29 +208,30 @@ UI 结构：
 
 `ContentViewerDialog(source, item, chapters, initialIndex, onDismiss, customViewProvider)`：
 
-- 先询问源的 HOST 是否通过 `HostContentViewProvider.createContentView` 提供自定义 View（漫画插件即返回内置阅读器）：非空则用 `AndroidView` 全屏嵌入，宿主不再取 `source.content`；返回 null 或抛异常时回退通用查看器。
+- 先询问源的 HOST 是否通过 `HostContentViewProvider.createContentView` 提供自定义 View（漫画插件返回 `ComposeView` 阅读器，小说插件返回原生 `NovelReaderView`）：非空则用 `AndroidView` 全屏嵌入，宿主不再取 `source.content`；返回 null 或抛异常时回退通用查看器。
 - 通用路径维护章节索引、加载态、错误、`payload` 与重试计数；切换章节时在 `Dispatchers.IO` 调 `source.content(item.id, chapter.id)`；保留顶栏 + `PayloadView`。
 - `PayloadView(payload)` 按类型分发：
 
 | 载荷 | 渲染器 | 实现 |
 |---|---|---|
 | `Images` | `ImagesViewer`（无自定义 View 时兜底） | `LazyColumn` 逐张解码；新版漫画阅读器已移入 `plugin-comic`，见 4.6.3 |
-| `Text` | `TextViewer` | `isHtml=true`：禁用 JS 的 WebView + `wrapHtml` 注入深/浅色样式；否则 `SelectionContainer + Text` 可滚动阅读 |
+| `Text` | `TextViewer` | 未提供自定义阅读器时的通用兜底（如旧小说插件）：`isHtml=true` 用禁用 JS 的 WebView + `wrapHtml` 注入深/浅色样式；否则 `SelectionContainer + Text` 可滚动阅读 |
 | `Video` / `Audio` | `VideoPlayer` | Media3 `ExoPlayer`：`DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers).setAllowCrossProtocolRedirects(true)`；`.m3u8` 走 `HlsMediaSource`，其余 `DefaultMediaSourceFactory`；`PlayerView` 包装，`DisposableEffect` 中 prepare/release，底部显示错误 |
 | `Web` | `WebViewer` | 开启 JS/DOM Storage 的 WebView；有 headers 时 `loadUrl(url, headers)` |
 | `Empty` | — | 提示「源没有返回可显示的内容」 |
 
 > `needProxy` 字段当前在 UI 中未消费（适配器会设置，但 `VideoPlayer` 直接用 `headers` 注入 ExoPlayer；本地代理能力尚未接入）。
 
-### 4.6.3 漫画阅读器（已迁入 `plugin-comic`）
+### 4.6.3 插件内置阅读器（已迁出宿主）
 
-- 位置：`plugin-comic/src/main/java/com/sasa/box/plugin/comic/ui/ComicReader.kt`；插件实现内核 `HostContentViewProvider`，由 `ComicHostPlugin.createContentView` 返回 `ComposeView`，宿主 `ContentViewerDialog` 只负责全屏嵌入原生 View。
+- **漫画阅读器**：位置 `plugin-comic/src/main/java/com/sasa/box/plugin/comic/ui/ComicReader.kt`；`ComicHostPlugin` 实现内核 `HostContentViewProvider`，返回 `ComposeView`，宿主 `ContentViewerDialog` 只负责全屏嵌入原生 View。
 - 模式：`ComicReaderSettings.readerMode` = `vertical`（纵向连续）/ `ltr`（左翻）/ `rtl`（日漫右翻）；顶部按钮循环切换，并通过 `PluginContext.config("host.comic.reader_mode")` 持久化。
 - 翻页：点击左右 30% 区域、音量键（`Key.VolumeUp/Down`）、进度条跳页；左右区域在 `rtl` 下反向；中间轻点显示/隐藏控制栏。
 - 手势：`detectTapGestures`（单击/双击缩放）与 `detectTransformGestures`（双指缩放 1x–4x、拖动）；缩放时禁用 Pager/LazyColumn 滚动并在离开页面时重置。
 - 图片加载：`ReaderImageCache` 使用 OkHttp + `LruCache<Bitmap>`，支持每页 `imageHeaders`、`resolveImage` 按需解析、`ImagePage.transform` 字节变换；自动预加载当前页 ±1/±2，失败可重试；保持屏幕常亮。
 - 章节：`ComicReaderRoute` 负责取图加载/重试与章节索引；上一章/下一章按钮、向后翻越边界自动切章、纵向模式末尾「下一章」按钮。
-- 说明：插件内部使用 `ComposeView`（`compileOnly` 引用宿主 Compose 运行时），内核契约仍是纯原生 `View`，宿主不再包含漫画阅读器代码。
+- **小说阅读器**：位置 `plugin-novel/src/main/java/com/sasa/box/plugin/novel/NovelReader.kt`；`NovelHostPlugin` 实现 `HostContentViewProvider`，返回原生 `NovelReaderView`（纯 framework View，不依赖 Compose）。支持章节切换与目录跳转、HTML/纯文本正文渲染、字号（14–30sp）与四套主题（白色 / 纸张 / 护眼 / 夜间）设置、滚动进度、章节内存缓存与相邻章节预取；设置持久化在 `PluginContext.config` 的 `host.novel.reader_font_sp` / `host.novel.reader_theme`。
+- 说明：插件内部漫画用 `ComposeView`（`compileOnly` 引用宿主 Compose 运行时），小说用原生 View；内核契约仍是纯原生 `View`，宿主不再包含漫画或小说的专属阅读器代码，仅在插件未提供 Provider 时回退通用 `ImagesViewer` / `TextViewer`。
 
 ### 4.6.4 `SourceSettingsDialog.kt`（源设置与登录）
 
