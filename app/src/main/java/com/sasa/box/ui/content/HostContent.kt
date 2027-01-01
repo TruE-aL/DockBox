@@ -496,6 +496,8 @@ fun HostSourcesTab(
     var pendingEngine by remember { mutableStateOf<String?>(null) }
     var textEngine by remember { mutableStateOf<String?>(null) }
     var textValue by remember { mutableStateOf("") }
+    var urlEngine by remember { mutableStateOf<String?>(null) }
+    var urlValue by remember { mutableStateOf("") }
 
     val fileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -560,20 +562,18 @@ fun HostSourcesTab(
                                 else -> factory.engine
                             }
                             val hint = when (factory.engine) {
-                                "mihon" -> "选择源 APK，按原格式直接加载"
-                                "legado" -> "选择书源 JSON 文件"
+                                "mihon" -> "选择源 APK 文件，或输入 APK 的下载地址"
+                                "legado" -> "选择书源 JSON 文件，或输入订阅地址"
                                 "hipy" -> "输入源地址 / 本地脚本路径 / 内联代码"
                                 else -> "输入 ${factory.engine} 源配置"
                             }
                             Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(enabled = !importing) { startImport(factory.engine) },
+                                modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(14.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(Modifier.weight(1f)) {
@@ -593,12 +593,24 @@ fun HostSourcesTab(
                                             Modifier.size(18.dp),
                                             strokeWidth = 2.dp,
                                         )
+                                    } else if (factory.engine == "mihon" || factory.engine == "legado") {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            TextButton(onClick = { startImport(factory.engine) }) {
+                                                Text("文件")
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    urlValue = ""
+                                                    urlEngine = factory.engine
+                                                },
+                                            ) {
+                                                Text("网络")
+                                            }
+                                        }
                                     } else {
-                                        Text(
-                                            text = "导入",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
+                                        TextButton(onClick = { startImport(factory.engine) }) {
+                                            Text("导入")
+                                        }
                                     }
                                 }
                             }
@@ -684,6 +696,61 @@ fun HostSourcesTab(
                 }
             }
         }
+    }
+
+    urlEngine?.let { engine ->
+        val isComic = engine == "mihon"
+        AlertDialog(
+            onDismissRequest = { if (!importing) urlEngine = null },
+            title = { Text(if (isComic) "从网络导入漫画源" else "从网络导入书源") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = urlValue,
+                        onValueChange = { urlValue = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(if (isComic) "APK 下载地址" else "书源订阅地址") },
+                        placeholder = {
+                            Text(
+                                if (isComic) {
+                                    "https://example.com/source.apk"
+                                } else {
+                                    "https://example.com/sources.json"
+                                },
+                            )
+                        },
+                        singleLine = true,
+                    )
+                    Text(
+                        text = if (isComic) {
+                            "APK 会下载到应用私有目录，下载完成后立即加载；需要 arm64 可用且兼容当前 Mihon 兼容层。"
+                        } else {
+                            "从该地址拉取书源 JSON 并导入。"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = urlValue.isNotBlank() && !importing,
+                    onClick = {
+                        val url = urlValue.trim()
+                        urlEngine = null
+                        importing = true
+                        scope.launch {
+                            val outcome = SourceRepository.importFromUrl(hostId, engine, url)
+                            importing = false
+                            Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
+                        }
+                    },
+                ) { Text("下载并导入") }
+            },
+            dismissButton = {
+                TextButton(enabled = !importing, onClick = { urlEngine = null }) { Text("取消") }
+            },
+        )
     }
 
     textEngine?.let { engine ->

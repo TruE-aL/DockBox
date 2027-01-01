@@ -15,8 +15,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /**
  * 内容源的导入、持久化与恢复。
@@ -49,8 +52,19 @@ object SourceRepository {
     private const val PREFS = "dockbox_sources"
     private const val KEY_RECORDS = "records"
     private const val KEY_DISABLED = "disabled"
+    private const val DOWNLOAD_UA =
+        "Mozilla/5.0 (Linux; Android 15) DockBox/0.1 SourceImporter"
 
     private val gson = Gson()
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
 
     @Volatile
     private var appContext: Context? = null
@@ -144,6 +158,63 @@ object SourceRepository {
             }
             importRaw(hostId, engine, text)
         }
+    }
+
+    /**
+     * 从网络地址导入源。
+     * - mihon：下载 APK 到私有目录，再按本地 APK 走 DexClassLoader
+     * - 其他 engine：把 URL 作为原始配置交给对应工厂（legado 拉取订阅 JSON，hipy 作为源地址）
+     */
+    suspend fun importFromUrl(hostId: String, engine: String, url: String): Outcome =
+        withContext(Dispatchers.IO) {
+            val trimmed = url.trim()
+            if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+                return@withContext Outcome(false, "请输入 http/https 开头的地址")
+            }
+            if (engine != "mihon") {
+                return@withContext importRaw(hostId, engine, trimmed)
+            }
+
+            val context = appContext ?: return@withContext Outcome(false, "内核尚未就绪")
+            val dir = File(context.filesDir, "mihon-sources").apply { mkdirs() }
+            val target = File(dir, "${System.currentTimeMillis()}-${urlFileName(trimmed)}")
+
+            val downloaded = runCatching {
+                val request = Request.Builder()
+                    .url(trimmed)
+                    .header("User-Agent", DOWNLOAD_UA)
+                    .build()
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) error("HTTP ${response.code}")
+                    target.outputStream().use { output ->
+                        response.body.byteStream().copyTo(output)
+                    }
+                }
+                target.length() > 0L
+            }.getOrElse { error ->
+                runCatching { target.delete() }
+                return@withContext Outcome(
+                    false,
+                    "下载失败：${error.message ?: error.javaClass.simpleName}",
+                )
+            }
+            if (!downloaded) {
+                runCatching { target.delete() }
+                return@withContext Outcome(false, "下载失败：文件为空")
+            }
+
+            val outcome = importRaw(hostId, engine, target.absolutePath)
+            if (!outcome.ok) runCatching { target.delete() }
+            outcome
+        }
+
+    private fun urlFileName(url: String): String {
+        val raw = runCatching { java.net.URI(url).path }.getOrNull()
+            ?.substringAfterLast('/')
+            ?.takeIf { it.isNotBlank() }
+            ?: "source.apk"
+        val safe = raw.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return if (safe.endsWith(".apk", ignoreCase = true)) safe else "$safe.apk"
     }
 
     /** 从内核移除并记录，重启后不再恢复。 */
