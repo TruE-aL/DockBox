@@ -9,6 +9,7 @@ import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginHttp
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
+import com.sasa.box.kernel.runtime.RuntimeService
 import com.sasa.box.kernel.source.SourceFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -358,6 +359,23 @@ class SasaKernelTest {
         assertTrue(SasaKernel.compareVersion("1.2.10", "1.2.9") > 0)
         assertEquals(0, SasaKernel.compareVersion("1.0.0", "1.0.0"))
         assertTrue(SasaKernel.compareVersion("1.0.0", "1.0.1") < 0)
+    }
+
+    @Test
+    fun `runtime services are registered separately from plugins`() {
+        val kernel = kernel()
+        val runtime = object : RuntimeService {
+            override val id: String = "python"
+            override val name: String = "Python 运行时"
+            override val version: String = "Chaquopy / CPython 3.11"
+        }
+
+        kernel.registerRuntime(runtime)
+
+        assertEquals(runtime, kernel.runtime("python"))
+        assertEquals(listOf(runtime), kernel.runtimes())
+        assertNull(kernel.runtime("missing"))
+        assertTrue(kernel.installed().isEmpty())
     }
 
     // ────────────────────────────────────────────

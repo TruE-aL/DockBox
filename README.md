@@ -24,8 +24,38 @@ app ──→ plugin-comic ──→ sasa-kernel
 |---|---|
 | `sasa-kernel` | 插件内核：清单协议、插件树、扩展点、DEX 加载器。不依赖 app，可独立发布 AAR |
 | `app` | 宿主：单 Activity + Compose，导入 / 安装 / 启停插件，导航由已装 HOST 动态生成 |
+| `runtime-python` | **内置运行时服务**：Chaquopy 提供的 CPython 3.11 + pyc 资源。编译期打进 APK，不参与插件树，不可卸载 |
 | `plugin-comic` | 漫画主插件（HOST），内置 Mihon 源兼容层 |
+| `plugin-novel` | 小说主插件（HOST），Legado 书源规则引擎 |
+| `plugin-video-zero` | 影视主插件（HOST），CatVod / hipy Python 源适配；依赖内置 Python 运行时服务 |
+| `pyramid` | 归零box Python 层的明文重建源码，供 `runtime-python` 通过 Chaquopy 引入 |
 | `plugin-test-filter` | 子插件（ADDON），验证 DEX 跨 classloader 装载 |
+
+---
+
+## 内置运行时服务
+
+Python 运行时不是插件，而是宿主编译期内置的**运行时服务**：
+
+```kotlin
+interface RuntimeService {
+    val id: String        // "python"
+    val name: String
+    val version: String
+    val builtin: Boolean  // 默认 true：编译期打进 APK，不可卸载
+}
+
+kernel.registerRuntime(pythonRuntime)     // 宿主启动时注册
+kernel.runtime("python")                  // 插件/UI 查询
+kernel.runtimes()                         // 控制台展示
+```
+
+约束与边界：
+
+- `runtime-python` 是全 App **唯一**应用 Chaquopy 的模块；CPython 解释器与 pip 依赖在编译期固定（Python 3.11，匹配原版 pyc magic）。
+- 运行时服务不占用插件 id、不参与安装/卸载/启停；卸载 `host.video` 只会清掉源实例，不会关闭运行时。
+- `host.video` 通过 `PythonRuntimeService` 接口调用运行时，不直接接触 Chaquopy，因此未来替换实现（例如纯 Kotlin 或其他引擎）不影响插件对外契约。
+- 原生解释器要求宿主 `defaultConfig.ndk.abiFilters` 声明 ABI；当前仅 `arm64-v8a`。
 
 ---
 
@@ -200,8 +230,11 @@ DockBox/
 │       ├── loader/           DexPluginLoader / PluginInstaller
 │       └── SasaKernel.kt     注册中心：拓扑安装、扩展点查询、级联卸载
 ├── app/                  宿主：Compose UI + PluginBootstrap（SAF 导入）
+├── runtime-python/       内置运行时服务：Chaquopy CPython 3.11 + pyc + Python 桥接
+├── pyramid/              归零box Python 明文重建源码
 ├── plugin-comic/         漫画主插件 + eu.kanade.tachiyomi.* 兼容层
 ├── plugin-novel/         小说主插件 + Legado 基础规则
+├── plugin-video-zero/    影视主插件（CatVod / hipy，依赖内置 Python 运行时服务）
 ├── plugin-test-filter/   示例子插件（APK 形态的 DEX 插件）
 ├── docs/PluginRepo.md    分仓库 / 插件市场方案
 ├── build-local.sh        Termux 原生构建脚本
@@ -216,10 +249,12 @@ DockBox/
 - ✅ DEX 插件真机装载（Android 15 / SDK 35）
 - ✅ 内容过滤扩展点接入 Mihon 取图链路
 - ✅ App 内 SAF 导入 `.sasap` / `.zip`
+- ✅ 内容消费层：发现 / 搜索 / 源导入 / 详情 / 图片·文本·视频·Web 查看器
+- ✅ 内置运行时服务：Chaquopy CPython 独立为 `runtime-python`，供 `host.video` 使用
 - ⬜ 真实 Mihon 源 APK 兼容性验证
 - ⬜ 批量导入（父插件 + 子插件一个包）
-- ⬜ 影视主插件（CatVod 协议）
-- ⬜ 小说（Legado 规则）/ 音乐（洛雪 ES module）
+- ⬜ 影视主插件真实源验证（CatVod / hipy）
+- ⬜ 小说（Legado @js 规则）/ 音乐（洛雪 ES module）
 
 ---
 

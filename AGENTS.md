@@ -49,9 +49,12 @@
 │           └── network/NetworkHelper.kt
 │
 ├── plugin-novel/         小说主插件（Legado 基础规则）
+├── plugin-video-zero/    影视主插件（HOST）：CatVod / hipy 源适配，依赖内置 Python 运行时服务
+├── runtime-python/       ⭐ 内置运行时服务：Chaquopy CPython 3.11 + pyc 资源 + Python 桥接
+├── pyramid/              归零box Python 层的明文重建源码（由 runtime-python 引入）
 ├── plugin-test-filter/   子插件（ADDON），用于验证 DEX 跨 classloader 装载
 │
-├── sasa-kernel/src/test/ 内核单测（SasaKernelTest.kt，17 个用例）
+├── sasa-kernel/src/test/ 内核单测（SasaKernelTest.kt，18 个用例）
 │
 ├── app/                  ⭐ 宿主：单 Activity + Compose
 │   └── src/main/java/com/sasa/box/
@@ -184,6 +187,20 @@ CollectionsKt.collectionSizeOrDefault
 因此 `DexPluginLoader` 和 `PluginInstaller` 都必须使用
 `PluginManifest.gson()`，不能各自 `GsonBuilder().create()`。
 给清单新增可选字段时，也要同步更新 `PluginManifestDeserializer`。
+
+### 2.8 内置运行时服务（不是插件）
+
+Chaquopy/CPython 被定性为**宿主编译期内置的运行时服务**，放在 `:runtime-python`：
+
+- 它是全 App 唯一应用 Chaquopy 的模块；解释器、pip 依赖、pyc 资源都在编译期打进 APK。
+- 不占用插件 id、不进入插件树、不能被安装/卸载/启停。
+- 宿主启动时 `kernel.registerRuntime(ChaquopyPythonRuntime(appContext))`，内核用
+  `registerRuntime / runtime(id) / runtimes()` 管理；`PluginContext.runtime(id)` 也暴露给插件。
+- `:plugin-video-zero` 只做 CatVod 协议适配，通过构造器注入的 `PythonRuntimeService`
+  调用运行时；卸载 `host.video` 不会关闭运行时。
+- 原生解释器要求宿主 `defaultConfig.ndk.abiFilters` 声明 ABI；当前仅 `arm64-v8a`。
+- 约束：不能用运行时切换第二套 Chaquopy 模块；Python 版本锁 3.11（匹配原版 pyc magic
+  `a70d0d0a`），升级 pip 依赖或解释器需要重发 APK。
 
 ---
 
@@ -506,8 +523,8 @@ Android 15 / SDK 35 真机冷启动无闪退，日志确认完整链路：
    但 SAF 导入仍是单插件；`.sasap` 里放 `plugins[]` 数组即可复用
 2. **🔴 用真实 Mihon 源验证 `content.filter` 的运行效果** —— 内容路径已接入，
    `:plugin-comic:testDebugUnitTest` 已证明调用与过滤逻辑；尚未在真实源取图时观测
-3. 重建影视主插件 `VideoHostPlugin` + `CatVodSpiderSource`（清空时被删）
-4. 完善小说模块（Legado 规则引擎）
+3. 影视主插件（`host.video` + `runtime-python`）已重建接入，但尚未用真实 hipy/CatVod 源验证
+4. 完善小说模块（Legado 规则引擎，当前跳过 `@js` 规则）
 5. 音乐模块（洛雪 ES module）
 6. 改名 `addon.video.testfilter` → `addon.comic.testfilter`（`parentId` 是 `host.comic`，语义不一致，不影响功能）
 

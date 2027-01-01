@@ -46,13 +46,16 @@ rootProject.name = "DockBox"
 // 内核：不含任何内容能力，可被多个前端复用
 include(":sasa-kernel")
 
+// 内置运行时服务：Chaquopy 提供的 CPython 运行时（编译期打进 APK，不可卸载）
+include(":runtime-python")
+
 // 主程序：插件宿主 + UI 骨架
 include(":app")
 
 // 内容模块插件
 include(":plugin-comic")
 include(":plugin-novel")
-// 影视模块：归零box (peekpro) 逆向还原，带 Chaquopy 跑 hipy 的 Python 源
+// 影视模块：归零box (peekpro) 逆向还原，依赖内置 Python 运行时服务跑 hipy 源
 include(":plugin-video-zero")
 // Python 运行时源码：归零box 明文重建（不含 Chaquopy 插件，见其 build.gradle.kts）
 include(":pyramid")

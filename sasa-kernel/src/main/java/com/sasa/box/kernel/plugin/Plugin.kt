@@ -7,6 +7,7 @@ import com.google.gson.JsonDeserializer
 import com.google.gson.JsonElement
 import com.google.gson.JsonParseException
 import com.sasa.box.kernel.model.ContentType
+import com.sasa.box.kernel.runtime.RuntimeService
 import com.sasa.box.kernel.source.SourceFactory
 import java.lang.reflect.Type
 
@@ -401,6 +402,12 @@ interface PluginContext {
      * 父插件可配合 [childrenOf] 读取直接子插件的元信息，但仍拿不到实例。
      */
     fun manifestOf(pluginId: String): PluginManifest?
+
+    /**
+     * 查询宿主内置的运行时服务（如 Python 运行时）。没有注册时返回 null。
+     * 运行时服务不参与插件树，也不能被插件卸载。
+     */
+    fun runtime(id: String): RuntimeService? = null
 }
 
 /**

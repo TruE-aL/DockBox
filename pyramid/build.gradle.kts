@@ -3,10 +3,10 @@ plugins {
     // ⚠️ 本模块【不】应用 Chaquopy 插件。
     //
     // 原因：Chaquopy 官方硬约束 —— 全 app 只能有一个模块应用它。
-    // 本项目里该名额由 :plugin-video-zero 占用（它需要 Chaquopy 来跑 pyc）。
+    // 本项目里该名额由 :runtime-python（内置运行时服务）占用。
     //
     // 本模块的定位是：**纯 Python 源码仓库**（明文 .py），
-    // 由 :plugin-video-zero 的 Chaquopy 运行时通过 srcDir 引入。
+    // 由 :runtime-python 的 Chaquopy 运行时通过 srcDir 引入。
     // 这样既避免插件冲突，又能让重建代码参与实际运行。
     //
     // 若要单独验证本模块，见 reconstruction/README.md 的本地测试方式。
@@ -37,7 +37,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
-    // 把 Python 源码作为资源打包，供 plugin-video-zero 在运行时读取
+    // 把 Python 源码作为资源打包，供 runtime-python 在运行时读取
     sourceSets {
         getByName("main") {
             assets.srcDirs("src/python")

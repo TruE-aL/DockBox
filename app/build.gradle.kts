@@ -29,10 +29,9 @@ android {
         versionName = "0.1.0"
         multiDexEnabled = true
 
-        // Chaquopy 的 Python 解释器是原生组件。
-        // 插件应用 Chaquopy 时，ABI 必须在**最终 application 模块**声明，
-        // 否则打包时找不到 .so（library 模块里的 abiFilters 只影响它自己）。
-        // 见 plugin-video-zero/build.gradle.kts 的说明。
+        // 内置 Python 运行时服务（:runtime-python，Chaquopy）含原生解释器。
+        // ABI 必须在**最终 application 模块**声明，否则打包时找不到 .so
+        // （library 模块里的 abiFilters 只影响它自己）。
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -84,11 +83,11 @@ androidComponents {
 
 dependencies {
     implementation(project(":sasa-kernel"))
+    // 内置运行时服务（编译期打包 CPython，不可卸载）
+    implementation(project(":runtime-python"))
     implementation(project(":plugin-comic"))
     implementation(project(":plugin-novel"))
     implementation(project(":plugin-video-zero"))
-    // 归零box Python 明文重建源码（连同 assets 一起打包，运行时可读取）
-    implementation(project(":pyramid"))
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)

@@ -739,6 +739,7 @@ private fun PluginDashboard(
     onUninstall: (PluginManifest) -> Unit,
 ) {
     val tree = remember(manifests) { buildTreeRows(manifests) }
+    val runtimes = remember(ready.revision) { ready.kernel.runtimes() }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -788,6 +789,55 @@ private fun PluginDashboard(
                         }
                         ready.warnings.forEach { warning ->
                             Text(warning, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+        item { SectionTitle("内置运行时服务") }
+        if (runtimes.isEmpty()) {
+            item { HintCard("没有注册内置运行时服务") }
+        } else {
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        runtimes.forEach { runtime ->
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = runtime.name,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = if (runtime.builtin) "内置 · 不可卸载" else "可更新",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                }
+                                Text(
+                                    text = "${runtime.id} · ${runtime.version}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                runtime.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                                    Text(
+                                        text = desc,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

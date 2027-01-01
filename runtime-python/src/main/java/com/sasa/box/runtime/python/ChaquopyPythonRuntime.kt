@@ -1,4 +1,4 @@
-package com.sasa.box.plugin.zero
+package com.sasa.box.runtime.python
 
 import android.content.Context
 import android.util.Log
@@ -11,35 +11,34 @@ import com.google.gson.reflect.TypeToken
 import java.io.File
 
 /**
- * Chaquopy 桥：DockBox 侧对 hipy（归零box 的 Python 框架）的唯一入口。
+ * 内置运行时服务：Chaquopy 提供的 CPython 解释器。
+ *
+ * 架构定位
+ * ────────
+ * 它是**编译期内置的运行时服务**，不是插件：
+ * 1. 在编译期由 Chaquopy 打进 APK，随进程存在，不参与插件安装/卸载
+ * 2. 通过 [PythonRuntimeService] 暴露给 HOST 插件（目前是 host.video）
+ * 3. 惰性启动：只有首次加载 Python 源时才调用 Python.start()
+ * 4. 所有权不在某个插件里：卸载 host.video 不会带走运行时
  *
  * 设计要点
  * ────────
- * 1. **单例 + 惰性启动**：Python.start() 是重量级操作，只在首次使用时做。
- * 2. **所有跨语言调用都返回 JSON 字符串**：避免在 Kotlin 侧处理 Python 对象的
- *    生命周期（PyObject 需要手动 close，容易泄漏）。
- * 3. **异常绝不外抛**：Python 侧任何错误都包成 `BridgeResult`，
- *    让上层插件决定怎么提示用户，而不是崩溃。
- * 4. **assets 里的 pyc 会被 Chaquopy 解压到 files 目录**，我们把那个路径
- *    传给 `zero_bridge.setup()`，让 Python 能 import 它们。
- *
- * 与 AVBox 的对应关系
- * ──────────────────
- * AVBox 定义了 `com.github.catvod.crawler.python.IPyLoader` 接口但从未实现。
- * 本类就是那个缺失的实现。方法名对齐，便于迁移：
- *
- *   IPyLoader.clear()          -> clear()
- *   IPyLoader.setConfig()      -> setConfig()
- *   IPyLoader.setRecentPyKey() -> setRecentPyKey()
- *   IPyLoader.getSpider()      -> getSpider()
- *   IPyLoader.proxyInvoke()    -> proxyInvoke()
+ * - 所有跨语言调用返回 JSON / 简单类型，避免 PyObject 生命周期泄漏
+ * - 异常绝不外抛，统一包成 [PythonRuntimeService.Result]
+ * - assets 里的 pyc 解压到私有目录后加入 sys.path，供 Python 侧 import
  */
-object ZeroBridge {
+class ChaquopyPythonRuntime(context: Context) : PythonRuntimeService {
 
-    private const val TAG = "ZeroBridge"
+    private val appContext: Context = context.applicationContext
 
-    /** hipy 默认端口，与 base/localProxy.pyc 里的 `_proxy_port = 9978` 一致 */
-    const val DEFAULT_PORT = 9978
+    override val id: String = PythonRuntimeService.RUNTIME_ID
+
+    override val name: String = "Python 运行时"
+
+    override val version: String = "Chaquopy 17.1 / CPython 3.11"
+
+    override val description: String =
+        "编译期内置的 CPython 运行时，供 hipy / CatVod 的 Python 源使用；随宿主存在，不可卸载。"
 
     @Volatile
     private var python: Python? = null
@@ -48,26 +47,9 @@ object ZeroBridge {
     private var bridge: PyObject? = null
 
     @Volatile
-    private var setupResult: SetupResult? = null
+    private var setupResult: PythonRuntimeService.StartResult? = null
 
     private val gson = Gson()
-
-    /** setup() 的结果 */
-    data class SetupResult(
-        val ok: Boolean,
-        val pythonVersion: String? = null,
-        val port: Int = DEFAULT_PORT,
-        val assetsDir: String? = null,
-        val cacheDir: String? = null,
-        val error: String? = null,
-    )
-
-    /** 通用的调用结果 */
-    data class BridgeResult<T>(
-        val ok: Boolean,
-        val data: T? = null,
-        val error: String? = null,
-    )
 
     // ────────────────────────────────────────────────────────────
     // 启动
@@ -76,14 +58,12 @@ object ZeroBridge {
     /**
      * 启动 Python 并完成 setup。幂等。
      *
-     * @param context 任意 Context（内部会取 applicationContext）
-     * @param port    本地代理端口，默认 [DEFAULT_PORT]
+     * @param port 本地代理端口，默认 [PythonRuntimeService.DEFAULT_PORT]
      */
     @Synchronized
-    fun start(context: Context, port: Int = DEFAULT_PORT): SetupResult {
+    override fun start(port: Int): PythonRuntimeService.StartResult {
         setupResult?.let { return it }
 
-        val appContext = context.applicationContext
         return try {
             // 1. 启动 CPython（Chaquopy 的 AndroidPlatform 会配置好 stdlib 路径）
             if (!Python.isStarted()) {
@@ -92,14 +72,11 @@ object ZeroBridge {
             val py = Python.getInstance()
             python = py
 
-            // 2. 拿到 zero_bridge 模块。它来自 src/main/python/zero_bridge.py，
-            //    Chaquopy 会把它编译进 APK 的 Python 资源里。
+            // 2. 拿到 zero_bridge 模块。它来自 runtime-python 模块的 src/main/python/zero_bridge.py
             val module = py.getModule("zero_bridge")
             bridge = module
 
-            // 3. 找出 pyc 在磁盘上的真实位置。
-            //    Chaquopy 把 assets 原样保留在 APK 里，Python 无法直接 import，
-            //    所以我们需要把它们解压到可写目录。
+            // 3. 把 assets/python-assets 下的 pyc 解压到可写目录
             val pycDir = extractPycAssets(appContext)
             val filesDir = appContext.filesDir.absolutePath
 
@@ -113,25 +90,14 @@ object ZeroBridge {
         } catch (t: Throwable) {
             val err = "${t.javaClass.simpleName}: ${t.message}"
             Log.e(TAG, "start failed", t)
-            val result = SetupResult(ok = false, error = err)
+            val result = PythonRuntimeService.StartResult(ok = false, error = err)
             setupResult = result
             result
         }
     }
 
-    /**
-     * 把 APK assets 里 `python-assets/` 下的 pyc 解压到 filesDir。
-     *
-     * 为什么必须解压
-     * ──────────────
-     * APK 内的 assets 是 zip 条目，Python 的 import 机制需要真实文件路径。
-     * 且 pyc 需要可读的文件系统路径才能被 `importlib` 的 SourceFileLoader 处理。
-     *
-     * @return 解压后的目录绝对路径
-     */
     private fun extractPycAssets(context: Context): String {
         val target = File(context.filesDir, "hipy-pyc")
-        // 用 marker 判断是否已解压过（避免每次启动都做 IO）
         val marker = File(target, ".extracted")
         if (marker.isFile && marker.readText() == EXTRACT_MARKER) {
             return target.absolutePath
@@ -145,98 +111,83 @@ object ZeroBridge {
         return target.absolutePath
     }
 
-    private const val EXTRACT_MARKER = "python-assets-v2"
-
     /** 递归复制 assets 下的一棵子树 */
     private fun copyAssetTree(context: Context, assetPath: String, target: File) {
         val children = context.assets.list(assetPath) ?: return
         if (children.isEmpty()) {
-            // 是文件
             target.parentFile?.mkdirs()
             context.assets.open(assetPath).use { input ->
                 target.outputStream().use { output -> input.copyTo(output) }
             }
             return
         }
-        // 是目录
         target.mkdirs()
         for (child in children) {
             copyAssetTree(context, "$assetPath/$child", File(target, child))
         }
     }
 
-    private fun parseSetupResult(raw: String): SetupResult {
+    private fun parseSetupResult(raw: String): PythonRuntimeService.StartResult {
         return try {
             val obj = JsonParser.parseString(raw).asJsonObject
-            SetupResult(
+            PythonRuntimeService.StartResult(
                 ok = obj.get("ok")?.asBoolean ?: false,
                 pythonVersion = obj.get("python")?.asString,
-                port = obj.get("port")?.asInt ?: DEFAULT_PORT,
+                port = obj.get("port")?.asInt ?: PythonRuntimeService.DEFAULT_PORT,
                 assetsDir = obj.get("assets_dir")?.asString,
                 cacheDir = obj.get("cache_dir")?.asString,
                 error = obj.get("error")?.asString,
             )
         } catch (t: Throwable) {
-            SetupResult(ok = false, error = "解析 setup 结果失败: $raw")
+            PythonRuntimeService.StartResult(ok = false, error = "解析 setup 结果失败: $raw")
         }
     }
 
-    val isReady: Boolean get() = setupResult?.ok == true
+    override val isReady: Boolean get() = setupResult?.ok == true
 
     // ────────────────────────────────────────────────────────────
-    // IPyLoader 的对应方法
+    // 源调用
     // ────────────────────────────────────────────────────────────
 
-    /** 对应 `IPyLoader.clear()` */
     @Synchronized
-    fun clear(): BridgeResult<Unit> = callRaw("clear") { BridgeResult(true, Unit) }
+    override fun clear(): PythonRuntimeService.Result<Unit> =
+        callRaw("clear") { PythonRuntimeService.Result(true, Unit) }
 
-    /** 对应 `IPyLoader.setConfig(jsonStr)` */
     @Synchronized
-    fun setConfig(jsonStr: String?): BridgeResult<Unit> =
-        callRaw("set_config", jsonStr ?: "") { BridgeResult(true, Unit) }
+    override fun setConfig(jsonStr: String?): PythonRuntimeService.Result<Unit> =
+        callRaw("set_config", jsonStr ?: "") { PythonRuntimeService.Result(true, Unit) }
 
-    /** 对应 `IPyLoader.setRecentPyKey(key)` */
     @Synchronized
-    fun setRecentPyKey(key: String?): BridgeResult<Unit> =
-        callRaw("set_recent_py_key", key ?: "") { BridgeResult(true, Unit) }
+    override fun setRecentPyKey(key: String?): PythonRuntimeService.Result<Unit> =
+        callRaw("set_recent_py_key", key ?: "") { PythonRuntimeService.Result(true, Unit) }
 
-    /**
-     * 对应 `IPyLoader.getSpider(key, cls, ext)`。
-     *
-     * 注意：返回的不是 Python 对象，而是源的元信息（key + name）。
-     * 真正的调用通过 [invoke] 用 method 名字转发。
-     * 这样做是因为 PyObject 跨语言传不安全（生命周期难管理）。
-     */
     @Synchronized
-    fun getSpider(key: String, cls: String? = null, ext: String? = null): BridgeResult<String> {
-        val b = bridge ?: return BridgeResult(false, error = "Python 未启动")
+    override fun loadSpider(
+        key: String,
+        cls: String?,
+        ext: String?,
+    ): PythonRuntimeService.Result<String> {
+        val b = bridge ?: return PythonRuntimeService.Result(false, error = "Python 未启动")
         return try {
             val raw = b.callAttr("get_spider", key, cls ?: "", ext ?: "").toString()
             val obj = JsonParser.parseString(raw).asJsonObject
             if (obj.get("ok")?.asBoolean == true) {
-                BridgeResult(true, data = obj.get("name")?.asString ?: key)
+                PythonRuntimeService.Result(true, data = obj.get("name")?.asString ?: key)
             } else {
-                BridgeResult(false, error = obj.get("error")?.asString)
+                PythonRuntimeService.Result(false, error = obj.get("error")?.asString)
             }
         } catch (t: Throwable) {
-            BridgeResult(false, error = "${t.javaClass.simpleName}: ${t.message}")
+            PythonRuntimeService.Result(false, error = "${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
-    /**
-     * 通用方法调用。对应 AVBox `Spider` 的六个方法。
-     *
-     * @param key     源的 key；多个源并存时按 key 定位，为空时退回最近加载的源
-     * @param method  "homeContent" / "homeVideoContent" / "categoryContent" /
-     *                "detailContent" / "searchContent" / "playerContent" /
-     *                "action" / "liveContent" / "isVideoFormat"
-     * @param args    按 Python 侧方法签名顺序排列的参数
-     * @return        hipy 返回的 JSON 字符串
-     */
     @Synchronized
-    fun invoke(key: String?, method: String, vararg args: Any?): BridgeResult<String> {
-        val b = bridge ?: return BridgeResult(false, error = "Python 未启动")
+    override fun invoke(
+        key: String?,
+        method: String,
+        vararg args: Any?,
+    ): PythonRuntimeService.Result<String> {
+        val b = bridge ?: return PythonRuntimeService.Result(false, error = "Python 未启动")
         return try {
             val argsJson = gson.toJson(args.toList())
             val raw = if (key.isNullOrBlank()) {
@@ -246,7 +197,7 @@ object ZeroBridge {
             }
             val obj = JsonParser.parseString(raw).asJsonObject
             if (obj.get("ok")?.asBoolean == true) {
-                BridgeResult(
+                PythonRuntimeService.Result(
                     true,
                     data = obj.get("data")?.takeIf { !it.isJsonNull }?.asString,
                 )
@@ -254,22 +205,16 @@ object ZeroBridge {
                 val err = obj.get("error")?.asString
                 val tb = obj.get("traceback")?.asString
                 Log.e(TAG, "invoke($method) failed: $err\n$tb")
-                BridgeResult(false, error = err)
+                PythonRuntimeService.Result(false, error = err)
             }
         } catch (t: Throwable) {
             Log.e(TAG, "invoke($method) threw", t)
-            BridgeResult(false, error = "${t.javaClass.simpleName}: ${t.message}")
+            PythonRuntimeService.Result(false, error = "${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
-    /**
-     * 对应 `IPyLoader.proxyInvoke(params)`。
-     *
-     * 返回 `[statusCode, contentType, data, headers, isBase64]`，
-     * 与 AVBox `Spider.proxyLocal()` 的 `Array<Any?>` 契约一致。
-     */
     @Synchronized
-    fun proxyInvoke(params: Map<String, String>?): Array<Any?>? {
+    override fun proxyInvoke(params: Map<String, String>?): Array<Any?>? {
         val b = bridge ?: return null
         return try {
             val paramsJson = gson.toJson(params ?: emptyMap<String, String>())
@@ -292,9 +237,8 @@ object ZeroBridge {
         }
     }
 
-    /** `t4_api` 的值：`http://127.0.0.1:{port}/proxy?do=py` */
     @Synchronized
-    fun t4Api(): String? {
+    override fun t4Api(): String? {
         val b = bridge ?: return null
         return try {
             b.callAttr("t4_api").toString()
@@ -303,9 +247,8 @@ object ZeroBridge {
         }
     }
 
-    /** 启动自检，返回 JSON 字符串（Python 侧各模块是否可导入） */
     @Synchronized
-    fun selfCheck(): String {
+    override fun selfCheck(): String {
         val b = bridge ?: return """{"ready":false,"error":"Python 未启动"}"""
         return try {
             b.callAttr("selfcheck").toString()
@@ -314,9 +257,8 @@ object ZeroBridge {
         }
     }
 
-    /** 取回 Python 侧日志（用于打 logcat 或展示到调试页） */
     @Synchronized
-    fun logs(): List<String> {
+    override fun logs(): List<String> {
         val b = bridge ?: return emptyList()
         return try {
             val py = b.callAttr("get_logs")
@@ -330,13 +272,17 @@ object ZeroBridge {
     // 内部
     // ────────────────────────────────────────────────────────────
 
-    private inline fun callRaw(method: String, vararg args: Any?, onOk: () -> BridgeResult<Unit>): BridgeResult<Unit> {
-        val b = bridge ?: return BridgeResult(false, error = "Python 未启动")
+    private inline fun callRaw(
+        method: String,
+        vararg args: Any?,
+        onOk: () -> PythonRuntimeService.Result<Unit>,
+    ): PythonRuntimeService.Result<Unit> {
+        val b = bridge ?: return PythonRuntimeService.Result(false, error = "Python 未启动")
         return try {
             b.callAttr(method, *args)
             onOk()
         } catch (t: Throwable) {
-            BridgeResult(false, error = "${t.javaClass.simpleName}: ${t.message}")
+            PythonRuntimeService.Result(false, error = "${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
@@ -347,5 +293,10 @@ object ZeroBridge {
         } catch (t: Throwable) {
             emptyMap()
         }
+    }
+
+    companion object {
+        private const val TAG = "PythonRuntime"
+        private const val EXTRACT_MARKER = "python-assets-v2"
     }
 }

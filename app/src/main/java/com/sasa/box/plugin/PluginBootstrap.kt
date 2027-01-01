@@ -11,10 +11,12 @@ import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginHttp
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.plugin.SasaPlugin
+import com.sasa.box.kernel.runtime.RuntimeService
 import com.sasa.box.kernel.source.SourceFactory
 import com.sasa.box.plugin.comic.ComicHostPlugin
 import com.sasa.box.plugin.novel.NovelHostPlugin
 import com.sasa.box.plugin.zero.VideoHostPlugin
+import com.sasa.box.runtime.python.ChaquopyPythonRuntime
 import com.sasa.box.ui.content.SourceRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -104,6 +106,8 @@ class AndroidPluginContext(
 
     override fun manifestOf(pluginId: String): PluginManifest? =
         kernelRef?.manifestOf(pluginId)
+
+    override fun runtime(id: String): RuntimeService? = kernelRef?.runtime(id)
 
     private fun sanitize(id: String): String =
         id.replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -275,6 +279,11 @@ object PluginBootstrap {
             ctx.attach(realKernel)
             val warnings = mutableListOf<String>()
 
+            // 内置运行时服务：Chaquopy CPython，编译期打包、不可卸载。
+            // 只在首次需要 Python 源时惰性启动，注册本身不启动解释器。
+            val pythonRuntime = ChaquopyPythonRuntime(appContext)
+            realKernel.registerRuntime(pythonRuntime)
+
             // 编译进 APK 的主插件
             val builtin = listOf(
                 ComicHostPlugin(
@@ -282,11 +291,10 @@ object PluginBootstrap {
                     sourceRoot = File(appContext.filesDir, "mihon-sources").absolutePath,
                 ),
                 NovelHostPlugin(ctx),
-                // 影视：归零box 逆向还原，走 Chaquopy 跑 hipy 的 Python 源。
-                // Python 运行时是惰性启动的，这里只是注册插件，不启动 Python。
+                // 影视：归零box 逆向还原；Python 能力来自内置运行时服务。
                 VideoHostPlugin(
-                    appContext = appContext,
                     context = ctx,
+                    pythonRuntime = pythonRuntime,
                 ),
             )
             realKernel.installAll(builtin).failures.forEach {

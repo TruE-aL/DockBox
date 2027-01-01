@@ -8,6 +8,7 @@ import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.plugin.SasaPlugin
+import com.sasa.box.kernel.runtime.RuntimeService
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.kernel.source.SourceFactory
 
@@ -50,6 +51,9 @@ class SasaKernel(
 
     /** 源工厂：engine -> factory */
     private val factories = LinkedHashMap<String, SourceFactory>()
+
+    /** 内置运行时服务：id -> service（编译期内置，不参与插件装卸） */
+    private val runtimeServices = LinkedHashMap<String, RuntimeService>()
 
     /** 已创建的源：id -> 源 */
     private val sources = LinkedHashMap<String, ContentSource>()
@@ -393,6 +397,19 @@ class SasaKernel(
         walk(pluginId)
         return result
     }
+
+    // ────────────────────────────────────────────────
+    // 内置运行时服务
+    // ────────────────────────────────────────────────
+
+    /** 注册宿主编译期内置的运行时服务。同名 id 覆盖为新实例。 */
+    fun registerRuntime(service: RuntimeService) {
+        synchronized(lock) { runtimeServices[service.id] = service }
+    }
+
+    fun runtime(id: String): RuntimeService? = synchronized(lock) { runtimeServices[id] }
+
+    fun runtimes(): List<RuntimeService> = synchronized(lock) { runtimeServices.values.toList() }
 
     // ────────────────────────────────────────────────
     // 源管理

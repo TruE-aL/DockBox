@@ -1,6 +1,5 @@
 package com.sasa.box.plugin.zero
 
-import android.content.Context
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.sasa.box.kernel.model.Capability
@@ -16,6 +15,7 @@ import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.kernel.source.SourceConfig
 import com.sasa.box.kernel.source.SourceFactory
 import com.sasa.box.kernel.source.SourceMeta
+import com.sasa.box.runtime.python.PythonRuntimeService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -34,12 +34,13 @@ import okhttp3.OkHttpClient
  *   playerContent      → {"parse":0,"playUrl":"...","header":{...}}
  *
  * 本类负责在 CatVod 的 JSON 和内核的强类型模型之间转换。
- * **不碰 Python**，只调 [ZeroBridge.invoke]。
+ * **不碰 Python**，只通过宿主内置运行时服务 [PythonRuntimeService] 调用。
  */
 class ZeroSource(
     private val key: String,
     private val displayName: String,
     private val config: SourceConfig,
+    private val runtime: PythonRuntimeService,
     private val http: OkHttpClient,
 ) : ContentSource {
 
@@ -58,7 +59,7 @@ class ZeroSource(
         engine = "hipy",
         extra = buildMap {
             put("key", key)
-            put("t4_api", ZeroBridge.t4Api() ?: "")
+            put("t4_api", runtime.t4Api() ?: "")
         },
     )
 
@@ -67,7 +68,7 @@ class ZeroSource(
     // ────────────────────────────────────────────────────────────
 
     override suspend fun home(): List<MediaItem> {
-        val r = ZeroBridge.invoke(key, "homeContent", false)
+        val r = runtime.invoke(key, "homeContent", false)
         if (!r.ok || r.data.isNullOrBlank()) return emptyList()
         return parseList(r.data)
     }
@@ -83,7 +84,7 @@ class ZeroSource(
     ): PagedResult<MediaItem> {
         // CatVod: categoryContent(tid, pg, filter, extend)
         // filter 传 true 表示源支持筛选；extend 是 Map<String,String>
-        val r = ZeroBridge.invoke(
+        val r = runtime.invoke(
             key,
             "categoryContent",
             categoryId,
@@ -103,7 +104,7 @@ class ZeroSource(
 
     override suspend fun search(query: String, page: Int): PagedResult<MediaItem> {
         // CatVod: searchContent(key, quick, pg)
-        val r = ZeroBridge.invoke(key, "searchContent", query, false, page.toString())
+        val r = runtime.invoke(key, "searchContent", query, false, page.toString())
         if (!r.ok || r.data.isNullOrBlank()) {
             return PagedResult(emptyList(), page, false)
         }
@@ -115,7 +116,7 @@ class ZeroSource(
     // ────────────────────────────────────────────────────────────
 
     override suspend fun detail(itemId: String): MediaDetail? {
-        val r = ZeroBridge.invoke(key, "detailContent", listOf(itemId))
+        val r = runtime.invoke(key, "detailContent", listOf(itemId))
         if (!r.ok || r.data.isNullOrBlank()) return null
         return parseDetail(r.data)
     }
@@ -135,14 +136,14 @@ class ZeroSource(
         val rawId = parts.getOrNull(1) ?: chapterId
 
         // CatVod: playerContent(flag, id, vipFlags)
-        val r = ZeroBridge.invoke(key, "playerContent", flag, rawId, null)
+        val r = runtime.invoke(key, "playerContent", flag, rawId, null)
         if (!r.ok || r.data.isNullOrBlank()) return ContentPayload.Empty
 
         return parsePlayer(r.data, flag)
     }
 
     override suspend fun filters(): List<Filter> {
-        val r = ZeroBridge.invoke(key, "homeContent", true)
+        val r = runtime.invoke(key, "homeContent", true)
         if (!r.ok || r.data.isNullOrBlank()) return emptyList()
         return parseFilters(r.data)
     }
@@ -316,10 +317,10 @@ class ZeroSource(
  * hipy 源的工厂。
  *
  * 与 [ZeroSource] 分离的原因：内核的 [SourceFactory] 契约要求能「发现」源，
- * 而发现过程必须启动 Python（重量级），所以放在工厂里延迟做。
+ * 而发现过程必须启动宿主内置的 Python 运行时（重量级），所以放在工厂里延迟做。
  */
 class ZeroSourceFactory(
-    private val appContext: Context,
+    private val runtime: PythonRuntimeService,
     private val http: OkHttpClient,
 ) : SourceFactory {
 
@@ -344,12 +345,12 @@ class ZeroSourceFactory(
      */
     override suspend fun create(config: SourceConfig): ContentSource? = withContext(Dispatchers.IO) {
         val key = config.extra["key"] ?: config.key
-        val loaded = ZeroBridge.getSpider(key)
+        val loaded = runtime.loadSpider(key)
         if (!loaded.ok) return@withContext null
-        ZeroBridge.setRecentPyKey(key)
+        runtime.setRecentPyKey(key)
         val name = loaded.data ?: config.name ?: key
         discovered[key] = name
-        ZeroSource(key = key, displayName = name, config = config, http = http)
+        ZeroSource(key = key, displayName = name, config = config, runtime = runtime, http = http)
     }
 
     /**
@@ -385,19 +386,20 @@ class ZeroSourceFactory(
         }
         if (entries.isEmpty()) return@withContext emptyList()
 
-        val setup = ZeroBridge.start(appContext)
+        val setup = runtime.start()
         check(setup.ok) { "Python 运行时启动失败：${setup.error ?: "未知错误"}" }
 
         entries.map { (key, name) ->
-            val loaded = ZeroBridge.getSpider(key)
+            val loaded = runtime.loadSpider(key)
             check(loaded.ok) { "加载源失败（$key）：${loaded.error ?: "未知错误"}" }
-            ZeroBridge.setRecentPyKey(key)
+            runtime.setRecentPyKey(key)
             val displayName = loaded.data ?: name
             discovered[key] = displayName
             ZeroSource(
                 key = key,
                 displayName = displayName,
                 config = SourceConfig(key = key, name = displayName, raw = key),
+                runtime = runtime,
                 http = http,
             )
         }
