@@ -310,9 +310,8 @@ async function __dockboxLoadExplore(index, page) {
             throw 'Explore page has no loader';
         }
     } else if (type === 'mixed') {
-        // mixed 的 page 参数是 0-based 的索引
-        var pageIndex = Math.max(0, currentPage - 1);
-        var res = await p.load(pageIndex);
+        // Venera 的 MultiPageLoadingState 从 page=1 开始调用 loadMixed（nhentai 等源也按 1-based 处理）
+        var res = await p.load(currentPage);
         var data = (res && Array.isArray(res.data)) ? res.data : [];
         for (var i = 0; i < data.length; i++) {
             var part = data[i];

@@ -1390,7 +1390,7 @@ class VeneraJsEngine(
                 val element = state.doc.getElementById(id) ?: return null
                 return addElement(state, element)
             }
-            "getText" -> return elementAt(state, message)?.let(::elementTextContent) ?: ""
+            "getText" -> return elementAt(state, message)?.let { elementTextContent(it) } ?: ""
             "getAttributes" -> {
                 val element = elementAt(state, message) ?: return emptyMap<String, String>()
                 val map = LinkedHashMap<String, String>()
@@ -1493,10 +1493,10 @@ class VeneraJsEngine(
             when (node) {
                 is TextNode -> builder.append(node.wholeText)
                 is DataNode -> builder.append(node.wholeData)
-                is Element -> node.childNodes().forEach(::appendNode)
+                is Element -> node.childNodes().forEach { appendNode(it) }
             }
         }
-        element.childNodes().forEach(::appendNode)
+        element.childNodes().forEach { appendNode(it) }
         return builder.toString()
     }
 

@@ -148,7 +148,7 @@ class ComicHostPlugin : HostPlugin, HostContentViewProvider {
 - `load_data` / `save_data` / `delete_data` / `load_setting` / `isLogged` / `cookie` / `random` / `uuid` / `delay` / `compute` / `UI` / `getLocale` / `getPlatform` 等。
 - `init()` 延迟到首次使用源时执行，避免启动恢复已安装源时被源脚本的初始化网络请求阻塞；包装层容忍源脚本自身未处理的 Promise 拒绝。
 - 登录：密码 `account.login`、Cookie 字段 `account.loginWithCookies.validate`、WebView `checkStatus` / `onLoginSuccess`（`completeWebLogin` 同步 Cookie 与 localStorage 并写 `account="ok"`）；`logout` 调用源回调并清除账号标记。
-- 解析兼容：`dockbox.js` 支持 `Map`/分组 `Map` 的 `chapters` 与 `Map` 标签，补齐旧 QuickJS 缺少的 `Array/String.prototype.at`、`replaceAll`、`flat/flatMap`；`multiPageComicList` 的 `loadNext(next)` 会缓存上一页 token（首屏传 `null`），`mixed` 的页参数按 0-based 传入，搜索默认选项按 Venera `optionList` 规则生成；主上下文、`compute` 与 `modifyImage` 上下文均注入 `console.log/info/warn/error/debug` 转发到日志。
+- 解析兼容：`dockbox.js` 支持 `Map`/分组 `Map` 的 `chapters` 与 `Map` 标签，补齐旧 QuickJS 缺少的 `Array/String.prototype.at`、`replaceAll`、`flat/flatMap`；`multiPageComicList` 的 `loadNext(next)` 会缓存上一页 token（首屏传 `null`），`mixed` 的页参数按 1-based 传入（与 Venera `MultiPageLoadingState` 一致），搜索默认选项按 Venera `optionList` 规则生成；主上下文、`compute` 与 `modifyImage` 上下文均注入 `console.log/info/warn/error/debug` 转发到日志。
 
 ### 5.1.7 内置漫画阅读器（`plugin-comic/.../ui/ComicReader.kt`）
 
