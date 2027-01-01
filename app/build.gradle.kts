@@ -29,12 +29,8 @@ android {
         versionName = "0.1.0"
         multiDexEnabled = true
 
-        // 内置 Python 运行时服务（:runtime-python，Chaquopy）含原生解释器。
-        // ABI 必须在**最终 application 模块**声明，否则打包时找不到 .so
-        // （library 模块里的 abiFilters 只影响它自己）。
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
+        // Chaquopy 已拆分到独立侧载的运行时 APK（:runtime-python），
+        // 主 App 不再包含 CPython 原生库，因此不再需要固定 ABIs。
     }
 
     buildTypes {
@@ -83,8 +79,8 @@ androidComponents {
 
 dependencies {
     implementation(project(":sasa-kernel"))
-    // 内置运行时服务（编译期打包 CPython，不可卸载）
-    implementation(project(":runtime-python"))
+    // Python 运行时服务契约（AIDL + 接口），实际运行时在独立侧载 APK 中
+    implementation(project(":runtime-python-api"))
     implementation(project(":plugin-comic"))
     implementation(project(":plugin-novel"))
     implementation(project(":plugin-video-zero"))

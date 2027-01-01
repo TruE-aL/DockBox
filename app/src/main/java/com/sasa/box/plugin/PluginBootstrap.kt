@@ -16,7 +16,7 @@ import com.sasa.box.kernel.source.SourceFactory
 import com.sasa.box.plugin.comic.ComicHostPlugin
 import com.sasa.box.plugin.novel.NovelHostPlugin
 import com.sasa.box.plugin.zero.VideoHostPlugin
-import com.sasa.box.runtime.python.ChaquopyPythonRuntime
+import com.sasa.box.runtime.python.RemotePythonRuntime
 import com.sasa.box.ui.content.SourceRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -279,9 +279,9 @@ object PluginBootstrap {
             ctx.attach(realKernel)
             val warnings = mutableListOf<String>()
 
-            // 内置运行时服务：Chaquopy CPython，编译期打包、不可卸载。
-            // 只在首次需要 Python 源时惰性启动，注册本身不启动解释器。
-            val pythonRuntime = ChaquopyPythonRuntime(appContext)
+            // 外部运行时服务客户端：连接独立侧载的 Python 运行时 APK。
+            // 注册本身不绑定服务，首次真正需要 Python 源时才 bindService。
+            val pythonRuntime = RemotePythonRuntime(appContext)
             realKernel.registerRuntime(pythonRuntime)
 
             // 编译进 APK 的主插件（入口类保持无参构造，后续可改为外部 DEX 插件）

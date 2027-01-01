@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 仅通过 AIDL Service 对外提供 Python 运行时能力，没有桌面入口。
+         Service 受签名权限保护，只有同签名宿主可绑定。 -->
+    <application
+        android:label="DockBox Python 运行时"
+        android:hasCode="true">
+
+        <service
+            android:name=".PythonRuntimeHostService"
+            android:exported="true"
+            android:permission="com.sasa.box.permission.PYTHON_RUNTIME" />
+
+    </application>
+
+</manifest>

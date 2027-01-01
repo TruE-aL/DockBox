@@ -7,8 +7,8 @@ plugins {
  * 影视主插件（HOST）：只负责 CatVod / hipy 源的适配与协议转换。
  *
  * 它**不再**应用 Chaquopy，也不打包 Python 运行时：
- * CPython、pyc 与 Python 桥接都在 `:runtime-python` 模块里，
- * 那是宿主的编译期内置运行时服务（不可卸载），本模块只依赖它暴露的
+ * CPython、pyc 与 Python 桥接都在独立侧载的 `:runtime-python` APK 里，
+ * 主 App 通过 AIDL 连接它；本模块只依赖 `:runtime-python-api` 暴露的
  * PythonRuntimeService 接口。
  */
 android {
@@ -33,7 +33,7 @@ kotlin {
 
 dependencies {
     implementation(project(":sasa-kernel"))
-    implementation(project(":runtime-python"))
+    implementation(project(":runtime-python-api"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.gson)
     implementation(libs.okhttp)

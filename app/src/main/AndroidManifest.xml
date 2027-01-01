@@ -4,6 +4,16 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- 与独立 Python 运行时 APK 绑定的签名级权限 -->
+    <permission
+        android:name="com.sasa.box.permission.PYTHON_RUNTIME"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.sasa.box.permission.PYTHON_RUNTIME" />
+
+    <queries>
+        <package android:name="com.sasa.box.runtime.python" />
+    </queries>
+
     <application
         android:name=".base.SasaApp"
         android:allowBackup="true"

@@ -24,7 +24,8 @@ app ──→ plugin-comic ──→ sasa-kernel
 |---|---|
 | `sasa-kernel` | 插件内核：清单协议、插件树、扩展点、DEX 加载器。不依赖 app，可独立发布 AAR |
 | `app` | 宿主：单 Activity + Compose，导入 / 安装 / 启停插件，导航由已装 HOST 动态生成 |
-| `runtime-python` | **内置运行时服务**：Chaquopy 提供的 CPython 3.11 + pyc 资源。编译期打进 APK，不参与插件树，不可卸载 |
+| `runtime-python-api` | Python 运行时轻量契约：`PythonRuntimeService` 接口 + AIDL + JSON 编解码 |
+| `runtime-python` | **独立侧载运行时 APK**：唯一应用 Chaquopy 的模块（CPython 3.11 + pyc），通过 AIDL Service 向主 App 提供能力 |
 | `plugin-comic` | 漫画主插件（HOST），内置 Mihon 源兼容层 |
 | `plugin-novel` | 小说主插件（HOST），Legado 书源规则引擎 |
 | `plugin-video-zero` | 影视主插件（HOST），CatVod / hipy Python 源适配；依赖内置 Python 运行时服务 |
@@ -48,29 +49,26 @@ app ──→ plugin-comic ──→ sasa-kernel
 
 ---
 
-## 内置运行时服务
+## 运行时服务（独立侧载 APK）
 
-Python 运行时不是插件，而是宿主编译期内置的**运行时服务**：
+Python 运行时既不是插件，也不再打进主 APK，而是拆成独立侧载的运行时 APK：
 
-```kotlin
-interface RuntimeService {
-    val id: String        // "python"
-    val name: String
-    val version: String
-    val builtin: Boolean  // 默认 true：编译期打进 APK，不可卸载
-}
-
-kernel.registerRuntime(pythonRuntime)     // 宿主启动时注册
-kernel.runtime("python")                  // 插件/UI 查询
-kernel.runtimes()                         // 控制台展示
+```text
+runtime-python-api（接口 + AIDL + JSON codec，轻量）
+        ↑                    ↑
+   app（RemotePythonRuntime / Binder 客户端）
+        ↑
+   runtime-python APK（Chaquopy + CPython 3.11 + pyc + AIDL Service）
 ```
 
-约束与边界：
-
-- `runtime-python` 是全 App **唯一**应用 Chaquopy 的模块；CPython 解释器与 pip 依赖在编译期固定（Python 3.11，匹配原版 pyc magic）。
-- 运行时服务不占用插件 id、不参与安装/卸载/启停；卸载 `host.video` 只会清掉源实例，不会关闭运行时。
-- `host.video` 通过 `PythonRuntimeService` 接口调用运行时，不直接接触 Chaquopy，因此未来替换实现（例如纯 Kotlin 或其他引擎）不影响插件对外契约。
-- 原生解释器要求宿主 `defaultConfig.ndk.abiFilters` 声明 ABI；当前仅 `arm64-v8a`。
+- 主 App 不再应用 Chaquopy、不再打包 `libpython3.11.so`/pyc，也不再限制 ABI；体积从约 53 MB 降到约 26 MB。
+- `runtime-python` 是独立 `applicationId = com.sasa.box.runtime.python` 的 APK，只含 arm64-v8a，通过
+  `PythonRuntimeHostService`（签名权限 `com.sasa.box.permission.PYTHON_RUNTIME`）暴露 JSON/AIDL 接口。
+- `kernel.registerRuntime(RemotePythonRuntime(appContext))` 注册服务客户端；`PluginContext.runtime("python")` 返回同一
+  `PythonRuntimeService`，`host.video` 无感知进程边界。
+- 未安装运行时 APK 时注册仍成功，首次需要 Python 源时才绑定，失败返回明确错误，不影响漫画/小说等其它 HOST。
+- 两个 APK 必须是**同一次构建/同一签名**（CI 同时产出 `dockbox_*_debug.apk` 与 `dockbox_python_runtime_*_debug.apk`），
+  否则签名权限校验会失败。
 
 ---
 
