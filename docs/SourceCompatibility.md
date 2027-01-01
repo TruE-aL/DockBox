@@ -46,7 +46,8 @@
 ## 自动化冒烟
 
 - JVM 单测：`:sasa-kernel:testDebugUnitTest`、`:plugin-comic:testDebugUnitTest`、`:plugin-novel:testDebugUnitTest`。
-- 真机/模拟器 instrumented 冒烟（规划：Gradle Managed Device 或真机农场）：
-  - 插件装卸：导入 `.sasap` → 安装确认页 → 内核出现条目 → 卸载清理。
-  - 内容消费：选择已导入源 → 详情 → 章节 → 进入阅读器 → 上报进度写入书架/历史。
-  - 依赖隔离：DexClassLoader 行为差异必须在真机断言（JVM 单测不能替代）。
+- 真机/模拟器 instrumented 冒烟：`app/src/androidTest/.../DockBoxSmokeTest.kt`
+  （当前已随 CI `:app:assembleDebugAndroidTest` 编译；在设备/托管设备上运行 `:app:connectedDebugAndroidTest`）：
+  - 内核初始化 + 内置 HOST 安装断言。
+  - 消费闭环存储：书架 / 历史 / 进度写入后可读、可移除。
+  - 完整真机源验证仍按上表人工执行；依赖隔离（DexClassLoader 行为差异）必须在真机断言。
