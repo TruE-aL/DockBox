@@ -593,7 +593,7 @@ Android 15 / SDK 35 真机冷启动无闪退，日志确认完整链路：
 - 插件原地升级：`PluginBootstrap.preparePackage` + `importPreparedPackage`；`PluginInstaller.inspect/backup/restoreBackup`；版本比较防降级、失败回滚旧版并保留数据/源配置；`DexPluginLoader.scan` 跳过 `.staging-*`/`.backup-*` 隐藏目录。
 - 安全 L0/L1：导入前确认页（id/名称/版本/作者/来源/SHA-256 可选校验/风险提示）；`PluginInstaller` 限制包大小 256MB、条目 512、单文件 64MB、总解压 128MB；`importPreparedPackage(requireSha256=true)` 供市场渠道强制校验。
 - 消费闭环：`LibraryStore`（SQLite，三表：`shelf_items` / `history_entries` / `progress_entries`）；`AggregatePanel` 提供聚合搜索（单源失败局部错误）+ 继续阅读 + 书架 + 历史；`ContentDetailDialog` 支持加入/移出书架与 `initialChapterId` 续读；`plugin-comic` 阅读器已接入 `onProgress`。
-- 真实源兼容清单见 `docs/SourceCompatibility.md`；`app/src/androidTest/.../DockBoxSmokeTest.kt` 提供 instrumented 冒烟（内核启动 + 书架/历史/进度落盘），CI 已编译 `:app:assembleDebugAndroidTest`，真机/托管设备执行（`connectedDebugAndroidTest`）仍待接入 CI 设备环境。
+- 真实源兼容清单见 `docs/SourceCompatibility.md`；`app/src/androidTest/.../DockBoxSmokeTest.kt` 提供 instrumented 冒烟（内核启动 + 书架/历史/进度落盘），CI 已通过 GitHub emulator runner（x86_64 API 35）实际运行 `:app:connectedDebugAndroidTest`（见 P1 落地说明）。
 
 ### 🔴 安全事项（最高优先级，仍未处理）
 

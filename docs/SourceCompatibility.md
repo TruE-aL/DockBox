@@ -47,7 +47,7 @@
 
 - JVM 单测：`:sasa-kernel:testDebugUnitTest`、`:plugin-comic:testDebugUnitTest`、`:plugin-novel:testDebugUnitTest`。
 - 真机/模拟器 instrumented 冒烟：`app/src/androidTest/.../DockBoxSmokeTest.kt`
-  （当前已随 CI `:app:assembleDebugAndroidTest` 编译；在设备/托管设备上运行 `:app:connectedDebugAndroidTest`）：
+  （CI `instrumented` job 已用 GitHub 免费 emulator runner 在 x86_64 API 35 运行 `:app:connectedDebugAndroidTest`；本地真机同样可执行 `./gradlew :app:connectedDebugAndroidTest`）：
   - 内核初始化 + 内置 HOST 安装断言。
   - 消费闭环存储：书架 / 历史 / 进度写入后可读、可移除。
   - 完整真机源验证仍按上表人工执行；依赖隔离（DexClassLoader 行为差异）必须在真机断言。

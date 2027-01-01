@@ -177,7 +177,7 @@ host.video                              HOST
 
 ### 应用内插件市场
 
-- 默认索引：`https://raw.githubusercontent.com/TruE-aL/DockBox-plugins/main/market.json`；「市场」页右上角可增删索引源、刷新（OkHttp ETag/Last-Modified 缓存，失败回退缓存并显示局部错误）。
+- 默认索引：`https://raw.githubusercontent.com/TruE-aL/DockBox-plugins/main/market.json`（已发布 `v1.0.0` 已签名 `host.comic` 1.6.0 与 `host.novel` 2.0.0）；「市场」页右上角可增删索引源、刷新（OkHttp ETag/Last-Modified 缓存，失败回退缓存并显示局部错误）。
 - 视图：推荐 / 全部 / 已装（含更新）；按 `minKernel` 与设备 ABI 过滤不兼容项；未签名显示风险徽章。
 - 选中插件解析 `parentId` + `dependsOn` 闭包，按拓扑顺序一次确认批量安装；下载显示进度并强制校验 `sha256`（失败清理临时文件），升级复用 P0 原地升级（防降级/备份回滚/保留数据）。
 
