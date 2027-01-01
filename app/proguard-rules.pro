@@ -13,6 +13,13 @@
 -keep class okhttp3.zstd.** { *; }
 -keep class com.squareup.zstd.** { *; }
 
+# 明文 HTTP 白名单：通过反射替换 OkHttp 全局 Platform，需保留字段/方法名
+-keep class okhttp3.internal.platform.** { *; }
+-keep class okhttp3.internal.tls.** { *; }
+-keep class okhttp3.internal.ech.** { *; }
+-keep class com.sasa.box.network.CleartextPlatformBridge { *; }
+-keep class com.sasa.box.network.CleartextAllowlist { *; }
+
 # 漫画插件内置阅读器通过宿主 classloader 使用 Compose 运行时；
 # 宿主自身不再直接引用这些 API，release 混淆裁剪时需要保留。
 -keep class androidx.compose.foundation.pager.** { *; }

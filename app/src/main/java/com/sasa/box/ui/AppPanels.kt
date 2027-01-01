@@ -16,17 +16,25 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.sasa.box.BuildConfig
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
+import com.sasa.box.network.CleartextAllowlist
 import com.sasa.box.ui.theme.UiSettings
 
 @Composable
 internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String) {
+    val networkRevision by CleartextAllowlist.revision.collectAsState()
+    val allowedHosts = remember(networkRevision) { CleartextAllowlist.allowedHosts().sorted() }
+    val pendingHosts = remember(networkRevision) { CleartextAllowlist.pendingHosts().sorted() }
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -67,6 +75,65 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                         checked = UiSettings.edgeOnlyPageSwipe,
                         onCheckedChange = UiSettings::updateEdgeOnlyPageSwipe,
                     )
+                }
+            }
+        }
+        item { SectionTitle("HTTP 明文白名单") }
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "默认禁止明文 HTTP。导入源检测到 http:// 域名时会进入待确认列表，确认后仅对这些域名放行（WebView 仍遵循系统禁止明文策略）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (pendingHosts.isEmpty() && allowedHosts.isEmpty()) {
+                        Text(
+                            text = "没有待确认或已允许的域名",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (pendingHosts.isNotEmpty()) {
+                        Text("待确认", style = MaterialTheme.typography.labelMedium)
+                        pendingHosts.forEach { host ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = host,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { CleartextAllowlist.approve(host) }) { Text("允许") }
+                                TextButton(onClick = { CleartextAllowlist.deny(host) }) { Text("拒绝") }
+                            }
+                        }
+                    }
+                    if (allowedHosts.isNotEmpty()) {
+                        Text("已允许", style = MaterialTheme.typography.labelMedium)
+                        allowedHosts.forEach { host ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = host,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { CleartextAllowlist.revoke(host) }) { Text("移除") }
+                            }
+                        }
+                    }
                 }
             }
         }

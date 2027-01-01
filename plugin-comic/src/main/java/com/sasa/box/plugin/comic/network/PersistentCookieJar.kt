@@ -1,6 +1,9 @@
 package com.sasa.box.plugin.comic.network
 
 import android.content.Context
+import android.util.Log
+import com.sasa.box.kernel.security.EncryptedTextFile
+import com.sasa.box.kernel.security.SecretBox
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -29,6 +32,12 @@ import java.io.File
 class PersistentCookieJar(private val file: File?) : CookieJar {
 
     private val cookies = ArrayList<Cookie>()
+
+    private val storage: EncryptedTextFile? = file?.let {
+        EncryptedTextFile(it, SecretBox) { msg ->
+            Log.w("DockBox/Cookies", msg)
+        }
+    }
 
     init {
         load()
@@ -153,9 +162,11 @@ class PersistentCookieJar(private val file: File?) : CookieJar {
     }
 
     private fun load() {
+        val store = storage ?: return
         val target = file ?: return
         if (!target.isFile) return
-        val text = runCatching { target.readText() }.getOrNull() ?: return
+        // 旧明文 JSON 文件会自动加密写回后返回明文；已加密则透明解密
+        val text = runCatching { store.read() }.getOrNull() ?: return
         val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonArray ?: return
         root.forEach { element ->
             val obj = element as? JsonObject ?: return@forEach
@@ -186,7 +197,7 @@ class PersistentCookieJar(private val file: File?) : CookieJar {
     }.getOrNull()
 
     private fun persist() {
-        val target = file ?: return
+        val store = storage ?: return
         val payload = buildJsonArray {
             cookies.forEach { cookie ->
                 add(
@@ -203,15 +214,7 @@ class PersistentCookieJar(private val file: File?) : CookieJar {
                 )
             }
         }
-        runCatching {
-            target.parentFile?.mkdirs()
-            val tmp = File(target.parentFile, "${target.name}.tmp")
-            tmp.writeText(payload.toString())
-            if (!tmp.renameTo(target)) {
-                target.writeText(payload.toString())
-                tmp.delete()
-            }
-        }
+        runCatching { store.write(payload.toString()) }
     }
 }
 

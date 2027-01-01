@@ -1,5 +1,8 @@
 package com.sasa.box.plugin.comic.venera
 
+import android.util.Log
+import com.sasa.box.kernel.security.EncryptedTextFile
+import com.sasa.box.kernel.security.SecretBox
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -21,6 +24,12 @@ import java.io.File
 class VeneraSourceStore(private val file: File?) {
 
     private val data = LinkedHashMap<String, Any?>()
+
+    private val storage: EncryptedTextFile? = file?.let {
+        EncryptedTextFile(it, SecretBox) { msg ->
+            Log.w("DockBox/VeneraStore", msg)
+        }
+    }
 
     init {
         load()
@@ -69,9 +78,10 @@ class VeneraSourceStore(private val file: File?) {
     }
 
     private fun load() {
+        val store = storage ?: return
         val target = file ?: return
         if (!target.isFile) return
-        val text = runCatching { target.readText() }.getOrNull() ?: return
+        val text = runCatching { store.read() }.getOrNull() ?: return
         val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return
         root.forEach { (key, value) ->
             data[key] = fromJsonElement(value)
@@ -79,21 +89,13 @@ class VeneraSourceStore(private val file: File?) {
     }
 
     private fun persist() {
-        val target = file ?: return
+        val store = storage ?: return
         val payload = buildJsonObject {
             data.forEach { (key, value) ->
                 put(key, toJsonElement(value))
             }
         }
-        runCatching {
-            target.parentFile?.mkdirs()
-            val tmp = File(target.parentFile, "${target.name}.tmp")
-            tmp.writeText(payload.toString())
-            if (!tmp.renameTo(target)) {
-                target.writeText(payload.toString())
-                tmp.delete()
-            }
-        }
+        runCatching { store.write(payload.toString()) }
     }
 
     companion object {

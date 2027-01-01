@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.source
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.preference.PreferenceScreen
+import com.sasa.box.plugin.comic.storage.EncryptedSharedPreferences
 import uy.kohesive.injekt.MihonInjektHolder
 
 /**
@@ -29,13 +30,19 @@ fun persistedSourcePreferences(id: Long): SharedPreferences = MihonCompatPrefs.o
 
 internal object MihonCompatPrefs {
     private val stores = mutableMapOf<String, InMemorySharedPreferences>()
+    private val encryptedStores = mutableMapOf<String, SharedPreferences>()
 
     @Synchronized
     fun of(key: String): SharedPreferences {
         val context: Context? = MihonInjektHolder.appContext
         if (context != null) {
-            // 写入宿主私有目录，重启后扩展仍能读回账号/密码等登录配置
-            return context.getSharedPreferences("dockbox_mihon_$key", Context.MODE_PRIVATE)
+            // 写入宿主私有目录，重启后扩展仍能读回账号/密码等登录配置；
+            // 字符串值经 AndroidKeyStore AES/GCM 加密落盘，旧明文首访自动迁移
+            return encryptedStores.getOrPut(key) {
+                EncryptedSharedPreferences(
+                    context.getSharedPreferences("dockbox_mihon_$key", Context.MODE_PRIVATE),
+                )
+            }
         }
         // JVM 单测没有 Android Context，退回内存实现
         return stores.getOrPut(key) { InMemorySharedPreferences() }

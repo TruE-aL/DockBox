@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  默认禁止明文 HTTP（替代全局 usesCleartextTraffic=true）。
+  第三方源确认后的动态域名由 OkHttp 层 CleartextPlatformBridge + CleartextAllowlist 精确放行；
+  WebView / HttpURLConnection 仍受系统级禁止明文约束。
+  仅保留本机回环，供调试 / 本地服务使用。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

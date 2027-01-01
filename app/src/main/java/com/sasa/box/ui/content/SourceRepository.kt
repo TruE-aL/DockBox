@@ -7,8 +7,13 @@ import com.google.gson.reflect.TypeToken
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.plugin.HostPlugin
+import com.sasa.box.kernel.security.EncryptedTextFile
+import com.sasa.box.kernel.security.SecretBox
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.kernel.source.SourceFactory
+import com.sasa.box.network.CleartextAllowlist
+import com.sasa.box.network.CleartextDomains
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -110,6 +115,22 @@ object SourceRepository {
             val factory = factoriesOf(hostId).firstOrNull { it.engine == engine }
                 ?: return@withContext Outcome(false, "该插件没有注册 $engine 源工厂")
 
+            // 明文 HTTP 域名检测：必须先经用户在「通用 → HTTP 明文白名单」确认
+            val httpDomains = if (engine == "mihon" && File(raw).isFile) {
+                CleartextDomains.httpDomainsInFile(File(raw))
+            } else {
+                CleartextDomains.httpDomainsInText(raw)
+            }
+            if (httpDomains.isNotEmpty()) {
+                val blocked = CleartextAllowlist.noteDomains(httpDomains)
+                if (blocked.isNotEmpty()) {
+                    return@withContext Outcome(
+                        false,
+                        "源使用明文 HTTP 域名（${blocked.joinToString()}），请先到「通用 → HTTP 明文白名单」确认允许后重试",
+                    )
+                }
+            }
+
             val created = runCatching { factory.createAll(raw) }.getOrElse {
                 return@withContext Outcome(false, "导入失败：${it.message ?: it.javaClass.simpleName}")
             }
@@ -119,7 +140,9 @@ object SourceRepository {
             val ids = created.map { it.id }.toSet()
             val configDir = File(context.filesDir, "source-configs").apply { mkdirs() }
             val configFile = File(configDir, "${UUID.randomUUID()}.cfg")
-            runCatching { configFile.writeText(raw) }
+            runCatching { EncryptedTextFile(configFile, SecretBox) { msg ->
+                Log.w("DockBox/SourceRepo", msg)
+            }.write(raw) }
             updatePrefs { records, disabled ->
                 val newRecord = StoredRecord(
                     hostId = hostId,
@@ -178,6 +201,18 @@ object SourceRepository {
             val trimmed = url.trim()
             if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
                 return@withContext Outcome(false, "请输入 http/https 开头的地址")
+            }
+            if (trimmed.startsWith("http://")) {
+                val host = CleartextDomains.hostFromHttpUrl(trimmed)
+                if (host != null) {
+                    val blocked = CleartextAllowlist.noteDomains(listOf(host))
+                    if (blocked.isNotEmpty()) {
+                        return@withContext Outcome(
+                            false,
+                            "地址使用明文 HTTP（$host），请先到「通用 → HTTP 明文白名单」确认允许后重试",
+                        )
+                    }
+                }
             }
             if (engine == "venera") {
                 val text = runCatching { downloadText(trimmed) }.getOrElse { error ->
@@ -487,7 +522,11 @@ object SourceRepository {
         val factory = factoriesOf(hostId).firstOrNull { it.engine == engine } ?: return
         val configFile = File(configPath)
         if (!configFile.isFile) return
-        val raw = runCatching { configFile.readText() }.getOrNull() ?: return
+        val raw = runCatching {
+            EncryptedTextFile(configFile, SecretBox) { msg ->
+                Log.w("DockBox/SourceRepo", msg)
+            }.read()
+        }.getOrNull() ?: return
         val created = runCatching { factory.createAll(raw) }.getOrNull().orEmpty()
         created.forEach { source ->
             if (source.id !in disabled) currentKernel.registerSource(source, hostId)
