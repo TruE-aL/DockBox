@@ -62,6 +62,8 @@ class RemotePythonRuntime(private val appContext: Context) :
         service?.let { return it }
         // bindService 回调走主线程，主线程同步等待会死锁。
         if (Looper.myLooper() == Looper.getMainLooper()) return null
+        // 先做安装/版本/签名/组件自检，未通过就不必等待 bind 超时
+        if (!PythonRuntimeProbe.inspect(appContext).compatible) return null
 
         val latch = CountDownLatch(1)
         bindLatch = latch
@@ -84,8 +86,17 @@ class RemotePythonRuntime(private val appContext: Context) :
         return service
     }
 
-    private fun unavailableMessage(): String =
-        "无法连接 Python 运行时 APK，请先安装 DockBox Python 运行时（$RUNTIME_PACKAGE）"
+    private fun unavailableMessage(): String {
+        val status = PythonRuntimeProbe.inspect(appContext)
+        return when {
+            !status.installed -> "未安装 Python 运行时 APK（${PythonRuntimeProbe.PACKAGE}），请先安装同一次构建的运行时包"
+            !status.signatureMatches -> "运行时签名与主程序不一致，请安装同一次构建的运行时 APK"
+            !status.servicePresent -> "运行时 APK 缺少服务组件，请重新安装/更新运行时"
+            status.versionCode < PythonRuntimeProbe.MIN_VERSION_CODE ->
+                "运行时版本过旧（需要 versionCode >= ${PythonRuntimeProbe.MIN_VERSION_CODE}）"
+            else -> "无法连接 Python 运行时服务，请确认运行时组件未被禁用"
+        }
+    }
 
     override fun start(port: Int): PythonRuntimeService.StartResult {
         val remote = getService()
@@ -188,7 +199,7 @@ class RemotePythonRuntime(private val appContext: Context) :
     }
 
     companion object {
-        const val RUNTIME_PACKAGE = "com.sasa.box.runtime.python"
-        const val SERVICE_CLASS = "com.sasa.box.runtime.python.PythonRuntimeHostService"
+        const val RUNTIME_PACKAGE = PythonRuntimeProbe.PACKAGE
+        const val SERVICE_CLASS = PythonRuntimeProbe.SERVICE_CLASS
     }
 }

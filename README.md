@@ -67,6 +67,8 @@ runtime-python-api（接口 + AIDL + JSON codec，轻量）
 - `kernel.registerRuntime(RemotePythonRuntime(appContext))` 注册服务客户端；`PluginContext.runtime("python")` 返回同一
   `PythonRuntimeService`，`host.video` 无感知进程边界。
 - 未安装运行时 APK 时注册仍成功，首次需要 Python 源时才绑定，失败返回明确错误，不影响漫画/小说等其它 HOST。
+- 主 App 通过 `PythonRuntimeProbe.inspect(context)` 识别运行时组件：检查包是否安装、versionCode、服务组件是否存在、
+  以及 `PackageManager.checkSignatures` 是否与主程序同签名；控制台「运行时服务」会展示状态，未安装/不兼容时提供「打开下载页」和「重新检测」。
 - 两个 APK 必须是**同一次构建/同一签名**（CI 同时产出 `dockbox_*_debug.apk` 与 `dockbox_python_runtime_*_debug.apk`），
   否则签名权限校验会失败。
 

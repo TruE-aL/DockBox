@@ -204,6 +204,9 @@ Python 运行时已从主 App 拆出，不再是内置编译模块，也不是�
   因此只能在后台线程调用（主线程调用会直接返回不可用）。
 - app manifest 声明了 `<permission ... protectionLevel="signature">`、对应 `uses-permission`，以及
   `<queries><package android:name="com.sasa.box.runtime.python"/></queries>`。
+- 主 App 用 `PythonRuntimeProbe.inspect(context)` 识别运行时：包是否存在、versionCode >= `MIN_VERSION_CODE`、
+  服务组件是否存在、`checkSignatures` 与主程序一致；控制台运行时卡片展示状态并支持重新检测/打开下载页，
+  `RemotePythonRuntime` 绑定前也会先做同样检查，失败时给出具体原因。
 - 两个 APK 必须同一次构建/同一签名（CI 同时构建 `:app:assembleDebug` 与 `:runtime-python:assembleDebug`）；
   CI 产物同时上传并发布这两个 APK。
 - 约束：Chaquopy 只能在运行时 APK 的构建期打包；Python 版本锁 3.11（匹配 pyc magic `a70d0d0a`），

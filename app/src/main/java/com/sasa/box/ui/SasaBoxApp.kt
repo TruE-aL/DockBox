@@ -1,6 +1,7 @@
 package com.sasa.box.ui
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -108,6 +109,8 @@ import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
+import com.sasa.box.runtime.python.PythonRuntimeProbe
+import com.sasa.box.runtime.python.PythonRuntimeService
 import com.sasa.box.ui.content.HostDiscoverTab
 import com.sasa.box.ui.content.HostSearchTab
 import com.sasa.box.ui.content.HostSourcesTab
@@ -748,6 +751,11 @@ private fun PluginDashboard(
 ) {
     val tree = remember(manifests) { buildTreeRows(manifests) }
     val runtimes = remember(ready.revision) { ready.kernel.runtimes() }
+    val context = LocalContext.current
+    var runtimeProbeTick by remember { mutableStateOf(0) }
+    val pythonRuntimeStatus = remember(ready.revision, runtimeProbeTick) {
+        PythonRuntimeProbe.inspect(context)
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -844,6 +852,43 @@ private fun PluginDashboard(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                }
+                                if (runtime.id == PythonRuntimeService.RUNTIME_ID) {
+                                    Text(
+                                        text = if (pythonRuntimeStatus.compatible) {
+                                            "外部组件：已安装 ${pythonRuntimeStatus.versionName ?: ""} (${pythonRuntimeStatus.versionCode})"
+                                        } else {
+                                            "外部组件：${pythonRuntimeStatus.message}"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (pythonRuntimeStatus.compatible) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.error
+                                        },
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        TextButton(onClick = { runtimeProbeTick += 1 }) {
+                                            Text("重新检测")
+                                        }
+                                        if (!pythonRuntimeStatus.compatible) {
+                                            TextButton(
+                                                onClick = {
+                                                    runCatching {
+                                                        context.startActivity(
+                                                            Intent(
+                                                                Intent.ACTION_VIEW,
+                                                                Uri.parse(DOCKBOX_RELEASE_URL),
+                                                            ),
+                                                        )
+                                                    }
+                                                },
+                                            ) { Text("打开下载页") }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1517,6 +1562,7 @@ private val TRANSITION_PAGE_HEIGHT = 56.dp
 private const val PAGER_SNAP_POSITIONAL_THRESHOLD = 0.12f
 private val BAR_DRAG_THRESHOLD = 48.dp
 
+private const val DOCKBOX_RELEASE_URL = "https://github.com/TruE-aL/DockBox/releases/tag/nightly"
 private const val UI_PREFS = "dockbox_ui"
 private const val KEY_SIDEBAR_ORDER = "sidebar_order"
 private const val GENERAL_ID = "__general"
