@@ -408,6 +408,13 @@ interface PluginContext {
      * 运行时服务不参与插件树，也不能被插件卸载。
      */
     fun runtime(id: String): RuntimeService? = null
+
+    /**
+     * 宿主 Android Application Context，供需要 Context 的扩展兼容层使用
+     * （例如 Mihon 扩展里的 Injekt.get<Application>() / SharedPreferences）。
+     * 非 Android 环境或测试环境返回 null。
+     */
+    fun androidContext(): android.content.Context? = null
 }
 
 /**

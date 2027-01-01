@@ -108,6 +108,8 @@ class AndroidPluginContext(
 
     override fun runtime(id: String): RuntimeService? = kernelRef?.runtime(id)
 
+    override fun androidContext(): Context = appContext.applicationContext ?: appContext
+
     private fun sanitize(id: String): String =
         id.replace(Regex("[^A-Za-z0-9._-]"), "_")
 }

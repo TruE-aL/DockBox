@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory as MihonSourceFactoryApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import uy.kohesive.injekt.MihonInjektHolder
 import java.io.File
 import java.lang.reflect.Modifier
 
@@ -32,7 +33,7 @@ class ComicHostPlugin : HostPlugin {
     override val manifest = PluginManifest(
         id = "host.comic",
         name = "漫画",
-        version = "1.1.0",
+        version = "1.2.0",
         kind = PluginKind.HOST,
         contentType = ContentType.COMIC,
         description = "漫画阅读。内置 Mihon 扩展仓库与网络导入，支持 Mihon 源 APK 与 Legado 漫画源。",
@@ -51,6 +52,8 @@ class ComicHostPlugin : HostPlugin {
 
     override fun onInstall(context: PluginContext) {
         kernelContext = context
+        // Mihon 扩展可能通过 Injekt.get<Application>() / get<Json>() 取宿主对象
+        MihonInjektHolder.install(context.androidContext())
         // 仅作为源 APK 的 dexopt 缓存目录，放在 cacheDir，不混入插件安装目录
         val sourceRoot = File(context.cacheDir(), "mihon-sources")
             .apply { mkdirs() }

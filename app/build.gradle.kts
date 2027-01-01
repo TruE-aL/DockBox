@@ -105,6 +105,10 @@ dependencies {
     implementation(libs.jsoup)
     implementation(libs.rxjava)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.serialization.json.okio)
+    implementation(libs.okhttp.brotli)
+    implementation(libs.okhttp.zstd)
+    implementation(libs.okhttp.logging)
     implementation(libs.androidx.preference)
 
     // 内容消费层：视频/音频播放器
