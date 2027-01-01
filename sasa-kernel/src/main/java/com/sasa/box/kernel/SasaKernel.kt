@@ -3,6 +3,7 @@ package com.sasa.box.kernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.plugin.AddonPlugin
 import com.sasa.box.kernel.plugin.ExtensionPointDecl
+import com.sasa.box.kernel.plugin.HostContentViewProvider
 import com.sasa.box.kernel.plugin.HostPlugin
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginKind
@@ -577,6 +578,17 @@ class SasaKernel(
             sources.remove(id)
         }
         runCatching { old?.close() }
+    }
+
+    /** 按源归属查找 HOST 提供的内容 View Provider（停用插件不返回）。 */
+    fun contentViewProviderFor(sourceId: String): HostContentViewProvider? = synchronized(lock) {
+        sourceOwners[sourceId]?.let { ownerId ->
+            if (states[ownerId] == PluginState.INSTALLED && ownerId !in disabledPlugins) {
+                plugins[ownerId] as? HostContentViewProvider
+            } else {
+                null
+            }
+        }
     }
 
     // ────────────────────────────────────────────────

@@ -496,13 +496,13 @@ private fun MarketEntryCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 when {
-                    !known -> TextButton(enabled = false) { Text("索引中无此插件") }
-                    !entry.compatible -> TextButton(enabled = false) { Text("不兼容") }
+                    !known -> TextButton(onClick = {}, enabled = false) { Text("索引中无此插件") }
+                    !entry.compatible -> TextButton(onClick = {}, enabled = false) { Text("不兼容") }
                     showUpdateAction && entry.installed && entry.hasUpdate -> Button(
                         onClick = { onInstall(plugin) },
                         enabled = !busy,
                     ) { Text("更新") }
-                    showUpdateAction && entry.installed -> TextButton(enabled = false) { Text("已是最新") }
+                    showUpdateAction && entry.installed -> TextButton(onClick = {}, enabled = false) { Text("已是最新") }
                     entry.installed && !entry.hasUpdate -> TextButton(
                         onClick = { onInstall(plugin) },
                         enabled = !busy,
