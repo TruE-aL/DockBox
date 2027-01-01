@@ -166,7 +166,7 @@ private class NativeImageStore {
             "emptyImage" -> {
                 val width = intOf("width")
                 val height = intOf("height")
-                if (width <= 0 || height <= 0) return null
+                if (width <= 0 || height <= 0 || width.toLong() * height > 64_000_000L) return null
                 put(NativeImageSlot(width, height, IntArray(width * height)))
             }
             else -> null
@@ -666,9 +666,9 @@ class VeneraJsEngine(
             val outBitmap = Bitmap.createBitmap(output.width, output.height, Bitmap.Config.ARGB_8888)
             outBitmap.setPixels(output.pixels, 0, output.width, 0, 0, output.width, output.height)
             val out = ByteArrayOutputStream()
-            outBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            val ok = outBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             outBitmap.recycle()
-            return out.toByteArray()
+            return if (ok && out.size() > 0) out.toByteArray() else null
         } catch (e: Throwable) {
             log("modifyImage 异常：${cleanError(e)}")
             return null
