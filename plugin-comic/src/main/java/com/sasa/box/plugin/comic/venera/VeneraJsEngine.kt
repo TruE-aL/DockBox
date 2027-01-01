@@ -225,7 +225,7 @@ class VeneraJsEngine(
     fun loadSource(jsCode: String, className: String): VeneraSourceMeta = onEngine {
         ensureInit()
         val ctx = qjs ?: throw VeneraJsException("JS 引擎尚未初始化")
-        val cleaned = jsCode.replace("\r\n", "\n")
+        val cleaned = jsCode.removePrefix("\uFEFF").replace("\r\n", "\n")
         val script = """
             (function() {
                 globalThis.__source = undefined;
@@ -653,18 +653,24 @@ class VeneraJsEngine(
                 }
             })();
         """.trimIndent()
+        var evalError: Throwable? = null
         try {
             ctx.evaluate(script, "invoke")
         } catch (e: Throwable) {
-            throw VeneraJsException(cleanError(e), e)
+            // 源脚本可能自行创建了未处理的 rejected Promise，包装层会抛异常；
+            // 只要目标调用的结果或错误已写入全局变量，仍然以目标调用为准。
+            evalError = e
         }
-        val error = evalValue("globalThis.__dockboxError", "error")
+        val error = runCatching { evalValue("globalThis.__dockboxError", "error") }.getOrNull()
         if (error != null && error.toString().isNotBlank()) {
             runCatching { ctx.evaluate("globalThis.__dockboxResult = undefined; globalThis.__dockboxError = null;", "clear") }
             throw VeneraJsException(error.toString())
         }
-        val result = evalValue("globalThis.__dockboxResult", "result")
+        val result = runCatching { evalValue("globalThis.__dockboxResult", "result") }.getOrNull()
         runCatching { ctx.evaluate("globalThis.__dockboxResult = undefined; globalThis.__dockboxError = null;", "clear") }
+        if (evalError != null && result == null) {
+            throw VeneraJsException(cleanError(evalError), evalError)
+        }
         return result
     }
 
