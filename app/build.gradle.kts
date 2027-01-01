@@ -28,6 +28,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         multiDexEnabled = true
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Chaquopy 已拆分到独立侧载的运行时 APK（:runtime-python），
         // 主 App 不再包含 CPython 原生库。
@@ -146,6 +147,12 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.androidx.compose.ui.tooling.preview)
+
+    // Instrumented 冒烟（真机/模拟器）：插件启动与消费闭环存储
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.runner)
 }
 
 // ────────────────────────────────────────────────────────────────
