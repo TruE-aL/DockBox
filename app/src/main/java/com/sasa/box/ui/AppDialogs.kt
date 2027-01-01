@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,7 +33,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.plugin.PluginManifest
+import com.sasa.box.kernel.security.PluginSignature
 import com.sasa.box.plugin.PluginBootstrap
+import com.sasa.box.plugin.PluginTrustDecision
 import com.sasa.box.ui.content.HostSourcesTab
 
 private data class InfoRowModel(val label: String, val value: String)
@@ -42,11 +45,13 @@ internal fun ImportConfirmDialog(
     prepared: PluginBootstrap.PreparedPackage,
     importing: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (expectedSha256: String) -> Unit,
+    onConfirm: (expectedSha256: String, allowKeyChange: Boolean) -> Unit,
 ) {
     var expectedSha by remember(prepared.sha256) { mutableStateOf("") }
+    var keyChangeAccepted by remember(prepared) { mutableStateOf(false) }
     val manifest = prepared.manifest
     val title = if (prepared.isUpgrade) "确认升级插件？" else "确认安装外部插件？"
+    val keyChanged = prepared.trustDecision is PluginTrustDecision.KeyChanged
     AlertDialog(
         onDismissRequest = { if (!importing) onDismiss() },
         icon = { Icon(Icons.Default.Warning, contentDescription = null) },
@@ -77,6 +82,23 @@ internal fun ImportConfirmDialog(
                         InfoRow("来源", prepared.displayName)
                         InfoRow("大小", formatSize(prepared.sizeBytes))
                         InfoRow("SHA-256", prepared.sha256)
+                        InfoRow("签名", prepared.signature.displayStatus)
+                    }
+                }
+                PermissionSection(manifest)
+                SignatureNotice(prepared)
+                if (keyChanged) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = keyChangeAccepted,
+                            onCheckedChange = { keyChangeAccepted = it },
+                            enabled = !importing,
+                        )
+                        Text(
+                            text = "我确认该签名公钥已更换，并信任新公钥",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -98,8 +120,8 @@ internal fun ImportConfirmDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = !importing,
-                onClick = { onConfirm(expectedSha) },
+                enabled = !importing && (!keyChanged || keyChangeAccepted),
+                onClick = { onConfirm(expectedSha, keyChangeAccepted) },
             ) {
                 Text(
                     when {
@@ -114,6 +136,80 @@ internal fun ImportConfirmDialog(
             TextButton(onClick = onDismiss, enabled = !importing) { Text("取消") }
         },
     )
+}
+
+@Composable
+private fun PermissionSection(manifest: PluginManifest) {
+    Text(
+        text = "权限声明",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+    )
+    if (manifest.permissions.isEmpty()) {
+        Text(
+            text = "未声明额外权限",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    manifest.permissions.forEach { id ->
+        val info = permissionInfo(id)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = info.icon,
+                contentDescription = null,
+                modifier = Modifier.padding(end = 10.dp),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(text = info.title, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = info.description,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignatureNotice(prepared: PluginBootstrap.PreparedPackage) {
+    when (val trust = prepared.trustDecision) {
+        PluginTrustDecision.Unsigned -> Text(
+            text = "未签名插件：无法验证来源与完整性，安装时请谨慎确认。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+        is PluginTrustDecision.Trusted -> Text(
+            text = "签名已验证，公钥指纹 ${trust.pubkeyId} 已受信。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        is PluginTrustDecision.FirstUse -> Text(
+            text = "首次使用公钥 ${trust.pubkeyId}，安装成功后将记录该公钥（TOFU）。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        is PluginTrustDecision.KeyChanged -> Text(
+            text = "警告：pubkeyId=${trust.pubkeyId} 的公钥与已记录的不一致，可能是密钥更换或中间人替换。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+    if (prepared.signature !is PluginSignature.VerifyResult.Verified &&
+        prepared.signature !is PluginSignature.VerifyResult.Unsigned
+    ) {
+        Text(
+            text = "签名状态异常：${prepared.signature.displayStatus}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
 }
 
 @Composable

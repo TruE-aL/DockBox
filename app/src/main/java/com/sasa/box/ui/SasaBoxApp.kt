@@ -318,7 +318,9 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
             prepared = prepared,
             importing = ui.importing,
             onDismiss = viewModel::dismissImportDialog,
-            onConfirm = { expectedSha256 -> viewModel.confirmImport(expectedSha256) },
+            onConfirm = { expectedSha256, allowKeyChange ->
+                viewModel.confirmImport(expectedSha256, allowKeyChange)
+            },
         )
     }
 

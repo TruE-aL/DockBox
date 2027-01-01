@@ -1,6 +1,7 @@
 package com.sasa.box.kernel.loader
 
 import com.sasa.box.kernel.plugin.PluginManifest
+import com.sasa.box.kernel.security.PluginSignature
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -33,10 +34,19 @@ class PluginInstaller(
         val dir: String,
     )
 
+    /** 清单 + 签名校验结果（安全 L0 确认页与 TOFU 展示用）。 */
+    data class Inspection(
+        val manifest: PluginManifest,
+        val signature: PluginSignature.VerifyResult,
+    )
+
     /**
      * 只读取包内清单并校验，不落盘到插件目录（安全 L0 安装确认页用）。
      */
-    fun inspect(packageFile: File): PluginManifest {
+    fun inspect(packageFile: File): PluginManifest = inspectDetailed(packageFile).manifest
+
+    /** 读取清单、校验清单与包签名。签名损坏/篡改会直接抛 [InstallError]；未签名允许但返回 Unsigned。 */
+    fun inspectDetailed(packageFile: File): Inspection {
         if (!packageFile.isFile) throw InstallError("安装包不存在：${packageFile.absolutePath}")
         if (packageFile.length() > MAX_PACKAGE_BYTES) {
             throw InstallError("安装包超过大小上限（${MAX_PACKAGE_BYTES / 1024 / 1024}MB）")
@@ -66,7 +76,26 @@ class PluginInstaller(
         if (errors.isNotEmpty()) {
             throw InstallError("插件清单不合规：${errors.joinToString("；")}")
         }
-        return manifest
+        val signature = PluginSignature.verifyPackage(packageFile)
+        when (signature) {
+            is PluginSignature.VerifyResult.Invalid ->
+                throw InstallError("签名校验失败：${signature.reason}")
+            is PluginSignature.VerifyResult.Malformed ->
+                throw InstallError("签名格式错误：${signature.reason}")
+            else -> Unit
+        }
+        val declaredKey = manifest.pubkeyId?.trim()?.takeIf { it.isNotEmpty() }
+        if (declaredKey != null) {
+            when (signature) {
+                is PluginSignature.VerifyResult.Verified -> if (!declaredKey.equals(signature.pubkeyId, ignoreCase = true)) {
+                    throw InstallError(
+                        "清单 pubkeyId=$declaredKey 与签名公钥指纹 ${signature.pubkeyId} 不一致",
+                    )
+                }
+                else -> throw InstallError("清单声明了 pubkeyId=$declaredKey，但包内没有有效签名")
+            }
+        }
+        return Inspection(manifest, signature)
     }
 
     /** 升级前备份旧插件目录（位于插件根目录下的隐藏目录，scan 会跳过）。 */
@@ -129,6 +158,8 @@ class PluginInstaller(
                 throw InstallError("安装包校验失败：期望 $expectedSha256，实际 $actual")
             }
         }
+        // 1.5 清单 + 签名校验（安装阶段再验一次，防止 prepare 后包被替换）
+        val inspection = inspectDetailed(packageFile)
 
         val staging = File(pluginRoot, ".staging-${System.currentTimeMillis()}")
         staging.mkdirs()
@@ -140,22 +171,12 @@ class PluginInstaller(
                 else -> throw InstallError("只支持 .sasap 或 .zip 插件包（包内需包含 plugin.json）")
             }
 
-            // 3. 读清单
+            // 3. 清单已在 inspectDetailed 中校验
             val manifestFile = File(staging, DexPluginLoader.MANIFEST_NAME)
             if (!manifestFile.isFile) {
                 throw InstallError("安装包内缺少 ${DexPluginLoader.MANIFEST_NAME}")
             }
-            val manifest = runCatching {
-                gson.fromJson(
-                    manifestFile.readText(Charsets.UTF_8),
-                    PluginManifest::class.java,
-                )
-            }.getOrNull() ?: throw InstallError("plugin.json 格式错误")
-
-            val errors = manifest.validate()
-            if (errors.isNotEmpty()) {
-                throw InstallError("插件清单不合规：${errors.joinToString("；")}")
-            }
+            val manifest = inspection.manifest
 
             val pluginId = overrideId ?: manifest.id
             val target = File(pluginRoot, sanitize(pluginId))

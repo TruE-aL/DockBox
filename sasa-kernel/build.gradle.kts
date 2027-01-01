@@ -57,6 +57,9 @@ dependencies {
     api(libs.gson)
     api(libs.okhttp)
 
+    // Ed25519 验签：minSdk 24 不能依赖 API 33+ 的系统 Ed25519，使用 BouncyCastle lightweight API
+    implementation(libs.bouncycastle)
+
     testImplementation(libs.junit)
 }
 

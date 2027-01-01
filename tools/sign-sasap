@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""给 DockBox 插件包（.sasap / .zip）追加 Ed25519 签名。
+
+用法：
+    tools/sign-sasap <private-key.pem> <input.sasap> [-o output.sasap]
+
+规范化摘要规则与 sasa-kernel 的 PluginSignature.canonicalDigest 完全一致：
+- 取 zip 内所有非目录条目，排除根目录 SIGNATURE
+- 按条目路径 UTF-8 字节序升序
+- 依次输入 SHA-256：path_utf8 || 0x00 || uint64_be(len) || content
+- 对 32 字节摘要用 Ed25519 签名（openssl pkeyutl -sign -rawin）
+- 生成 SIGNATURE JSON：algorithm/pubkeyId/publicKey(SPKI DER base64)/signature(base64)
+  pubkeyId = SHA-256(SPKI DER) 十六进制前 16 位
+
+依赖：python3 + openssl（支持 Ed25519 的 OpenSSL 3.x）。
+"""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+
+SIGNATURE_ENTRY = "SIGNATURE"
+ALGORITHM = "ed25519"
+
+
+def canonical_digest(zip_path: str) -> bytes:
+    h = hashlib.sha256()
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        infos = [
+            info
+            for info in zf.infolist()
+            if not info.is_dir() and info.filename != SIGNATURE_ENTRY
+        ]
+        infos.sort(key=lambda info: info.filename.encode("utf-8"))
+        for info in infos:
+            name = info.filename.encode("utf-8")
+            data = zf.read(info)
+            h.update(name)
+            h.update(b"\x00")
+            h.update(struct.pack(">Q", len(data)))
+            h.update(data)
+    return h.digest()
+
+
+def run_openssl(args, input_bytes=None):
+    result = subprocess.run(
+        ["openssl"] + args,
+        input=input_bytes,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    if result.returncode != 0:
+        sys.stderr.write(result.stderr.decode("utf-8", "replace"))
+        raise SystemExit(f"openssl 失败：{' '.join(args)}")
+    return result.stdout
+
+
+def sign_package(key_path: str, input_path: str, output_path: str) -> str:
+    if not os.path.isfile(key_path):
+        raise SystemExit(f"找不到私钥：{key_path}")
+    if not os.path.isfile(input_path):
+        raise SystemExit(f"找不到插件包：{input_path}")
+
+    digest = canonical_digest(input_path)
+    with tempfile.TemporaryDirectory() as tmp:
+        digest_file = os.path.join(tmp, "payload.bin")
+        sig_file = os.path.join(tmp, "signature.bin")
+        with open(digest_file, "wb") as f:
+            f.write(digest)
+        run_openssl(["pkeyutl", "-sign", "-inkey", key_path, "-rawin", "-in", digest_file, "-out", sig_file])
+        with open(sig_file, "rb") as f:
+            signature = f.read()
+        pub_der = run_openssl(["pkey", "-in", key_path, "-pubout", "-outform", "DER"])
+
+    if len(pub_der) == 0:
+        raise SystemExit("无法导出公钥")
+    pubkey_id = hashlib.sha256(pub_der).hexdigest()[:16]
+    envelope = {
+        "algorithm": ALGORITHM,
+        "pubkeyId": pubkey_id,
+        "publicKey": base64.b64encode(pub_der).decode("ascii"),
+        "signature": base64.b64encode(signature).decode("ascii"),
+    }
+    sig_bytes = json.dumps(envelope, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+    output_dir = os.path.dirname(os.path.abspath(output_path)) or "."
+    os.makedirs(output_dir, exist_ok=True)
+    tmp_out = os.path.join(output_dir, f".signing-{os.getpid()}-{os.path.basename(output_path)}")
+    try:
+        with zipfile.ZipFile(input_path, "r") as zin, zipfile.ZipFile(
+            tmp_out, "w", compression=zipfile.ZIP_DEFLATED
+        ) as zout:
+            for info in zin.infolist():
+                if info.filename == SIGNATURE_ENTRY:
+                    continue
+                data = zin.read(info)
+                # 保留目录项，确保包内目录结构不变
+                if info.is_dir():
+                    zout.writestr(info, b"")
+                else:
+                    new_info = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+                    new_info.compress_type = info.compress_type
+                    new_info.external_attr = info.external_attr
+                    zout.writestr(new_info, data)
+            sig_info = zipfile.ZipInfo(SIGNATURE_ENTRY, date_time=(2020, 1, 1, 0, 0, 0))
+            sig_info.compress_type = zipfile.ZIP_DEFLATED
+            zout.writestr(sig_info, sig_bytes)
+        os.replace(tmp_out, output_path)
+    finally:
+        if os.path.exists(tmp_out):
+            os.unlink(tmp_out)
+    return pubkey_id
+
+
+def main():
+    parser = argparse.ArgumentParser(description="给 DockBox 插件包追加 Ed25519 签名")
+    parser.add_argument("private_key", help="PKCS#8 PEM Ed25519 私钥")
+    parser.add_argument("input", help="待签名 .sasap / .zip")
+    parser.add_argument("-o", "--output", help="输出路径（默认 <input>.signed.sasap）")
+    args = parser.parse_args()
+
+    output = args.output
+    if not output:
+        if args.input.lower().endswith(".sasap"):
+            output = args.input[:-6] + ".signed.sasap"
+        else:
+            output = args.input + ".signed.sasap"
+    pubkey_id = sign_package(args.private_key, args.input, output)
+    print(f"已签名：{args.input} -> {output} (pubkeyId={pubkey_id})")
+
+
+if __name__ == "__main__":
+    main()

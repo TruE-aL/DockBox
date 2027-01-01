@@ -85,7 +85,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(pendingImport = null) }
     }
 
-    fun confirmImport(expectedSha256: String) {
+    fun confirmImport(expectedSha256: String, allowKeyChange: Boolean = false) {
         val pkg = _uiState.value.pendingImport ?: return
         if (_uiState.value.importing) return
         _uiState.update { it.copy(importing = true) }
@@ -95,6 +95,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     context = getApplication(),
                     prepared = pkg,
                     expectedSha256 = expectedSha256.trim().takeIf { it.isNotBlank() },
+                    allowKeyChange = allowKeyChange,
                 )
             }.getOrElse {
                 pkg.cleanup()

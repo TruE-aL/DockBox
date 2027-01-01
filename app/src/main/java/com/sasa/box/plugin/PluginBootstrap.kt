@@ -12,6 +12,7 @@ import com.sasa.box.kernel.plugin.PluginHttp
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.plugin.SasaPlugin
 import com.sasa.box.kernel.runtime.RuntimeService
+import com.sasa.box.kernel.security.PluginSignature
 import com.sasa.box.kernel.source.SourceFactory
 import com.sasa.box.plugin.zero.VideoHostPlugin
 import com.sasa.box.runtime.python.RemotePythonRuntime
@@ -291,6 +292,8 @@ object PluginBootstrap {
         val sha256: String,
         val sizeBytes: Long,
         val installedVersion: String? = null,
+        val signature: PluginSignature.VerifyResult = PluginSignature.VerifyResult.Unsigned,
+        val trustDecision: PluginTrustDecision = PluginTrustDecision.Unsigned,
     ) {
         val isUpgrade: Boolean get() = installedVersion != null
         fun cleanup() {
@@ -464,7 +467,8 @@ object PluginBootstrap {
                     if (!opened) error("无法读取所选文件")
 
                     val installer = installerFor(context)
-                    val manifest = installer.inspect(packageFile)
+                    val inspection = installer.inspectDetailed(packageFile)
+                    val manifest = inspection.manifest
                     val existing = ready.kernel.manifest(manifest.id)
                     if (existing != null) {
                         if (existing.engine != "dex") error("内置插件不能通过导入升级")
@@ -479,6 +483,8 @@ object PluginBootstrap {
                         sha256 = DexPluginLoader.sha256(packageFile),
                         sizeBytes = packageFile.length(),
                         installedVersion = existing?.version,
+                        signature = inspection.signature,
+                        trustDecision = PluginTrustStore.check(context, inspection.signature),
                     )
                 } catch (e: Throwable) {
                     runCatching { packageFile.delete() }
@@ -521,6 +527,7 @@ object PluginBootstrap {
         prepared: PreparedPackage,
         expectedSha256: String? = null,
         requireSha256: Boolean = false,
+        allowKeyChange: Boolean = false,
     ): ImportOutcome = withContext(Dispatchers.IO) {
         var restoreHostId: String? = null
         var rollbackHostId: String? = null
@@ -536,6 +543,16 @@ object PluginBootstrap {
             verifySha256(prepared, expectedSha256, requireSha256)?.let { error ->
                 runCatching { prepared.cleanup() }
                 return@synchronized ImportOutcome(false, error)
+            }
+            // TOFU：同 pubkeyId 换公钥必须显式二次确认
+            if (prepared.signature is PluginSignature.VerifyResult.Verified) {
+                val trust = PluginTrustStore.check(context, prepared.signature)
+                if (trust is PluginTrustDecision.KeyChanged && !allowKeyChange) {
+                    return@synchronized ImportOutcome(
+                        false,
+                        "签名公钥已更换（${trust.pubkeyId}），需要二次确认后才能安装",
+                    )
+                }
             }
 
             val installer = installerFor(context)
@@ -596,6 +613,7 @@ object PluginBootstrap {
                 committed = true
                 installer.deleteBackup(backup)
                 backup = null
+                PluginTrustStore.remember(context, prepared.signature)
                 setBuiltinRemoved(context, installedResult.pluginId, false)
                 startupWarnings = retryPendingPlugins(ready.kernel, dexLoader, startupWarnings)
                 restoreHostId = installedResult.pluginId

@@ -7,6 +7,7 @@ import com.google.gson.JsonDeserializer
 import com.google.gson.JsonElement
 import com.google.gson.JsonParseException
 import com.sasa.box.kernel.model.ContentType
+import com.sasa.box.kernel.security.PluginPermission
 import com.sasa.box.kernel.runtime.RuntimeService
 import com.sasa.box.kernel.source.SourceFactory
 import java.lang.reflect.Type
@@ -88,6 +89,19 @@ data class PluginManifest(
 
     /** 运行时类型：dex / js / builtin / 资源包 */
     val engine: String = "dex",
+
+    /**
+     * 可选权限声明。当前阶段用于安装确认页展示与签名/市场索引提示，
+     * 取值见 [PluginPermission.id]；能力硬隔离（按白名单拦截）在后续版本接入。
+     */
+    val permissions: List<String> = emptyList(),
+
+    /**
+     * 可选签名元数据。实际包完整性以 `.sasap` 内 `SIGNATURE` 文件为准；
+     * 这里仅用于市场索引/展示，若声明了 [pubkeyId] 则必须与签名文件一致。
+     */
+    val signature: String? = null,
+    val pubkeyId: String? = null,
 
     /** 可选：宿主顶栏/底栏的轻度定制（标题、强调色等） */
     val uiHint: PluginUiHint? = null,
@@ -175,6 +189,13 @@ data class PluginManifest(
 
         if (engine == "dex" && entryClass.isNullOrBlank()) {
             errors += "dex 插件必须声明 entryClass"
+        }
+        val unknownPermissions = permissions.filter { PluginPermission.fromId(it) == null }
+        if (unknownPermissions.isNotEmpty()) {
+            errors += "未知权限声明：${unknownPermissions.joinToString()}"
+        }
+        if (permissions.distinct().size != permissions.size) {
+            errors += "permissions 有重复项"
         }
         uiHint?.let { errors += it.validate() }
         return errors
@@ -307,6 +328,9 @@ private object PluginManifestDeserializer : JsonDeserializer<PluginManifest> {
             icon = optionalString("icon"),
             entryClass = optionalString("entryClass"),
             engine = optionalString("engine") ?: "dex",
+            permissions = stringList("permissions"),
+            signature = optionalString("signature"),
+            pubkeyId = optionalString("pubkeyId"),
             uiHint = uiHint(),
         )
     }
