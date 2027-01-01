@@ -3,20 +3,25 @@ package com.sasa.box.plugin.comic.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
 import android.util.LruCache
 import android.view.View
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,26 +61,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sasa.box.kernel.model.ContentPayload
@@ -91,7 +98,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * 漫画阅读器：纵向连续 / 左右翻页 / 日漫右翻，支持缩放、点击翻页、音量键、
@@ -289,7 +299,6 @@ fun ComicReaderScreen(
                                     payload = payload,
                                     index = index,
                                     modifier = Modifier.fillMaxWidth(),
-                                    contentScale = ContentScale.FillWidth,
                                     fillWidth = true,
                                     isActive = currentPage == index,
                                     onZoomChanged = { value ->
@@ -336,7 +345,6 @@ fun ComicReaderScreen(
                                 payload = payload,
                                 index = page,
                                 modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit,
                                 fillWidth = false,
                                 isActive = currentPage == page,
                                 onZoomChanged = { value ->
@@ -504,38 +512,53 @@ private fun ZoomableReaderPage(
     payload: ContentPayload.Images,
     index: Int,
     modifier: Modifier,
-    contentScale: ContentScale,
     fillWidth: Boolean,
     isActive: Boolean,
     onZoomChanged: (Boolean) -> Unit,
     onTap: (Float) -> Unit,
 ) {
-    var attempt by remember(index) { mutableStateOf(0) }
-    var bitmap by remember(index) { mutableStateOf<ImageBitmap?>(null) }
-    var error by remember(index) { mutableStateOf<String?>(null) }
-    var scale by remember(index) { mutableStateOf(1f) }
-    var offset by remember(index) { mutableStateOf(Offset.Zero) }
+    var attempt by remember(payload, index) { mutableIntStateOf(0) }
+    var page by remember(payload, index) { mutableStateOf(ReaderImageCache.peek(payload, index)) }
+    var error by remember(payload, index) { mutableStateOf<String?>(null) }
+    var scale by remember(payload, index) { mutableStateOf(1f) }
+    var offset by remember(payload, index) { mutableStateOf(Offset.Zero) }
 
-    LaunchedEffect(index, attempt) {
-        bitmap = null
+    LaunchedEffect(payload, index, attempt) {
+        if (page != null && attempt == 0) return@LaunchedEffect
         error = null
         runCatching { ReaderImageCache.load(payload, index) }
-            .onSuccess { bitmap = it.asImageBitmap() }
+            .onSuccess { page = it }
             .onFailure { error = it.message ?: it.javaClass.simpleName }
     }
 
     val zoomed = scale > 1.01f
     LaunchedEffect(zoomed) { onZoomChanged(zoomed) }
-    LaunchedEffect(isActive) {
+    LaunchedEffect(isActive, payload, index) {
         if (!isActive) {
             scale = 1f
             offset = Offset.Zero
         }
     }
 
-    BoxWithConstraints(
-        modifier = modifier
-            .pointerInput(index) {
+    val current = page
+    val layoutModifier = if (current != null) {
+        if (fillWidth) {
+            modifier
+                .fillMaxWidth()
+                .aspectRatio(current.width.toFloat() / current.height.toFloat())
+        } else {
+            modifier.fillMaxSize()
+        }
+    } else if (fillWidth) {
+        modifier.fillMaxWidth().height(240.dp)
+    } else {
+        modifier.fillMaxSize()
+    }
+
+    Box(
+        modifier = layoutModifier
+            .clipToBounds()
+            .pointerInput(payload, index) {
                 detectTapGestures(
                     onTap = { position ->
                         val fraction = if (size.width > 0) position.x / size.width else 0.5f
@@ -546,77 +569,160 @@ private fun ZoomableReaderPage(
                             scale = 1f
                             offset = Offset.Zero
                         } else {
-                            scale = 2.5f
+                            val targetScale = 2.5f
+                            val maxX = (targetScale - 1f) * size.width / 2f
+                            val maxY = (targetScale - 1f) * size.height / 2f
                             val cx = size.width / 2f
                             val cy = size.height / 2f
-                            offset = Offset((cx - tap.x) * 1.5f, (cy - tap.y) * 1.5f)
+                            scale = targetScale
+                            offset = Offset(
+                                ((cx - tap.x) * (targetScale - 1f)).coerceIn(-maxX, maxX),
+                                ((cy - tap.y) * (targetScale - 1f)).coerceIn(-maxY, maxY),
+                            )
                         }
                     },
                 )
             }
-            .pointerInput(index) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val newScale = (scale * zoom).coerceIn(1f, 4f)
-                    if (newScale <= 1.001f) {
-                        scale = 1f
-                        offset = Offset.Zero
-                    } else {
-                        val maxX = (newScale - 1f) * size.width / 2f
-                        val maxY = (newScale - 1f) * size.height / 2f
-                        val merged = offset + pan
-                        offset = Offset(
-                            merged.x.coerceIn(-maxX, maxX),
-                            merged.y.coerceIn(-maxY, maxY),
-                        )
-                        scale = newScale
+            // 只有双指缩放或已经放大时才消费拖动；1x 单指拖动留给 LazyColumn / Pager
+            .pointerInput(payload, index) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val pressedCount = event.changes.count { it.pressed }
+                        if (pressedCount > 1) {
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            val newScale = (scale * zoomChange).coerceIn(1f, MAX_READER_ZOOM)
+                            if (newScale <= 1.001f) {
+                                scale = 1f
+                                offset = Offset.Zero
+                            } else {
+                                val maxX = (newScale - 1f) * size.width / 2f
+                                val maxY = (newScale - 1f) * size.height / 2f
+                                val merged = offset + panChange
+                                offset = Offset(
+                                    merged.x.coerceIn(-maxX, maxX),
+                                    merged.y.coerceIn(-maxY, maxY),
+                                )
+                                scale = newScale
+                            }
+                            event.changes.forEach { it.consume() }
+                        } else if (scale > 1.01f) {
+                            val panChange = event.calculatePan()
+                            if (panChange != Offset.Zero) {
+                                val maxX = (scale - 1f) * size.width / 2f
+                                val maxY = (scale - 1f) * size.height / 2f
+                                offset = Offset(
+                                    (offset.x + panChange.x).coerceIn(-maxX, maxX),
+                                    (offset.y + panChange.y).coerceIn(-maxY, maxY),
+                                )
+                            }
+                            event.changes.forEach { it.consume() }
+                        }
+                        if (event.changes.none { it.pressed }) break
                     }
                 }
             },
+        contentAlignment = Alignment.Center,
     ) {
         when {
-            error != null -> Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (fillWidth) 280.dp else 200.dp),
-                contentAlignment = Alignment.Center,
+            current != null -> Canvas(Modifier.fillMaxSize()) {
+                val viewWidth = size.width
+                val viewHeight = size.height
+                val pageWidth = current.width.toFloat()
+                val pageHeight = current.height.toFloat()
+                val contentWidth: Float
+                val contentHeight: Float
+                val baseLeft: Float
+                val baseTop: Float
+                if (fillWidth) {
+                    contentWidth = viewWidth
+                    contentHeight = viewHeight
+                    baseLeft = 0f
+                    baseTop = 0f
+                } else {
+                    val fit = min(viewWidth / pageWidth, viewHeight / pageHeight)
+                    contentWidth = pageWidth * fit
+                    contentHeight = pageHeight * fit
+                    baseLeft = (viewWidth - contentWidth) / 2f
+                    baseTop = (viewHeight - contentHeight) / 2f
+                }
+                val centerX = viewWidth / 2f
+                val centerY = viewHeight / 2f
+                val baseRight = baseLeft + contentWidth
+                val dstLeft = ((baseLeft - centerX) * scale + centerX + offset.x).roundToInt()
+                val dstRight = ((baseRight - centerX) * scale + centerX + offset.x).roundToInt()
+                if (dstRight <= 0 || dstLeft >= size.width.roundToInt() || dstRight <= dstLeft) {
+                    return@Canvas
+                }
+                var srcTop = 0
+                for (tile in current.tiles) {
+                    val topFraction = srcTop.toFloat() / pageHeight
+                    srcTop += tile.sourceRows
+                    val bottomFraction = srcTop.toFloat() / pageHeight
+                    val baseTileTop = baseTop + contentHeight * topFraction
+                    val baseTileBottom = baseTop + contentHeight * bottomFraction
+                    val dstTop = ((baseTileTop - centerY) * scale + centerY + offset.y).roundToInt()
+                    val dstBottom = ((baseTileBottom - centerY) * scale + centerY + offset.y).roundToInt()
+                    if (dstBottom <= 0 || dstTop >= size.height.roundToInt()) continue
+                    if (dstBottom <= dstTop) continue
+                    drawImage(
+                        image = tile.imageBitmap,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(tile.bitmap.width, tile.bitmap.height),
+                        dstOffset = IntOffset(dstLeft, dstTop),
+                        dstSize = IntSize(dstRight - dstLeft, dstBottom - dstTop),
+                        filterQuality = FilterQuality.Medium,
+                    )
+                }
+            }
+            error != null -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                Text(
+                    text = error.orEmpty(),
+                    color = Color.White.copy(alpha = 0.7f),
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 TextButton(onClick = { attempt += 1 }) {
                     Text("加载失败，点击重试", color = Color.White)
                 }
             }
-            bitmap == null -> Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (fillWidth) 280.dp else 200.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
-                    strokeWidth = 2.dp,
-                    color = Color.White,
-                )
-            }
-            else -> bitmap?.let { current ->
-                Image(
-                    bitmap = current,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = offset.x
-                            translationY = offset.y
-                        },
-                    contentScale = contentScale,
-                )
-            }
+            else -> CircularProgressIndicator(
+                modifier = Modifier.size(28.dp),
+                strokeWidth = 2.dp,
+                color = Color.White,
+            )
         }
     }
 }
 
+private const val MAX_READER_ZOOM = 4f
+private const val MAX_STRIP_BYTES = 4L * 1024 * 1024
+private const val STRIP_WIDTH_LIMIT = 2048
+private const val MAX_PAGE_BYTES = 64L * 1024 * 1024
+
+private data class PageTile(
+    val bitmap: Bitmap,
+    val imageBitmap: ImageBitmap,
+    val sourceRows: Int,
+)
+
+private data class PageImage(
+    val width: Int,
+    val height: Int,
+    val tiles: List<PageTile>,
+    val bytes: Long,
+)
+
 /**
  * 阅读器图片缓存 + 邻页预加载。
+ *
+ * 长条漫一页可能有上万像素高，直接整张 Bitmap 交给 GPU 会超过最大纹理尺寸，
+ * 表现为分段/白带/错位（同 Mihon WebtoonStripImageView 的处理思路）。
+ * 这里把整页切成约 4MB 的竖向 strip，绘制时只提交视口内可见的 strip。
  */
 private object ReaderImageCache {
 
@@ -630,25 +736,31 @@ private object ReaderImageCache {
         byMemory.coerceAtLeast(16L * 1024 * 1024).toInt()
     }
 
-    private val cache = object : LruCache<String, Bitmap>(maxBytes) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    private val cache = object : LruCache<String, PageImage>(maxBytes) {
+        override fun sizeOf(key: String, value: PageImage): Int =
+            value.bytes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
-    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<Bitmap>>()
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<PageImage>>()
 
-    suspend fun load(payload: ContentPayload.Images, index: Int): Bitmap {
+    fun peek(payload: ContentPayload.Images, index: Int): PageImage? {
+        if (payload.resolveImage != null) return null
+        val page = fallbackPage(payload, index)
+        return cache.get(cacheKey(payload, index, page))
+    }
+
+    suspend fun load(payload: ContentPayload.Images, index: Int): PageImage {
         val page = resolvePage(payload, index)
-        val headersKey = page.headers.entries.sortedBy { it.key }.joinToString("&") { "${it.key}=${it.value}" }
-        val key = "${System.identityHashCode(payload)}:$index:${payload.urls.getOrNull(index).orEmpty()}|${page.url}|$headersKey"
+        val key = cacheKey(payload, index, page)
 
         cache.get(key)?.let { return it }
 
-        val deferred = CompletableDeferred<Bitmap>()
+        val deferred = CompletableDeferred<PageImage>()
         val existing = inFlight.putIfAbsent(key, deferred)
         if (existing != null) return existing.await()
 
         try {
-            val bitmap = withContext(Dispatchers.IO) {
+            val pageImage = withContext(Dispatchers.IO) {
                 val builder = Request.Builder().url(page.url)
                 page.headers.forEach { (headerKey, headerValue) ->
                     if (headerKey.isNotBlank()) builder.header(headerKey, headerValue)
@@ -659,13 +771,12 @@ private object ReaderImageCache {
                     page.transform?.let { transform ->
                         bytes = transform(bytes) ?: bytes
                     }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        ?: error("图片解码失败")
+                    decodeTiles(bytes)
                 }
             }
-            cache.put(key, bitmap)
-            deferred.complete(bitmap)
-            return bitmap
+            cache.put(key, pageImage)
+            deferred.complete(pageImage)
+            return pageImage
         } catch (t: Throwable) {
             deferred.completeExceptionally(t)
             throw t
@@ -674,13 +785,113 @@ private object ReaderImageCache {
         }
     }
 
+    private fun decodeTiles(bytes: ByteArray): PageImage {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val srcWidth = bounds.outWidth
+        val srcHeight = bounds.outHeight
+        if (srcWidth <= 0 || srcHeight <= 0) error("图片解码失败")
+        val targetWidth = targetWidthFor(srcWidth, srcHeight)
+
+        val region = runCatching {
+            BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
+        }.getOrNull()
+        if (region != null) {
+            val tiles = ArrayList<PageTile>()
+            try {
+                val scale = targetWidth.toFloat() / srcWidth
+                val maxRows = (MAX_STRIP_BYTES / (srcWidth.toLong() * 4)).coerceAtLeast(1L).toInt()
+                var top = 0
+                while (top < srcHeight) {
+                    val rows = min(maxRows, srcHeight - top)
+                    val options = BitmapFactory.Options().apply {
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    val decoded = region.decodeRegion(Rect(0, top, srcWidth, top + rows), options)
+                        ?: error("图片解码失败")
+                    val tileBitmap = if (decoded.width > targetWidth) {
+                        val scaledHeight = max(1, (rows * scale).roundToInt())
+                        val scaled = Bitmap.createScaledBitmap(decoded, targetWidth, scaledHeight, true)
+                        if (scaled !== decoded) decoded.recycle()
+                        scaled
+                    } else {
+                        decoded
+                    }
+                    tiles += PageTile(tileBitmap, tileBitmap.asImageBitmap(), rows)
+                    top += rows
+                }
+                if (tiles.isNotEmpty()) {
+                    val totalBytes = tiles.sumOf { it.bitmap.allocationByteCount.toLong() }
+                    return PageImage(srcWidth, srcHeight, tiles, totalBytes)
+                }
+            } catch (_: Throwable) {
+                tiles.forEach { runCatching { it.bitmap.recycle() } }
+            } finally {
+                runCatching { region.recycle() }
+            }
+        }
+        return decodeFullAndSplit(bytes, targetWidth)
+    }
+
+    private fun targetWidthFor(srcWidth: Int, srcHeight: Int): Int {
+        val fullBytes = srcWidth.toLong() * srcHeight * 4L
+        val budgetScale = if (fullBytes > MAX_PAGE_BYTES) {
+            sqrt(MAX_PAGE_BYTES.toDouble() / fullBytes.toDouble())
+        } else {
+            1.0
+        }
+        val byBudget = (srcWidth * budgetScale).toInt().coerceAtLeast(1)
+        return minOf(srcWidth, STRIP_WIDTH_LIMIT, byBudget)
+    }
+
+    private fun decodeFullAndSplit(bytes: ByteArray, targetWidth: Int): PageImage {
+        val options = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            ?: error("图片解码失败")
+        val source = if (decoded.width > targetWidth) {
+            val scaledHeight = max(1, (decoded.height.toLong() * targetWidth / decoded.width).toInt())
+            val scaled = Bitmap.createScaledBitmap(decoded, targetWidth, scaledHeight, true)
+            if (scaled !== decoded) decoded.recycle()
+            scaled
+        } else {
+            decoded
+        }
+        val maxRows = (MAX_STRIP_BYTES / (source.width.toLong() * 4)).coerceAtLeast(1L).toInt()
+        val pageWidth = source.width
+        val pageHeight = source.height
+        val tiles = ArrayList<PageTile>()
+        var top = 0
+        while (top < pageHeight) {
+            val rows = min(maxRows, pageHeight - top)
+            val tileBitmap = Bitmap.createBitmap(source, 0, top, pageWidth, rows)
+            tiles += PageTile(tileBitmap, tileBitmap.asImageBitmap(), rows)
+            top += rows
+        }
+        if (tiles.none { it.bitmap === source }) {
+            source.recycle()
+        }
+        val totalBytes = tiles.sumOf { it.bitmap.allocationByteCount.toLong() }
+        return PageImage(pageWidth, pageHeight, tiles, totalBytes)
+    }
+
+    private fun fallbackPage(payload: ContentPayload.Images, index: Int): ImagePage = ImagePage(
+        url = payload.urls.getOrNull(index).orEmpty(),
+        headers = payload.imageHeaders.getOrNull(index)
+            ?.takeIf { it.isNotEmpty() }
+            ?: payload.headers,
+    )
+
+    private fun cacheKey(payload: ContentPayload.Images, index: Int, page: ImagePage): String {
+        val headersKey = page.headers.entries.sortedBy { it.key }
+            .joinToString("&") { "${it.key}=${it.value}" }
+        return "${System.identityHashCode(payload)}:$index:" +
+            "${payload.urls.getOrNull(index).orEmpty()}|${page.url}|$headersKey"
+    }
+
     private suspend fun resolvePage(payload: ContentPayload.Images, index: Int): ImagePage {
-        val fallback = ImagePage(
-            url = payload.urls.getOrNull(index).orEmpty(),
-            headers = payload.imageHeaders.getOrNull(index)
-                ?.takeIf { it.isNotEmpty() }
-                ?: payload.headers,
-        )
+        val fallback = fallbackPage(payload, index)
         val resolver = payload.resolveImage ?: return fallback
         return withContext(Dispatchers.IO) {
             runCatching { resolver(index) }.getOrNull()
