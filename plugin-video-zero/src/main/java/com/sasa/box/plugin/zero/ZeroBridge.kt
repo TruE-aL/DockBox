@@ -133,16 +133,19 @@ object ZeroBridge {
         val target = File(context.filesDir, "hipy-pyc")
         // 用 marker 判断是否已解压过（避免每次启动都做 IO）
         val marker = File(target, ".extracted")
-        if (marker.exists()) return target.absolutePath
+        if (marker.isFile && marker.readText() == EXTRACT_MARKER) {
+            return target.absolutePath
+        }
 
+        if (target.exists()) target.deleteRecursively()
         target.mkdirs()
         copyAssetTree(context, "python-assets", target)
-
-        // 写 marker，内容用 pyc 数量，便于将来失效判断
-        marker.writeText("ok")
+        marker.writeText(EXTRACT_MARKER)
         Log.i(TAG, "pyc extracted to ${target.absolutePath}")
         return target.absolutePath
     }
+
+    private const val EXTRACT_MARKER = "python-assets-v2"
 
     /** 递归复制 assets 下的一棵子树 */
     private fun copyAssetTree(context: Context, assetPath: String, target: File) {
@@ -224,6 +227,7 @@ object ZeroBridge {
     /**
      * 通用方法调用。对应 AVBox `Spider` 的六个方法。
      *
+     * @param key     源的 key；多个源并存时按 key 定位，为空时退回最近加载的源
      * @param method  "homeContent" / "homeVideoContent" / "categoryContent" /
      *                "detailContent" / "searchContent" / "playerContent" /
      *                "action" / "liveContent" / "isVideoFormat"
@@ -231,11 +235,15 @@ object ZeroBridge {
      * @return        hipy 返回的 JSON 字符串
      */
     @Synchronized
-    fun invoke(method: String, vararg args: Any?): BridgeResult<String> {
+    fun invoke(key: String?, method: String, vararg args: Any?): BridgeResult<String> {
         val b = bridge ?: return BridgeResult(false, error = "Python 未启动")
         return try {
             val argsJson = gson.toJson(args.toList())
-            val raw = b.callAttr("invoke", method, argsJson).toString()
+            val raw = if (key.isNullOrBlank()) {
+                b.callAttr("invoke", method, argsJson).toString()
+            } else {
+                b.callAttr("invoke", method, argsJson, key).toString()
+            }
             val obj = JsonParser.parseString(raw).asJsonObject
             if (obj.get("ok")?.asBoolean == true) {
                 BridgeResult(

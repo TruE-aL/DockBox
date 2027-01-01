@@ -85,6 +85,7 @@ androidComponents {
 dependencies {
     implementation(project(":sasa-kernel"))
     implementation(project(":plugin-comic"))
+    implementation(project(":plugin-novel"))
     implementation(project(":plugin-video-zero"))
     // 归零box Python 明文重建源码（连同 assets 一起打包，运行时可读取）
     implementation(project(":pyramid"))
@@ -92,6 +93,12 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.gson)
+
+    // 内容消费层：视频/音频播放器
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.datasource)
+    implementation(libs.media3.ui)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

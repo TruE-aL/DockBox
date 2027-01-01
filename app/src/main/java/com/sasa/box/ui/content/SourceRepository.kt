@@ -1,0 +1,220 @@
+package com.sasa.box.ui.content
+
+import android.content.Context
+import android.net.Uri
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import com.sasa.box.kernel.SasaKernel
+import com.sasa.box.kernel.model.ContentType
+import com.sasa.box.kernel.plugin.HostPlugin
+import com.sasa.box.kernel.source.ContentSource
+import com.sasa.box.kernel.source.SourceFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+
+/**
+ * 内容源的导入、持久化与恢复。
+ *
+ * 源本身的解析仍交给各 HOST 插件注册的 [SourceFactory]：
+ * - mihon  → 选源 APK，原样走 DexClassLoader
+ * - legado → 选书源 JSON，走规则引擎
+ * - hipy   → 填源地址，走 Chaquopy 运行时
+ *
+ * 这里只负责：
+ * 1. 把导入的原始配置存到文件，重启后重新交给对应工厂创建
+ * 2. 把创建出来的源注册进内核
+ * 3. 记录用户移除过的源，避免重启后又被恢复
+ * 4. 通过 [revision] 通知 UI 刷新
+ */
+object SourceRepository {
+
+    data class Outcome(
+        val ok: Boolean,
+        val message: String,
+        val count: Int = 0,
+    )
+
+    private data class StoredRecord(
+        val hostId: String? = null,
+        val engine: String? = null,
+        val configFile: String? = null,
+    )
+
+    private const val PREFS = "dockbox_sources"
+    private const val KEY_RECORDS = "records"
+    private const val KEY_DISABLED = "disabled"
+
+    private val gson = Gson()
+
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    private var kernel: SasaKernel? = null
+
+    private val _revision = MutableStateFlow(0L)
+    val revision: StateFlow<Long> = _revision.asStateFlow()
+
+    /** 内核就绪后绑定一次，随后在后台恢复已保存的源。 */
+    fun bind(context: Context, kernel: SasaKernel) {
+        appContext = context.applicationContext
+        this.kernel = kernel
+        Thread({
+            runBlocking(Dispatchers.IO) { restoreAll() }
+        }, "dockbox-source-restore").start()
+    }
+
+    /** 某个 HOST 插件注册的源工厂，UI 按 engine 选择导入方式。 */
+    fun factoriesOf(hostId: String): List<SourceFactory> =
+        (kernel?.plugin(hostId) as? HostPlugin)?.sourceFactories.orEmpty()
+
+    fun sourcesOf(type: ContentType): List<ContentSource> =
+        kernel?.sourcesOf(type).orEmpty()
+
+    /**
+     * 以原始配置导入源。raw 的格式由 engine 决定：
+     * mihon 为 APK 路径，legado 为 JSON 文本，hipy 为源地址 / 内联代码。
+     */
+    suspend fun importRaw(hostId: String, engine: String, raw: String): Outcome =
+        withContext(Dispatchers.IO) {
+            val currentKernel = kernel ?: return@withContext Outcome(false, "内核尚未就绪")
+            val context = appContext ?: return@withContext Outcome(false, "内核尚未就绪")
+            val factory = factoriesOf(hostId).firstOrNull { it.engine == engine }
+                ?: return@withContext Outcome(false, "该插件没有注册 $engine 源工厂")
+
+            val created = runCatching { factory.createAll(raw) }.getOrElse {
+                return@withContext Outcome(false, "导入失败：${it.message ?: it.javaClass.simpleName}")
+            }
+            if (created.isEmpty()) return@withContext Outcome(false, "没有解析到有效的内容源")
+
+            created.forEach { currentKernel.registerSource(it) }
+            val ids = created.map { it.id }.toSet()
+            val configDir = File(context.filesDir, "source-configs").apply { mkdirs() }
+            val configFile = File(configDir, "${UUID.randomUUID()}.cfg")
+            runCatching { configFile.writeText(raw) }
+            updatePrefs { records, disabled ->
+                val newRecord = StoredRecord(
+                    hostId = hostId,
+                    engine = engine,
+                    configFile = configFile.absolutePath,
+                )
+                (records + newRecord) to (disabled - ids)
+            }
+            _revision.value += 1
+            Outcome(true, "已导入 ${created.size} 个源", created.size)
+        }
+
+    /** 从 SAF Uri 导入：mihon 复制 APK 到私有目录，其余按文本读取。 */
+    suspend fun importFromUri(
+        hostId: String,
+        engine: String,
+        uri: Uri,
+        displayName: String,
+    ): Outcome = withContext(Dispatchers.IO) {
+        val context = appContext ?: return@withContext Outcome(false, "内核尚未就绪")
+        if (engine == "mihon") {
+            val dir = File(context.filesDir, "mihon-sources").apply { mkdirs() }
+            val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val target = File(dir, "${System.currentTimeMillis()}-$safeName")
+            val copied = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                    true
+                } ?: false
+            }.getOrDefault(false)
+            if (!copied) {
+                runCatching { target.delete() }
+                return@withContext Outcome(false, "读取所选 APK 失败")
+            }
+            importRaw(hostId, engine, target.absolutePath)
+        } else {
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    input.bufferedReader(Charsets.UTF_8).readText()
+                }
+            }.getOrNull()
+            if (text.isNullOrBlank()) {
+                return@withContext Outcome(false, "读取所选文件失败或文件为空")
+            }
+            importRaw(hostId, engine, text)
+        }
+    }
+
+    /** 从内核移除并记录，重启后不再恢复。 */
+    fun remove(sourceId: String) {
+        kernel?.removeSource(sourceId)
+        updatePrefs { records, disabled -> records to (disabled + sourceId) }
+        _revision.value += 1
+    }
+
+    private suspend fun restoreAll() {
+        val currentKernel = kernel ?: return
+        val (records, disabled) = loadPrefs()
+        records.forEach { record ->
+            val hostId = record.hostId ?: return@forEach
+            val engine = record.engine ?: return@forEach
+            val configPath = record.configFile ?: return@forEach
+            val factory = factoriesOf(hostId)
+                .firstOrNull { it.engine == engine }
+                ?: return@forEach
+            val configFile = File(configPath)
+            if (!configFile.isFile) return@forEach
+            val raw = runCatching { configFile.readText() }.getOrNull() ?: return@forEach
+            val created = runCatching { factory.createAll(raw) }.getOrNull().orEmpty()
+            created.forEach { source ->
+                if (source.id !in disabled) currentKernel.registerSource(source)
+            }
+        }
+        _revision.value += 1
+    }
+
+    // ────────────────────────────────────────────────
+    // 持久化
+    // ────────────────────────────────────────────────
+
+    private fun loadPrefs(): Pair<List<StoredRecord>, Set<String>> {
+        val context = appContext ?: return emptyList<StoredRecord>() to emptySet()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+        val rawRecords: List<StoredRecord> = runCatching {
+            gson.fromJson<List<StoredRecord>>(
+                prefs.getString(KEY_RECORDS, null),
+                object : TypeToken<List<StoredRecord>>() {}.type,
+            )
+        }.getOrNull().orEmpty()
+
+        val records = rawRecords.mapNotNull { record ->
+            val hostId = record.hostId ?: return@mapNotNull null
+            val engine = record.engine ?: return@mapNotNull null
+            val configFile = record.configFile ?: return@mapNotNull null
+            StoredRecord(hostId = hostId, engine = engine, configFile = configFile)
+        }
+
+        val disabled: Set<String> = runCatching {
+            gson.fromJson<Set<String>>(
+                prefs.getString(KEY_DISABLED, null),
+                object : TypeToken<Set<String>>() {}.type,
+            )
+        }.getOrNull().orEmpty()
+
+        return records to disabled
+    }
+
+    private fun updatePrefs(
+        transform: (List<StoredRecord>, Set<String>) -> Pair<List<StoredRecord>, Set<String>>,
+    ) {
+        val context = appContext ?: return
+        val (currentRecords, currentDisabled) = loadPrefs()
+        val (records, disabled) = transform(currentRecords, currentDisabled)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_RECORDS, gson.toJson(records))
+            .putString(KEY_DISABLED, gson.toJson(disabled))
+            .apply()
+    }
+}

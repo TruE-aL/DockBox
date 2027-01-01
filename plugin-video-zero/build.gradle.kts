@@ -42,13 +42,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
-    sourceSets {
-        getByName("main") {
-            // hipy 的 pyc 原封不动打进 assets（不做任何转换）
-            // 这里放的是「运行时资源」，不是 Python 源码
-            assets.srcDirs("src/main/python-assets")
-        }
-    }
+    // hipy 的 pyc 原封不动放在 src/main/assets/python-assets 下，
+    // 由默认 assets 源集打包到 APK 的 assets/python-assets/，
+    // 运行时由 ZeroBridge 解压到私有目录再交给 import。
 }
 
 chaquopy {

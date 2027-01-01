@@ -103,6 +103,9 @@ import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
+import com.sasa.box.ui.content.HostDiscoverTab
+import com.sasa.box.ui.content.HostSearchTab
+import com.sasa.box.ui.content.HostSourcesTab
 import com.sasa.box.ui.theme.UiSettings
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
@@ -349,6 +352,7 @@ fun SasaBoxApp() {
                                         revision = ready.revision,
                                         warnings = ready.warnings,
                                         onUninstall = { pendingUninstall = it },
+                                        onSelectSubTab = { hostSubTabs[destination.id] = it },
                                     )
                                     destination.kind == DestinationKind.GENERAL -> GeneralPanel(
                                         manifests = manifests,
@@ -954,122 +958,48 @@ private fun HostModule(
     revision: Long,
     warnings: List<String>,
     onUninstall: (PluginManifest) -> Unit,
+    onSelectSubTab: (Int) -> Unit,
 ) {
     val contentType = destination.contentType ?: return
-    // 只有「发现」需要源数量、「内容源」需要源列表；搜索/设置页不查询。
-    // 查询结果按 revision 缓存，切回发现/内容源时不会重复扫描内核。
-    val sourceCache = remember(kernel, contentType, revision) {
-        mutableStateOf<List<com.sasa.box.kernel.source.ContentSource>?>(null)
-    }
-    LaunchedEffect(subTab, revision) {
-        if ((subTab == 0 || subTab == 2) && sourceCache.value == null) {
-            sourceCache.value = kernel.sourcesOf(contentType)
-        }
-    }
-    val sources = sourceCache.value.orEmpty()
-    val host = remember(kernel, destination.hostId, revision) {
-        destination.hostId?.let { kernel.manifest(it) }
+    val hostId = destination.hostId ?: return
+    val host = remember(kernel, hostId, revision) {
+        kernel.manifest(hostId)
     }
 
     when (subTab) {
-        0 -> HostDiscoverTab(host, destination, sources.size)
-        1 -> HostSearchTab(destination)
-        2 -> HostSourcesTab(host, destination, sources)
+        0 -> HostDiscoverTab(
+            kernel = kernel,
+            hostId = hostId,
+            hostName = host?.name ?: destination.title,
+            hostDescription = host?.description,
+            contentType = contentType,
+            revision = revision,
+            onOpenSources = { onSelectSubTab(2) },
+        )
+        1 -> HostSearchTab(
+            kernel = kernel,
+            hostId = hostId,
+            hostName = host?.name ?: destination.title,
+            hostDescription = host?.description,
+            contentType = contentType,
+            revision = revision,
+            onOpenSources = { onSelectSubTab(2) },
+        )
+        2 -> HostSourcesTab(
+            kernel = kernel,
+            hostId = hostId,
+            contentType = contentType,
+            revision = revision,
+            onOpenDiscover = { onSelectSubTab(0) },
+        )
         else -> HostSettingsTab(
             kernel = kernel,
             host = host,
             destination = destination,
             revision = revision,
-            warnings = destination.hostId?.let { id ->
-                warnings.filter { it.contains(id) }
-            }.orEmpty(),
+            warnings = warnings.filter { it.contains(hostId) },
             onUninstall = onUninstall,
         )
-    }
-}
-
-@Composable
-private fun HostDiscoverTab(
-    host: PluginManifest?,
-    destination: Destination,
-    sourceCount: Int,
-) {
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            HeroCard(
-                title = host?.name ?: destination.title,
-                body = host?.description ?: "这个模块还没有提供描述。",
-                count = sourceCount,
-                countLabel = "个内容源",
-            )
-        }
-        item { SectionTitle("发现") }
-        item { HintCard("发现页由 HOST 插件提供。当前还没有内容源，先在「${sourceLabel(destination.contentType)}」里导入源。") }
-    }
-}
-
-@Composable
-private fun HostSearchTab(destination: Destination) {
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            HeroCard(
-                title = "搜索",
-                body = "在 ${destination.title} 的内容源里按关键词搜索。",
-                count = 0,
-                countLabel = "个结果",
-            )
-        }
-        item { HintCard("搜索接口还没接入：等 HOST 插件实现 SourceFactory 的 SEARCH 能力后，这里会显示结果。") }
-    }
-}
-
-@Composable
-private fun HostSourcesTab(
-    host: PluginManifest?,
-    destination: Destination,
-    sources: List<com.sasa.box.kernel.source.ContentSource>,
-) {
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item { SectionTitle(sourceLabel(destination.contentType)) }
-        if (sources.isEmpty()) {
-            item { HintCard("这个模块还没有导入源。后续源导入会由 HOST 插件提供。") }
-        } else {
-            items(sources, key = { it.id }) { source ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(source.name, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "${source.meta.engine} · ${source.capabilities.size} 项能力",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-        host?.let { manifest ->
-            item {
-                Text(
-                    text = "由 ${manifest.id} 提供",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
     }
 }
 

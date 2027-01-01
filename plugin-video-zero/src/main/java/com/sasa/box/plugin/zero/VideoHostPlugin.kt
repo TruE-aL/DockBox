@@ -61,7 +61,7 @@ class VideoHostPlugin(
 
     private val http: OkHttpClient by lazy { OkHttpClient.Builder().build() }
 
-    private val factory = ZeroSourceFactory(http)
+    private val factory = ZeroSourceFactory(appContext, http)
 
     override val sourceFactories: List<SourceFactory> = listOf(factory)
 

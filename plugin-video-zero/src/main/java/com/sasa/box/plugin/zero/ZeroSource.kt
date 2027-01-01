@@ -1,5 +1,6 @@
 package com.sasa.box.plugin.zero
 
+import android.content.Context
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.sasa.box.kernel.model.Capability
@@ -15,6 +16,8 @@ import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.kernel.source.SourceConfig
 import com.sasa.box.kernel.source.SourceFactory
 import com.sasa.box.kernel.source.SourceMeta
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 /**
@@ -64,7 +67,7 @@ class ZeroSource(
     // ────────────────────────────────────────────────────────────
 
     override suspend fun home(): List<MediaItem> {
-        val r = ZeroBridge.invoke("homeContent", false)
+        val r = ZeroBridge.invoke(key, "homeContent", false)
         if (!r.ok || r.data.isNullOrBlank()) return emptyList()
         return parseList(r.data)
     }
@@ -81,6 +84,7 @@ class ZeroSource(
         // CatVod: categoryContent(tid, pg, filter, extend)
         // filter 传 true 表示源支持筛选；extend 是 Map<String,String>
         val r = ZeroBridge.invoke(
+            key,
             "categoryContent",
             categoryId,
             page.toString(),
@@ -99,7 +103,7 @@ class ZeroSource(
 
     override suspend fun search(query: String, page: Int): PagedResult<MediaItem> {
         // CatVod: searchContent(key, quick, pg)
-        val r = ZeroBridge.invoke("searchContent", query, false, page.toString())
+        val r = ZeroBridge.invoke(key, "searchContent", query, false, page.toString())
         if (!r.ok || r.data.isNullOrBlank()) {
             return PagedResult(emptyList(), page, false)
         }
@@ -111,7 +115,7 @@ class ZeroSource(
     // ────────────────────────────────────────────────────────────
 
     override suspend fun detail(itemId: String): MediaDetail? {
-        val r = ZeroBridge.invoke("detailContent", listOf(itemId))
+        val r = ZeroBridge.invoke(key, "detailContent", listOf(itemId))
         if (!r.ok || r.data.isNullOrBlank()) return null
         return parseDetail(r.data)
     }
@@ -131,14 +135,14 @@ class ZeroSource(
         val rawId = parts.getOrNull(1) ?: chapterId
 
         // CatVod: playerContent(flag, id, vipFlags)
-        val r = ZeroBridge.invoke("playerContent", flag, rawId, null)
+        val r = ZeroBridge.invoke(key, "playerContent", flag, rawId, null)
         if (!r.ok || r.data.isNullOrBlank()) return ContentPayload.Empty
 
         return parsePlayer(r.data, flag)
     }
 
     override suspend fun filters(): List<Filter> {
-        val r = ZeroBridge.invoke("homeContent", true)
+        val r = ZeroBridge.invoke(key, "homeContent", true)
         if (!r.ok || r.data.isNullOrBlank()) return emptyList()
         return parseFilters(r.data)
     }
@@ -315,6 +319,7 @@ class ZeroSource(
  * 而发现过程必须启动 Python（重量级），所以放在工厂里延迟做。
  */
 class ZeroSourceFactory(
+    private val appContext: Context,
     private val http: OkHttpClient,
 ) : SourceFactory {
 
@@ -337,21 +342,30 @@ class ZeroSourceFactory(
      * [SourceConfig.raw] 的格式：直接就是源的 key（URL / 本地路径 / 内联代码），
      * 与 hipy 的 `load_spider(api_url, extend)` 第一个参数一致。
      */
-    override suspend fun create(config: SourceConfig): ContentSource? {
+    override suspend fun create(config: SourceConfig): ContentSource? = withContext(Dispatchers.IO) {
         val key = config.extra["key"] ?: config.key
-        val name = config.name ?: discovered[key] ?: key
-        return ZeroSource(key = key, displayName = name, config = config, http = http)
+        val loaded = ZeroBridge.getSpider(key)
+        if (!loaded.ok) return@withContext null
+        ZeroBridge.setRecentPyKey(key)
+        val name = loaded.data ?: config.name ?: key
+        discovered[key] = name
+        ZeroSource(key = key, displayName = name, config = config, http = http)
     }
 
     /**
-     * 批量解析。
+     * 批量解析并加载。
      *
      * [raw] 支持两种形式：
      *   1. 换行分隔的 key 列表（每行一个源的 URL / 路径）
      *   2. 一个 JSON 数组，元素是 {"key": "...", "name": "..."}
+     *
+     * Python 运行时未就绪或某个源加载失败时直接抛出异常，
+     * 由上层把原因展示给用户，而不是静默返回空列表。
      */
-    override suspend fun createAll(raw: String): List<ContentSource> {
+    override suspend fun createAll(raw: String): List<ContentSource> = withContext(Dispatchers.IO) {
         val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+
         val entries: List<Pair<String, String>> = if (trimmed.startsWith("[")) {
             // JSON 数组
             runCatching {
@@ -369,13 +383,21 @@ class ZeroSourceFactory(
                 .filter { it.isNotEmpty() && !it.startsWith("#") }
                 .map { it to it }
         }
+        if (entries.isEmpty()) return@withContext emptyList()
 
-        return entries.map { (key, name) ->
-            discovered[key] = name
+        val setup = ZeroBridge.start(appContext)
+        check(setup.ok) { "Python 运行时启动失败：${setup.error ?: "未知错误"}" }
+
+        entries.map { (key, name) ->
+            val loaded = ZeroBridge.getSpider(key)
+            check(loaded.ok) { "加载源失败（$key）：${loaded.error ?: "未知错误"}" }
+            ZeroBridge.setRecentPyKey(key)
+            val displayName = loaded.data ?: name
+            discovered[key] = displayName
             ZeroSource(
                 key = key,
-                displayName = name,
-                config = SourceConfig(key = key, name = name, raw = key),
+                displayName = displayName,
+                config = SourceConfig(key = key, name = displayName, raw = key),
                 http = http,
             )
         }

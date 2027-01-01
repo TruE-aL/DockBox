@@ -193,13 +193,14 @@ def get_spider(key, cls=None, ext=None):
         return {"ok": False, "error": str(e), "traceback": traceback.format_exc()}
 
 
-def invoke(method, args_json):
+def invoke(method, args_json, key=None):
     """通用调用入口：按方法名分发到 hipy 的 Spider 方法。
 
     Args:
         method:    "homeContent" / "categoryContent" / "detailContent" /
                    "searchContent" / "playerContent" / "action" / ...
         args_json: JSON 数组字符串，按方法签名顺序传参
+        key:       源 key；多源并存时按 key 定位，为空时退回最近加载的源
 
     Returns:
         dict: {"ok": bool, "data": str|None, "error": str|None}
@@ -207,11 +208,12 @@ def invoke(method, args_json):
     try:
         if not _ready:
             return {"ok": False, "error": "not ready, call setup() first"}
-        if _recent_key is None:
+        use_key = key or _recent_key
+        if use_key is None:
             return {"ok": False, "error": "no spider loaded, call get_spider() first"}
 
         import proxy_handler
-        spider, err = proxy_handler.load_spider(_recent_key, None)
+        spider, err = proxy_handler.load_spider(use_key, None)
         if spider is None:
             return {"ok": False, "error": err or "load_spider returned None"}
 
