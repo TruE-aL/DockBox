@@ -88,8 +88,18 @@ dependencies {
     compileOnly(libs.jsoup)
     compileOnly(libs.androidx.preference)
     compileOnly(platform(libs.androidx.compose.bom))
+    // Compose 各库的 POM 把 runtime 等依赖标为 runtime scope，
+    // compileOnly 不会自动带入，需要显式列出编译器/源码用到的构件。
+    compileOnly("androidx.compose.runtime:runtime")
+    compileOnly("androidx.compose.runtime:runtime-saveable")
     compileOnly(libs.androidx.compose.ui)
+    compileOnly("androidx.compose.ui:ui-graphics")
+    compileOnly("androidx.compose.ui:ui-text")
+    compileOnly("androidx.compose.ui:ui-unit")
+    compileOnly("androidx.compose.ui:ui-geometry")
     compileOnly(libs.androidx.compose.foundation)
+    compileOnly("androidx.compose.foundation:foundation-layout")
+    compileOnly("androidx.compose.material:material-icons-core")
     compileOnly(libs.androidx.compose.material3)
     compileOnly(libs.androidx.compose.material.icons.extended)
     // 漫画插件专属运行期依赖：随 .sasap 打进插件 APK，不再占用宿主体积
