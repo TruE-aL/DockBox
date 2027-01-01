@@ -33,6 +33,12 @@ androidxTestExtJunit = "1.3.0"
 danmakuFlameMaster = "0.9.25"
 xxPermissions = "28.3"
 jsoup = "1.23.2"
+rhino = "1.8.1"
+jsonPath = "3.0.0"
+jsoupXpath = "2.5.5"
+commonsLang3 = "3.12.0"
+antlr4Runtime = "4.7.2"
+slf4jApi = "2.0.17"
 commonsIo = "2.22.0"
 juniversalchardet = "1.0.3"
 zxingCore = "3.5.4"
@@ -89,6 +95,12 @@ androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-
 danmaku-flame-master = { group = "com.github.ctiao", name = "DanmakuFlameMaster", version.ref = "danmakuFlameMaster" }
 xx-permissions = { group = "com.github.getActivity", name = "XXPermissions", version.ref = "xxPermissions" }
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
+rhino = { group = "org.mozilla", name = "rhino", version.ref = "rhino" }
+json-path = { group = "com.jayway.jsonpath", name = "json-path", version.ref = "jsonPath" }
+jsoup-xpath = { group = "cn.wanghaomiao", name = "JsoupXpath", version.ref = "jsoupXpath" }
+commons-lang3 = { group = "org.apache.commons", name = "commons-lang3", version.ref = "commonsLang3" }
+antlr4-runtime = { group = "org.antlr", name = "antlr4-runtime", version.ref = "antlr4Runtime" }
+slf4j-api = { group = "org.slf4j", name = "slf4j-api", version.ref = "slf4jApi" }
 rxjava = { group = "io.reactivex", name = "rxjava", version.ref = "rxjava" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 kotlinx-serialization-json-okio = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json-okio", version.ref = "kotlinxSerialization" }
