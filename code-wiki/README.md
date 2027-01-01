@@ -1,7 +1,7 @@
 # DockBox 代码 Wiki
 
 > 分析对象：当前仓库 `/workspace`（DockBox，原名 sasaBox，包名 `com.sasa.box`）
-> 代码基线提交：`77489c6`（Wiki 初版基于 `2c9b834`，已同步 Venera JS 源、源登录与新版漫画阅读器）
+> 代码基线提交：`d506989`（Wiki 初版基于 `2c9b834`；已同步 Venera JS 源、源登录、新版漫画阅读器，以及阅读器/专属依赖迁入 `plugin-comic` 的精简改动）
 > 文档依据：仓库源码、Gradle 构建脚本、CI 工作流与现有 `AGENTS.md` / `README.md`、`docs/PluginRepo.md` 交叉核对。
 > 说明：文中的路径均相对于仓库根目录；行号随代码演进仅供参考。
 
@@ -49,7 +49,7 @@
 | [01-overview.md](01-overview.md) | 项目定位、仓库目录、端到端运行流程、设计原则与架构不变量 |
 | [02-architecture.md](02-architecture.md) | 分层架构、模块依赖图、插件树模型、生命周期与关键时序 |
 | [03-kernel.md](03-kernel.md) | `sasa-kernel` 详解：数据模型、`PluginManifest`、`SasaKernel`、`DexPluginLoader`、`PluginInstaller`、扩展点、`HostUiProvider`、运行时服务 |
-| [04-app-host.md](04-app-host.md) | `app` 宿主：启动引导（含 QuickJS 初始化）、`PluginBootstrap`、`SourceRepository`、Compose UI 导航与内容页、源设置/登录 UI、漫画阅读器、主题 |
+| [04-app-host.md](04-app-host.md) | `app` 宿主：启动引导（含 QuickJS 初始化）、`PluginBootstrap`、`SourceRepository`、Compose UI 导航与内容页、源设置/登录 UI、内容 View 委托、主题 |
 | [05-plugins.md](05-plugins.md) | 各内容插件：`plugin-comic`（Mihon 兼容层 + Venera JS 源）、`plugin-novel`（Legado 规则引擎）、`plugin-video-zero`（CatVod/hipy）、测试插件 |
 | [06-runtime-python.md](06-runtime-python.md) | Python 运行时体系：契约/API、AIDL、`RemotePythonRuntime`、`ChaquopyPythonRuntime`、`zero_bridge.py`、`pyramid` Python 层 |
 | [07-build-run.md](07-build-run.md) | 环境要求、构建/运行/安装、签名、CI 流程、本地 ARM 构建脚本、测试 |
@@ -86,9 +86,9 @@ python3.11 runtime-python/src/test/python/test_bridge_runtime.py
 | 内核在哪 | `sasa-kernel/src/main/java/com/sasa/box/kernel/` |
 | 插件入口如何实例化 | DEX 插件由 `DexPluginLoader` 反射无参构造入口类；内置插件直接 `new` 后交给 `installAll()` |
 | 为什么插件要 `compileOnly` | 经 `DexClassLoader` 加载的插件不能带内核类副本，否则 `is SasaPlugin` 失败 |
-| Venera JS 源跑在哪 | 宿主 App 提供 `wang.harlon.quickjs:wrapper-android` 原生库（`QuickJSLoader.init()`）；漫画插件 `compileOnly` 使用 wrapper Java 类 |
+| Venera JS 源跑在哪 | 宿主 App 提供 `wang.harlon.quickjs:wrapper-android` 原生库（`QuickJSLoader.init()`，只保留 arm64-v8a / armeabi-v7a）；漫画插件 `compileOnly` 使用 wrapper Java 类 |
 | 源登录怎么做 | Venera：密码 / Cookie 字段 / WebView；Mihon：`ConfigurableSource` 持久化偏好 + WebView 登录同步 Cookie（`MihonCookieStore` / `PersistentCookieJar`） |
-| 漫画阅读器在哪 | `app/.../ui/content/ComicReader.kt`：纵向 / 左翻 / 右翻、缩放、点击与音量键翻页、进度条、邻页预加载、章节切换 |
+| 漫画阅读器在哪 | `plugin-comic/.../ui/ComicReader.kt`：插件实现 `HostContentViewProvider` 返回 `ComposeView`，宿主只负责嵌入；纵向 / 左翻 / 右翻、缩放、点击与音量键翻页、进度条、邻页预加载、章节切换 |
 | 插件层级怎么表达 | `PluginManifest.parentId` + `extensionPointId`；任意插件都可声明 `extensionPoints` |
 | 任务安装失败会怎样 | `SasaKernel.installAll` 先整批预检，再逐个提交；单个失败回滚自身树边/绑定/资源，不污染其他插件 |
 | Python 为什么拆 APK | 主 App 不含 Chaquopy/libpython；`runtime-python` 独立 APK 经签名权限 AIDL 提供服务 |

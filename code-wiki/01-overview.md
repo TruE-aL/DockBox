@@ -46,10 +46,9 @@ DockBox（旧名 sasaBox）是一个 **Android 插件化内容聚合应用**。�
 │           ├── SasaBoxApp.kt      # 主导航、插件控制台、HOST 页面装配
 │           ├── content/SourceRepository.kt  # 内容源导入/持久化/恢复/仓库解析（Mihon + Venera 仓库）
 │           ├── content/HostContent.kt       # 发现 / 搜索 / 源管理 / 详情
-│           ├── content/ContentViewer.kt     # 统一内容查看器（漫画阅读器/文本/视频/Web）
-│           ├── content/ComicReader.kt       # 漫画阅读器：三种阅读模式、缩放、音量键、预加载
+│           ├── content/ContentViewer.kt     # 统一内容查看器（文本/视频/Web + 外部 HOST 自定义界面入口）
 │           ├── content/SourceSettingsDialog.kt # 源设置 / 登录（密码、Cookie、WebView）
-│           └── theme/             # Material You 主题 + UiSettings（含阅读模式）
+│           └── theme/             # Material You 主题 + UiSettings（动态取色/纯黑）
 │
 ├── runtime-python-api/            # ③ Python 运行时契约
 │   └── src/main/
@@ -69,6 +68,7 @@ DockBox（旧名 sasaBox）是一个 **Android 插件化内容聚合应用**。�
 ├── plugin-comic/                  # ⑥ 漫画 HOST（外部 .sasap）
 │   ├── plugin.json                # id=host.comic, engine=dex
 │   ├── src/main/java/com/sasa/box/plugin/comic/{ComicHostPlugin,MihonSourceAdapter}.kt
+│   │   ├── ui/                    # 内置漫画阅读器（ComposeView，复用宿主 Compose 运行时）
 │   │   ├── venera/                # Venera JS 源引擎（QuickJS 桥接、源工厂/适配器、数据存储）
 │   │   └── network/               # PersistentCookieJar / MihonCookieStore
 │   ├── src/main/venera/           # Venera init.js（GPL-3.0）+ DockBox 辅助 JS 源码
@@ -153,7 +153,9 @@ flowchart LR
 
 关键点：UI 只依赖内核的 `ContentSource` / `ContentPayload`，不感知 Mihon、Venera、Legado 或 hipy 生态差异。
 
-Venera 路径与 Mihon 同构：`VeneraSourceFactory.createAll` 在 QuickJS 中实例化 `ComicSource` 脚本，`VeneraSourceAdapter` 把它们包装成 `ContentSource`；图片通过 `ContentPayload.Images.resolveImage` 按需解析 `onImageLoad` 与解密变换。QuickJS native 由宿主 App 的 `quickjs-wrapper-android` 提供。
+Venera 路径与 Mihon 同构：`VeneraSourceFactory.createAll` 在 QuickJS 中实例化 `ComicSource` 脚本，`VeneraSourceAdapter` 把它们包装成 `ContentSource`；图片通过 `ContentPayload.Images.resolveImage` 按需解析 `onImageLoad` 与解密变换。QuickJS native 由宿主 App 的 `quickjs-wrapper-android` 提供（只保留 arm64-v8a / armeabi-v7a）。
+
+漫画阅读器放在 `plugin-comic` 内部：`ComicHostPlugin` 实现内核 `HostContentViewProvider`，用 `ComposeView` 复用宿主 classloader 的 Compose 运行时；宿主的 `ContentViewerDialog` 只负责在漫画源时调用该 Provider，返回原生 View 就直接全屏嵌入，不再持有漫画阅读器代码。
 
 ## 1.6 设计原则与不变量
 

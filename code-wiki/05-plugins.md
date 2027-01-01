@@ -17,16 +17,16 @@
 ### 5.1.1 模块与清单
 
 - 模块类型：`com.android.application`，`namespace/applicationId = com.sasa.box.plugin.comic`，代码仅编译为 DEX，不装到系统。
-- `plugin.json` 与 `ComicHostPlugin.manifest` 一致：`id=host.comic`、`version=1.5.0`、`kind=HOST`、`contentType=COMIC`、`engine=dex`、`entryClass=com.sasa.box.plugin.comic.ComicHostPlugin`、`minKernel=1.0.0`。
-- 依赖：`compileOnly(project(":sasa-kernel"))`（或 `sasaKernelFromRepo=true` 时 `compileOnly("com.sasa.box:sasa-kernel:<ver>")`）以及 `compileOnly` 的协程、OkHttp、Jsoup、RxJava、kotlinx-serialization、androidx.preference、`quickjs-wrapper-java`（宿主 classloader 已提供；QuickJS native 由 app 的 `quickjs-wrapper-android` 提供）。
+- `plugin.json` 与 `ComicHostPlugin.manifest` 一致：`id=host.comic`、`version=1.6.0`、`kind=HOST`、`contentType=COMIC`、`engine=dex`、`entryClass=com.sasa.box.plugin.comic.ComicHostPlugin`、`minKernel=1.0.0`。
+- 依赖：`compileOnly(project(":sasa-kernel"))`（或 `sasaKernelFromRepo=true` 时 `compileOnly("com.sasa.box:sasa-kernel:<ver>")`）；`compileOnly` 的协程、OkHttp（排除其传递依赖）、Jsoup、androidx.preference、Compose BOM + ui/foundation/material3/material-icons-extended、`quickjs-wrapper-java`（宿主 classloader 已提供；QuickJS native 由 app 的 `quickjs-wrapper-android` 提供）；`implementation` 的 RxJava、kotlinx-serialization-json(-okio，排除 okio)、okhttp-brotli/logging（排除 OkHttp 核心），随 `.sasap` 打进插件 APK；另应用 `kotlin.compose` 编译插件内置阅读器。
 - `packageSasap` 任务：`Zip` 打包 `outputs/apk/debug/*.apk` 重命名为 `plugin.apk`，加上 `plugin.json`，产出 `plugin-comic/build/outputs/sasap/plugin-comic.sasap`。
 
 ### 5.1.2 `ComicHostPlugin`
 
 ```kotlin
-class ComicHostPlugin : HostPlugin {
+class ComicHostPlugin : HostPlugin, HostContentViewProvider {
     override val manifest = PluginManifest(
-        id = "host.comic", name = "漫画", version = "1.5.0",
+        id = "host.comic", name = "漫画", version = "1.6.0",
         kind = PluginKind.HOST, contentType = ContentType.COMIC,
         engine = "dex", entryClass = "...ComicHostPlugin", minKernel = "1.0.0",
         extensionPoints = StandardExtensions.ALL,   // 声明全部 7 个标准扩展点
@@ -38,11 +38,18 @@ class ComicHostPlugin : HostPlugin {
         val loader = MihonSourceLoader(sourceRoot.absolutePath, context)
         factories = listOf(MihonSourceFactory(loader), VeneraSourceFactory(context))
         factories.forEach { context.registerSourceFactory(it) }
+        ComicReaderSettings.attach(context)
     }
     override fun onUninstall() {
         mihonLoader?.closeAll(); veneraFactory?.closeAll(); factories = emptyList()
     }
     fun loadedMihonSources(): List<ContentSource>
+
+    override fun createContentView(
+        context: Context,
+        request: HostContentViewRequest,
+        callbacks: HostContentViewCallbacks,
+    ): View? = createComicReaderView(context, request, callbacks)
 }
 ```
 
@@ -50,6 +57,8 @@ class ComicHostPlugin : HostPlugin {
 - 入口类**无参构造**，由 `DexPluginLoader` 反射实例化；依赖通过 `onInstall` 注入。
 - 当前注册两个源工厂：`MihonSourceFactory`（engine = `mihon`）与 `VeneraSourceFactory`（engine = `venera`）。Legado 漫画源仍未实现（小说侧才有 Legado 规则引擎）。
 - 声明 `StandardExtensions.ALL` 后，子插件可以挂翻译/图片增强/内容过滤等扩展点；当前实际被消费的是 `content.filter`（Mihon 与 Venera 取图路径均会执行）。
+- 实现 `HostContentViewProvider` 后，宿主打开漫画章节时直接嵌入插件内置阅读器；`ComicReaderSettings` 通过 `PluginContext.config` 保存阅读模式（`host.comic.reader_mode`）。
+- 插件专属运行期库（RxJava、kotlinx-serialization、okhttp-brotli/logging）打包在 `.sasap` 内，通过插件 classloader 提供给 Mihon 扩展；QuickJS native 仍随宿主 APK（Android 10+ 无法从可写目录 `dlopen` 插件解压的 `.so`），宿主仅保留手机 ABI。
 
 ### 5.1.3 `MihonSourceLoader`：零格式转换加载 Mihon 源 APK
 
@@ -139,6 +148,18 @@ class ComicHostPlugin : HostPlugin {
 - `load_data` / `save_data` / `delete_data` / `load_setting` / `isLogged` / `cookie` / `random` / `uuid` / `delay` / `compute` / `UI` / `getLocale` / `getPlatform` 等。
 - `init()` 延迟到首次使用源时执行，避免启动恢复已安装源时被源脚本的初始化网络请求阻塞；包装层容忍源脚本自身未处理的 Promise 拒绝。
 - 登录：密码 `account.login`、Cookie 字段 `account.loginWithCookies.validate`、WebView `checkStatus` / `onLoginSuccess`（`completeWebLogin` 同步 Cookie 与 localStorage 并写 `account="ok"`）；`logout` 调用源回调并清除账号标记。
+
+### 5.1.7 内置漫画阅读器（`plugin-comic/.../ui/ComicReader.kt`）
+
+| 符号 | 职责 |
+|---|---|
+| `ComicReaderScreen` | 全屏阅读器：纵向连续 / 左翻 / 右翻、双击与双指缩放、点击区域翻页、音量键、进度条、邻页预加载、全屏控制栏 |
+| `ComicReaderRoute` | 消费 `HostContentViewRequest`：拉取 `source.content`、章节切换、加载/失败重试，并转调 `ComicReaderScreen` |
+| `createComicReaderView` | 返回 `ComposeView`（`DisposeOnDetachedFromWindowOrReleasedFromPool`），复用宿主 classloader 里的 Compose 运行时 |
+| `ComicReaderSettings` | 通过 `PluginContext.config("host.comic.reader_mode")` 读写阅读模式 |
+| `ReaderImageCache` | OkHttp + `LruCache<Bitmap>`，支持 `imageHeaders`、`resolveImage`、`ImagePage.transform` 与当前页 ±1/±2 预加载 |
+
+宿主 `ContentViewerDialog` 通过内核 `HostContentViewProvider` 拿到该原生 View 后全屏嵌入；未提供 Provider 的旧插件仍走宿主通用 `ImagesViewer` 兜底。
 
 ---
 

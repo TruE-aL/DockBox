@@ -201,20 +201,20 @@ UI 结构：
 | `HostDiscoverTab(kernel, hostId, hostName, hostDescription, contentType, revision, onOpenSources)` | 读取 `SourceRepository.sourcesOf(contentType)`；顶部横向选择源；`source.home()` 拉取列表并展示卡片网格/列表；无源时展示 `EmptySourcesHint`（引导去导入源）；点击条目打开 `ContentDetailDialog` |
 | `HostSearchTab(...)` | 汇总所有 `Capability.SEARCH` 源，`coroutineScope { sources.map { async(IO) { source.search(keyword, 1) } }.awaitAll() }` 并行搜索并合并结果；支持 IME 搜索键；点击进入详情 |
 | `HostSourcesTab(kernel, hostId, contentType, revision, onOpenDiscover)` | 源管理页：按 `factory.engine` 渲染导入入口（`mihon` 文件/网络/仓库；`venera` 文件/网络/仓库；`legado` 文件/网络；`hipy` 地址/内联代码）；已导入源支持「设置/登录」与移除；仓库对话框按当前 engine 展示内置仓库（Keiyoushi 或 Venera 官方），支持浏览/搜索/安装与自定义仓库地址 |
-| `ContentDetailDialog(source, item, onDismiss)` | 进入即拉取 `source.detail(item.id)` 与章节（优先 `detail.chapters`，否则 `source.chapters`）；展示封面（带 `coverHeaders`）、标题、副标题、来源、`metadata`、简介、标签、章节列表；点击章节打开 `ContentViewerDialog`；加载失败提供重试 |
+| `ContentDetailDialog(kernel, source, item, onDismiss)` | 进入即拉取 `source.detail(item.id)` 与章节（优先 `detail.chapters`，否则 `source.chapters`）；展示封面（带 `coverHeaders`）、标题、副标题、来源、`metadata`、简介、标签、章节列表；点击章节打开 `ContentViewerDialog` 并传入 `kernel.contentViewProviderFor(source.id)`；加载失败提供重试 |
 | `CoverImage(url, modifier, headers)`（在 `ContentViewer.kt`） | 通过 OkHttp 拉取并解码封面 Bitmap（支持请求头），带 Loading/Failed/Ready 三态 |
 
 ### 4.6.2 `ContentViewer.kt`
 
-`ContentViewerDialog(source, item, chapters, initialIndex, onDismiss)`：
+`ContentViewerDialog(source, item, chapters, initialIndex, onDismiss, customViewProvider)`：
 
-- 维护章节索引、加载态、错误、`payload` 与重试计数；切换章节时在 `Dispatchers.IO` 调 `source.content(item.id, chapter.id)`。
-- 漫画源（`COMIC` 且载荷为 `Images`/加载中/空）直接进入 `ComicReaderScreen`（全屏阅读器，内含顶/底栏与章节切换）；其他载荷保留原顶栏 + `PayloadView`。
+- 先询问源的 HOST 是否通过 `HostContentViewProvider.createContentView` 提供自定义 View（漫画插件即返回内置阅读器）：非空则用 `AndroidView` 全屏嵌入，宿主不再取 `source.content`；返回 null 或抛异常时回退通用查看器。
+- 通用路径维护章节索引、加载态、错误、`payload` 与重试计数；切换章节时在 `Dispatchers.IO` 调 `source.content(item.id, chapter.id)`；保留顶栏 + `PayloadView`。
 - `PayloadView(payload)` 按类型分发：
 
 | 载荷 | 渲染器 | 实现 |
 |---|---|---|
-| `Images` | `ComicReaderScreen`（漫画源）/ `ImagesViewer`（其他类型兜底） | 漫画阅读器详见 4.6.3；兜底仍为 `LazyColumn` 逐张解码 |
+| `Images` | `ImagesViewer`（无自定义 View 时兜底） | `LazyColumn` 逐张解码；新版漫画阅读器已移入 `plugin-comic`，见 4.6.3 |
 | `Text` | `TextViewer` | `isHtml=true`：禁用 JS 的 WebView + `wrapHtml` 注入深/浅色样式；否则 `SelectionContainer + Text` 可滚动阅读 |
 | `Video` / `Audio` | `VideoPlayer` | Media3 `ExoPlayer`：`DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers).setAllowCrossProtocolRedirects(true)`；`.m3u8` 走 `HlsMediaSource`，其余 `DefaultMediaSourceFactory`；`PlayerView` 包装，`DisposableEffect` 中 prepare/release，底部显示错误 |
 | `Web` | `WebViewer` | 开启 JS/DOM Storage 的 WebView；有 headers 时 `loadUrl(url, headers)` |
@@ -222,13 +222,15 @@ UI 结构：
 
 > `needProxy` 字段当前在 UI 中未消费（适配器会设置，但 `VideoPlayer` 直接用 `headers` 注入 ExoPlayer；本地代理能力尚未接入）。
 
-### 4.6.3 `ComicReader.kt`（漫画阅读器）
+### 4.6.3 漫画阅读器（已迁入 `plugin-comic`）
 
-- 模式：`UiSettings.readerMode` = `vertical`（纵向连续）/ `ltr`（左翻）/ `rtl`（日漫右翻）；顶部按钮循环切换并持久化。
+- 位置：`plugin-comic/src/main/java/com/sasa/box/plugin/comic/ui/ComicReader.kt`；插件实现内核 `HostContentViewProvider`，由 `ComicHostPlugin.createContentView` 返回 `ComposeView`，宿主 `ContentViewerDialog` 只负责全屏嵌入原生 View。
+- 模式：`ComicReaderSettings.readerMode` = `vertical`（纵向连续）/ `ltr`（左翻）/ `rtl`（日漫右翻）；顶部按钮循环切换，并通过 `PluginContext.config("host.comic.reader_mode")` 持久化。
 - 翻页：点击左右 30% 区域、音量键（`Key.VolumeUp/Down`）、进度条跳页；左右区域在 `rtl` 下反向；中间轻点显示/隐藏控制栏。
 - 手势：`detectTapGestures`（单击/双击缩放）与 `detectTransformGestures`（双指缩放 1x–4x、拖动）；缩放时禁用 Pager/LazyColumn 滚动并在离开页面时重置。
 - 图片加载：`ReaderImageCache` 使用 OkHttp + `LruCache<Bitmap>`，支持每页 `imageHeaders`、`resolveImage` 按需解析、`ImagePage.transform` 字节变换；自动预加载当前页 ±1/±2，失败可重试；保持屏幕常亮。
-- 章节：上一章/下一章按钮、向后翻越边界自动切章、纵向模式末尾「下一章」按钮；切换章节时 `loading` 状态覆盖显示加载中。
+- 章节：`ComicReaderRoute` 负责取图加载/重试与章节索引；上一章/下一章按钮、向后翻越边界自动切章、纵向模式末尾「下一章」按钮。
+- 说明：插件内部使用 `ComposeView`（`compileOnly` 引用宿主 Compose 运行时），内核契约仍是纯原生 `View`，宿主不再包含漫画阅读器代码。
 
 ### 4.6.4 `SourceSettingsDialog.kt`（源设置与登录）
 
@@ -247,7 +249,7 @@ UI 结构：
 - 自定义签名权限：`com.sasa.box.permission.PYTHON_RUNTIME`（`protectionLevel="signature"`）并声明 `uses-permission`。
 - `queries`：`<package android:name="com.sasa.box.runtime.python" />`（Android 11+ 包可见性）。
 - Application：`.base.SasaApp`；单一 `MainActivity`（`configChanges` 覆盖常见配置变化）。
-- 构建配置：`applicationId = "com.sasa.box"`，`minSdk = 24`，`compileSdk/targetSdk = 37`，`versionName = "0.1.0"`，`multiDexEnabled = true`；debug 未混淆，release 开启 minify + shrinkResources（需配置固定签名）。
+- 构建配置：`applicationId = "com.sasa.box"`，`minSdk = 24`，`compileSdk/targetSdk = 37`，`versionName = "0.1.0"`，`multiDexEnabled = true`；`ndk.abiFilters = [arm64-v8a, armeabi-v7a]`（QuickJS native 不再打包 x86/x86_64）；debug 未混淆，release 开启 minify + shrinkResources（需配置固定签名）。
 - `app/build.gradle.kts` 自定义构建期任务：
   - `copyTestPluginAssets` / `genTestPluginManifest` → 生成 `build/generated/testPluginAssets/plugins/addon.video.testfilter/{plugin.apk, plugin.json}`；
   - `copyTestHostAssets` → 复制 `plugin-test-host` APK 与 `plugin.json` 到 `build/generated/testHostPluginAssets/plugins/host.test/`；
@@ -262,8 +264,7 @@ UI 结构：
 |---|---|
 | `ui/SasaBoxApp.kt` | 主导航、侧边栏、通用页、插件控制台、HOST 页面装配 |
 | `ui/content/HostContent.kt` | 发现 / 搜索 / 源管理 / 详情 |
-| `ui/content/ContentViewer.kt` | 统一查看器（文本/视频/Web 与漫画阅读器入口） |
-| `ui/content/ComicReader.kt` | 漫画阅读器（模式、缩放、翻页、预加载） |
+| `ui/content/ContentViewer.kt` | 统一查看器（文本/视频/Web 与 HOST 自定义内容 View 入口；无插件的图片兜底） |
 | `ui/content/SourceSettingsDialog.kt` | 源设置与登录（密码/Cookie/WebView） |
 | `ui/content/SourceRepository.kt` | 源导入、仓库索引解析（Mihon/Venera）、持久化恢复 |
 | `plugin/PluginBootstrap.kt` | 初始化、导入/卸载、墓碑、补装、AndroidPluginContext |
