@@ -72,7 +72,7 @@ object UiSettings {
 
     private var prefs: android.content.SharedPreferences? = null
 
-    /** 旧版跟随壁纸动态取色（保留用于备份兼容；themeSource=wallpaper 时生效）。 */
+    /** 旧版动态取色标记：仅保留读取/备份兼容，不再影响主题（由 themeSource 唯一决定）。 */
     var dynamicColor by mutableStateOf(true)
         private set
 
