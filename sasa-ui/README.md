@@ -23,6 +23,10 @@
   `CalmScreenState`
 - 图片加载：`CalmImageLoader`（`init(httpClient, diskCacheDir, diskLimitBytes)`、`cacheKey`、
   `cached`、`load`、`clearCache`、`isInitialized`）
+- 插件 UI 桥接（`com.sasa.box.ui.calm.bridge`，`bridge/`）：`PluginThemeSnapshot`、
+  `DockBoxPluginThemes`、`DockBoxPluginTheme`、`createPluginComposeView`、`UI_API_VERSION`。
+  其中 `PluginThemeSnapshot` / `DockBoxPluginThemes` / `UI_API_VERSION` 位于不 import 任何
+  `androidx.compose.*` 的 `PluginThemeSnapshot.kt`，原生 View 插件读取快照时不会加载 Compose 类。
 
 **不包含在 ABI 内**：`sasa-ui/src/debug/` 下的 `CalmGalleryScreen`、`CalmThemePreview` 与所有
 `@Preview`，只存在于 debug variant，release 构建不会打包。`internal` 声明不承诺二进制兼容。
@@ -31,8 +35,12 @@
 
 - 0.x 阶段仅保证同一 minor 内的源码级兼容；二进制兼容以宿主与插件**同版本构建**为前提。
 - 破坏性 API 改动必须提升 minor，并在 `NOTICE`/PR 中列明迁移方式。
+- 桥接契约版本为 `UI_API_VERSION = 1`：`bridge` 包公开声明在 1.x 内保持二进制兼容，
+  仅允许新增可选独立 API；删除/改名/改签名/改语义或改变 `PluginThemeSnapshot` 主构造器
+  必须提升 `UI_API_VERSION` 并保留旧版本过渡路径。
 - 用户可见字符串不内置于本库：组件只接受 `String` 参数（默认值为英文，便于 Preview），
-  宿主通过 `stringResource` 注入译文；`CalmSeed` 的中文名只作调试/兜底，宿主展示应走资源映射。
+  宿主通过 `stringResource` 注入译文；**`CalmSeed.label` 仅调试用**，插件或宿主展示请使用
+  `CalmSeed.key` 自行映射资源。
 
 ## 线程与图片加载约定
 
@@ -58,6 +66,32 @@ CalmCard {
     CalmButton(text = stringResource(R.string.action), onClick = { })
 }
 ```
+
+## 插件 UI 桥接（可选）
+
+插件可 `compileOnly("com.sasa.box:sasa-ui:<版本>")`（由宿主 classloader 提供实现），不接入也完全不受影响。
+接入者必须用独立 bridge 类探测宿主能力（`Class.forName`），入口类不得直接 import Calm 类型，
+探测失败时回退插件自身 UI。
+
+```kotlin
+// Compose 插件：工厂已内置 DockBoxPluginTheme，直接使用 Calm 组件
+val view = createPluginComposeView(context) {
+    CalmButton(text = "继续", onClick = { /* ... */ })
+}
+
+// 已有 ComposeView 时也可显式包裹
+DockBoxPluginTheme {
+    CalmButton(text = "继续", onClick = { /* ... */ })
+}
+
+// 原生 View 插件：只读基础类型快照，自行绘制
+val theme = DockBoxPluginThemes.current
+toolbar.setBackgroundColor(theme.surfaceArgb)
+titleView.setTextColor(theme.textArgb)
+```
+
+快照在创建 View 时读取，不提供实时主题流或自动重绘；切换宿主主题后重新打开页面生效。
+完整 API 提案与兼容承诺见 `docs/PluginUiBridge.md`。
 
 ## 调试画廊
 

@@ -14,9 +14,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.sasa.box.ui.calm.Calm
 import com.sasa.box.ui.calm.CalmDensity
 import com.sasa.box.ui.calm.CalmSeed
 import com.sasa.box.ui.calm.CalmTheme
+import com.sasa.box.ui.calm.bridge.DockBoxPluginThemes
+import com.sasa.box.ui.calm.bridge.PluginThemeSnapshot
 import com.sasa.box.ui.calm.parseCalmColor
 
 /**
@@ -89,8 +92,18 @@ fun SasaBoxTheme(
         seedColor = seedColor,
         amoled = pureBlack,
         density = calmDensity,
-        content = content,
-    )
+    ) {
+        val calmColors = Calm.colors
+        SideEffect {
+            DockBoxPluginThemes.current = PluginThemeSnapshot.fromCalm(
+                colors = calmColors,
+                dark = darkTheme,
+                amoled = pureBlack,
+                density = calmDensity,
+            )
+        }
+        content()
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

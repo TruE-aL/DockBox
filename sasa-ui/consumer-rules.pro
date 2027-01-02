@@ -7,4 +7,7 @@
 -keep class com.sasa.box.ui.calm.CalmMetrics { *; }
 -keep class com.sasa.box.ui.calm.CalmShadowLayer { *; }
 -keep class com.sasa.box.ui.calm.SeedPalette { *; }
+-keep public class com.sasa.box.ui.calm.bridge.** { public *; }
+-keep class com.sasa.box.ui.calm.bridge.PluginThemeSnapshot { *; }
+-keep class com.sasa.box.ui.calm.bridge.DockBoxPluginThemes { *; }
 -keepattributes *Annotation*, InnerClasses, Signature

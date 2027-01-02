@@ -431,7 +431,7 @@ val CalmTypography = Typography(
     ),
 )
 
-private val CalmMaterialShapes = Shapes(
+internal val CalmMaterialShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),

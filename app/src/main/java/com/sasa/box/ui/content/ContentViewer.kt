@@ -75,6 +75,7 @@ import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.plugin.HostContentViewCallbacks
 import com.sasa.box.kernel.plugin.HostContentViewProvider
 import com.sasa.box.kernel.plugin.HostContentViewRequest
+import com.sasa.box.kernel.plugin.HostDockViewLifecycle
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.R
 import com.sasa.box.ui.calm.Calm
@@ -228,6 +229,18 @@ fun ContentViewerDialog(
             if (pluginView != null) {
                 AndroidView(
                     factory = { pluginView },
+                    onRelease = { view ->
+                        runCatching { (view as? HostDockViewLifecycle)?.onRelease() }
+                            .onFailure { error ->
+                                Diagnostics.warn(
+                                    "reader",
+                                    "plugin-content-release",
+                                    "自定义阅读视图释放失败 source=${source.id}：${error.message ?: error.javaClass.simpleName}",
+                                    error,
+                                    pluginId = source.id,
+                                )
+                            }
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
