@@ -68,3 +68,31 @@ run_case restart-reload \
 
 echo "=== RELEASE MARKET PLUGIN REGRESSION PASSED ==="
 adb shell dumpsys package com.sasa.box | grep -E 'versionName|versionCode' || true
+
+echo "=== CRASH DIAGNOSTICS: TRIGGER UNCAUGHT CRASH ==="
+adb logcat -c || true
+set +e
+adb shell am instrument -w -r \
+  -e class "com.sasa.box.CrashDiagnosticsRegressionTest#triggerUncaughtCrash" \
+  "$RUNNER" > "$LOG_DIR/crash-trigger.txt" 2>&1
+CRASH_RC=$?
+set -e
+cat "$LOG_DIR/crash-trigger.txt" || true
+adb logcat -d -v threadtime > "$LOG_DIR/crash-trigger-logcat.txt" 2>/dev/null || true
+if grep -q "OK (" "$LOG_DIR/crash-trigger.txt"; then
+  echo "::error::未捕获崩溃测试没有导致进程崩溃"
+  exit 1
+fi
+if ! grep -q "DOCKBOX_TEST_CRASH_MARKER" "$LOG_DIR/crash-trigger-logcat.txt"; then
+  echo "::error::logcat 未记录 DOCKBOX_TEST_CRASH_MARKER（rc=$CRASH_RC）"
+  exit 1
+fi
+sleep 2
+if adb shell pidof com.sasa.box 2>/dev/null | grep -q '[0-9]'; then
+  echo "::error::崩溃后进程仍在运行"
+  exit 1
+fi
+echo "崩溃已落盘，进程已退出；重新启动验证下次启动可读"
+run_case crash-restart \
+  "com.sasa.box.CrashDiagnosticsRegressionTest#crashRecordSurvivesRestart" 0
+echo "=== CRASH DIAGNOSTICS REGRESSION PASSED ==="

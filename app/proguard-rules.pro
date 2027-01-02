@@ -58,3 +58,7 @@
 -keep class com.sasa.box.market.MarketPlugin { *; }
 -keep class com.sasa.box.market.MarketLoadResult { *; }
 -keep class com.sasa.box.BuildConfig { *; }
+-keep class com.sasa.box.diagnostics.Diagnostics { *; }
+-keep class com.sasa.box.diagnostics.DiagnosticEntry { *; }
+-keep class com.sasa.box.diagnostics.DiagnosticEnvironment { *; }
+-keep class com.sasa.box.diagnostics.DiagnosticLevel { *; }

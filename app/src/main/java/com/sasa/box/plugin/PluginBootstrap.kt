@@ -107,6 +107,7 @@ class AndroidPluginContext(
             "lifecycle",
             message,
             pluginId = pluginId,
+            pluginVersion = kernelRef?.manifest(pluginId)?.version,
         )
     }
 
