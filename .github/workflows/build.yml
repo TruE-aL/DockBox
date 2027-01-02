@@ -3,15 +3,20 @@ name: Build DockBox
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
     paths-ignore:
       - '**.md'
       - 'docs/**'
   workflow_dispatch:
     inputs:
       release:
-        description: '发布为 Release（打 tag 并创建正式发布）'
+        description: '发布为正式 Release（使用 release_tag，不覆盖 nightly）'
         type: boolean
         default: false
+      release_tag:
+        description: '正式发布 tag（release=true 时生效，例如 v0.2.0）'
+        type: string
+        default: 'v0.2.0'
 
 # 需要写 Release 和 Packages 的权限
 permissions:
@@ -33,6 +38,26 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Resolve build mode
+        id: mode
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            echo "stable=true" >> "$GITHUB_OUTPUT"
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "正式发布模式：tag=${GITHUB_REF_NAME}"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.release }}" = "true" ]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+            if [[ "$TAG" != v* ]]; then TAG="v$TAG"; fi
+            echo "stable=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            echo "正式发布模式：tag=$TAG"
+          else
+            echo "stable=false" >> "$GITHUB_OUTPUT"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "nightly 构建模式"
+          fi
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -81,32 +106,57 @@ jobs:
             echo "未配置固定签名密钥，本次构建使用临时 debug 签名"
           fi
 
-      - name: Build debug APK
+      - name: Build APK
         env:
           DOCKBOX_KEYSTORE_PASSWORD: ${{ secrets.DOCKBOX_KEYSTORE_PASSWORD }}
           DOCKBOX_KEY_ALIAS: ${{ secrets.DOCKBOX_KEY_ALIAS }}
           DOCKBOX_KEY_PASSWORD: ${{ secrets.DOCKBOX_KEY_PASSWORD }}
-        run: ./gradlew :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :runtime-python:assembleDebug --no-daemon --stacktrace
+          STABLE: ${{ steps.mode.outputs.stable }}
+          RELEASE_TAG: ${{ steps.mode.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "$STABLE" = "true" ]; then
+            VERSION="${RELEASE_TAG#v}"
+            ./gradlew :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest \
+              :app:assembleRelease :app:assembleDebugAndroidTest :runtime-python:assembleRelease \
+              -PappVersionName="$VERSION" --no-daemon --stacktrace
+          else
+            ./gradlew :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest \
+              :app:assembleDebug :app:assembleDebugAndroidTest :runtime-python:assembleDebug \
+              --no-daemon --stacktrace
+          fi
 
       - name: Collect APK
         id: collect
+        env:
+          STABLE: ${{ steps.mode.outputs.stable }}
+          RELEASE_TAG: ${{ steps.mode.outputs.tag }}
         run: |
           set -euo pipefail
           find app/build/outputs/apk runtime-python/build/outputs/apk -name '*.apk' -type f -exec ls -lh {} \;
           mkdir -p out
           SHA="$(git rev-parse --short HEAD)"
           DATE="$(date +%Y%m%d)"
-          # 主程序 APK
-          cp app/build/outputs/apk/debug/dockbox_debug.apk "out/dockbox_${DATE}_${SHA}_debug.apk"
-          # 独立侧载的 Python 运行时 APK（与主程序同一次构建，签名一致）
-          cp runtime-python/build/outputs/apk/debug/dockbox_python_runtime_debug.apk \
-             "out/dockbox_python_runtime_${DATE}_${SHA}_debug.apk"
+          if [ "$STABLE" = "true" ]; then
+            VERSION="${RELEASE_TAG#v}"
+            APK="out/dockbox_${VERSION}_release.apk"
+            RUNTIME_APK="out/dockbox_python_runtime_${VERSION}_release.apk"
+            cp app/build/outputs/apk/release/dockbox_release.apk "$APK"
+            cp runtime-python/build/outputs/apk/release/dockbox_python_runtime_release.apk "$RUNTIME_APK"
+            echo "artifact_name=DockBox-${RELEASE_TAG}" >> $GITHUB_OUTPUT
+          else
+            APK="out/dockbox_${DATE}_${SHA}_debug.apk"
+            RUNTIME_APK="out/dockbox_python_runtime_${DATE}_${SHA}_debug.apk"
+            cp app/build/outputs/apk/debug/dockbox_debug.apk "$APK"
+            cp runtime-python/build/outputs/apk/debug/dockbox_python_runtime_debug.apk "$RUNTIME_APK"
+            echo "artifact_name=DockBox-debug" >> $GITHUB_OUTPUT
+          fi
           ls -lh out/
 
           # 输出给后续步骤用
-          APK="out/dockbox_${DATE}_${SHA}_debug.apk"
           echo "apk_path=$APK" >> $GITHUB_OUTPUT
           echo "apk_name=$(basename "$APK")" >> $GITHUB_OUTPUT
+          echo "runtime_name=$(basename "$RUNTIME_APK")" >> $GITHUB_OUTPUT
           echo "sha=$SHA" >> $GITHUB_OUTPUT
           echo "date=$DATE" >> $GITHUB_OUTPUT
           echo "size=$(du -h "$APK" | cut -f1)" >> $GITHUB_OUTPUT
@@ -114,27 +164,18 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DockBox-debug
+          name: ${{ steps.collect.outputs.artifact_name }}
           path: |
             out/*.apk
           if-no-files-found: error
           retention-days: 30
 
       # ──────────────────────────────────────────────────────
-      # 自动发布到 Release：每次构建都直接更新 nightly
-      #
-      # 不再检查 commit message 里的 [release]；
-      # 每次（push main / 手动触发）构建完成后都更新同一个 tag `nightly`。
+      # nightly：push main / 普通手动触发，每次更新 tag nightly（保持原有行为）
+      # stable：tag v* 或 workflow_dispatch release=true，发布正式 Release（不覆盖 nightly）
       # ──────────────────────────────────────────────────────
-      - name: Decide whether to release
-        id: decide
-        run: |
-          echo "should=true" >> $GITHUB_OUTPUT
-          echo "每次构建自动发布 Release: true"
-
-      - name: Generate release notes
-        if: steps.decide.outputs.should == 'true'
-        id: notes
+      - name: Generate nightly release notes
+        if: steps.mode.outputs.stable != 'true'
         run: |
           {
             echo "## DockBox 构建 \`${{ steps.collect.outputs.sha }}\`"
@@ -167,8 +208,62 @@ jobs:
           } > release_notes.md
           cat release_notes.md
 
-      - name: Publish Release
-        if: steps.decide.outputs.should == 'true'
+      - name: Generate stable release notes
+        if: steps.mode.outputs.stable == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.mode.outputs.tag }}
+        run: |
+          set -euo pipefail
+          PREV="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
+          if [ -n "$PREV" ]; then RANGE="${PREV}..HEAD"; else RANGE="HEAD"; fi
+          {
+            echo "## DockBox ${RELEASE_TAG}"
+            echo ""
+            echo "**APK**：\`${{ steps.collect.outputs.apk_name }}\`（${{ steps.collect.outputs.size }}）"
+            echo "**Python 运行时**：\`${{ steps.collect.outputs.runtime_name }}\`（同一版本、同一签名）"
+            echo "**提交**：\`${{ steps.collect.outputs.sha }}\`"
+            echo ""
+            echo "### 变更内容"
+            echo ""
+            git log --pretty=format:'%h|%s' $RANGE | python3 -c '
+          import sys, collections
+          groups = collections.OrderedDict([
+              ("feat", "新功能"),
+              ("fix", "修复"),
+              ("docs", "文档"),
+              ("other", "其他"),
+          ])
+          buckets = {k: [] for k in groups}
+          for line in sys.stdin:
+              line = line.strip()
+              if not line or "|" not in line:
+                  continue
+              sha, subject = line.split("|", 1)
+              if subject.startswith("feat"):
+                  buckets["feat"].append(f"- {subject} (`{sha}`)")
+              elif subject.startswith("fix"):
+                  buckets["fix"].append(f"- {subject} (`{sha}`)")
+              elif subject.startswith("docs"):
+                  buckets["docs"].append(f"- {subject} (`{sha}`)")
+              else:
+                  buckets["other"].append(f"- {subject} (`{sha}`)")
+          for key, title in groups.items():
+              if buckets[key]:
+                  print(f"### {title}")
+                  print()
+                  print("\\n".join(buckets[key]))
+                  print()
+          '
+            echo "### 安装说明"
+            echo ""
+            echo "1. 安装 \`${{ steps.collect.outputs.apk_name }}\`（正式签名）"
+            echo "2. 需要影视 Python 源时，安装同版本的 \`${{ steps.collect.outputs.runtime_name }}\`（签名一致）"
+            echo "3. 漫画/小说插件在应用内「市场」安装，或从 \`TruE-aL/DockBox-plugins\` Releases 下载"
+          } > release_notes.md
+          cat release_notes.md
+
+      - name: Publish nightly Release
+        if: steps.mode.outputs.stable != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly
@@ -177,8 +272,20 @@ jobs:
           files: |
             out/*.apk
           prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+
+      - name: Publish stable Release
+        if: steps.mode.outputs.stable == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.mode.outputs.tag }}
+          name: "DockBox ${{ steps.mode.outputs.tag }}"
+          body_path: release_notes.md
+          files: |
+            out/*.apk
+          prerelease: false
           make_latest: true
-          # tag 已存在时强制更新，让 nightly 始终指向最新构建
           fail_on_unmatched_files: true
 
       - name: Upload build reports on failure

@@ -15,7 +15,8 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = providers.gradleProperty("appVersionName").orNull
+            ?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
         // Chaquopy 的 Python 解释器是原生组件，必须声明 ABI。
         // 只留 arm64-v8a：主 App 不再受此限制。

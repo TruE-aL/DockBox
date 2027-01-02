@@ -6,6 +6,9 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val appVersionName: String = providers.gradleProperty("appVersionName").orNull
+    ?.takeIf { it.isNotBlank() } ?: "0.1.0"
+
 /**
  * DockBox 主程序。
  *
@@ -26,7 +29,7 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = appVersionName
         multiDexEnabled = true
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
