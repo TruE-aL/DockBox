@@ -8,7 +8,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 import java.lang.reflect.Modifier
 import java.net.URL
 import java.net.URLClassLoader
@@ -82,10 +81,10 @@ class PluginThemeSnapshotTest {
 
     @Test
     fun `loading snapshot classes does not load any compose class`() {
-        val classpathUrls = buildList {
-            add(File(PluginThemeSnapshot::class.java.protectionDomain.codeSource.location.toURI()).toURI().toURL())
-            add(File(kotlin.Unit::class.java.protectionDomain.codeSource.location.toURI()).toURI().toURL())
-        }.toTypedArray()
+        val classpathUrls = arrayOf(
+            PluginThemeSnapshot::class.java.protectionDomain.codeSource.location,
+            kotlin.Unit::class.java.protectionDomain.codeSource.location,
+        )
         val loader = RecordingClassLoader(classpathUrls)
 
         val snapshotClass = Class.forName(
