@@ -117,6 +117,9 @@ __pycache__/
 workbuddy/
 .idea/
 logs/
+# AndroidTest 夹具：畸形 Mihon 扩展需要入库；真实 Mangadex 扩展由 CI 缓存/下载，不入库
+!app/src/androidTest/assets/fixtures/mihon-malformed-extension.apk
+app/src/androidTest/assets/fixtures/mangadex-v1.6.9.apk
 # 真机排查期的原始日志落盘目录(logcat / 应用 preload_debug.log):含设备型号、包名与源地址,不入库
 .logs/
 源码/

@@ -973,10 +973,12 @@ object PluginBootstrap {
         }
         restoreHostId?.let { hostId ->
             runCatching { SourceRepository.onHostInstalled(hostId) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         }
         if (restoreHostId == null) {
             rollbackHostId?.let { hostId ->
                 runCatching { SourceRepository.onHostInstalled(hostId) }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             }
         }
         outcome

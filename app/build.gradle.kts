@@ -7,7 +7,7 @@ plugins {
 }
 
 val appVersionName: String = providers.gradleProperty("appVersionName").orNull
-    ?.takeIf { it.isNotBlank() } ?: "0.2.1"
+    ?.takeIf { it.isNotBlank() } ?: "0.2.2"
 
 /**
  * 单调递增的 versionCode：major*1_000_000 + minor*10_000 + patch*100。

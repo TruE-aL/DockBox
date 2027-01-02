@@ -446,6 +446,41 @@ jobs:
       - name: chmod gradlew
         run: chmod +x gradlew
 
+      # 真实 Mihon 扩展夹具：固定 URL + sha256，缓存命中则离线复用；
+      # 下载失败仅告警，设备内测试会重试下载并回退 keiyoushi index（不因网络波动直接挂掉）。
+      - name: Cache Mihon Mangadex extension fixture
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/dockbox-fixtures/tachiyomi-all.mangadex-v1.6.9.apk
+          key: mihon-mangadex-v1.6.9-2861e4d1407d
+
+      - name: Prepare Mihon Mangadex extension fixture
+        run: |
+          set -euo pipefail
+          FIX="$HOME/.cache/dockbox-fixtures/tachiyomi-all.mangadex-v1.6.9.apk"
+          SHA="2861e4d1407dd697ba016af584b0a0b846a524e7d8f20948e2237bd87af55d04"
+          URL="https://github.com/keiyoushi/extensions/releases/download/19bb42f-0/tachiyomi-all.mangadex-v1.6.9.apk"
+          mkdir -p "$(dirname "$FIX")" app/src/androidTest/assets/fixtures
+          if ! [ -f "$FIX" ] || ! echo "$SHA  $FIX" | sha256sum -c - >/dev/null 2>&1; then
+            rm -f "$FIX"
+            for attempt in 1 2 3 4 5; do
+              if curl -fsSL --retry 3 --connect-timeout 20 --max-time 180 -o "$FIX.tmp" "$URL" \
+                && echo "$SHA  $FIX.tmp" | sha256sum -c - >/dev/null 2>&1; then
+                mv "$FIX.tmp" "$FIX"
+                break
+              fi
+              rm -f "$FIX.tmp"
+              echo "下载 Mangadex 扩展失败，第 $attempt 次重试"
+              sleep $((attempt * 3))
+            done
+          fi
+          if [ -f "$FIX" ] && echo "$SHA  $FIX" | sha256sum -c - >/dev/null 2>&1; then
+            cp "$FIX" app/src/androidTest/assets/fixtures/tachiyomi-all.mangadex-v1.6.9.apk
+            echo "Mihon Mangadex 夹具已就绪（缓存/下载并校验 sha256）"
+          else
+            echo "::warning::Mangadex 夹具未就绪，设备内测试将重试下载或回退 keiyoushi index"
+          fi
+
       # 签名材料只从 Secrets 读取，不打印内容/环境变量
       - name: Decode signing keystore
         env:

@@ -39,6 +39,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.sasa.box.kernel.source.ContentSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -89,6 +90,7 @@ internal fun WebLoginDialog(
                 }
                 val result = withContext(Dispatchers.IO) {
                     runCatching { source.completeWebLogin(url, cookies, localStorage) }
+                        .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
                 }
                 busy = false
@@ -111,7 +113,9 @@ internal fun WebLoginDialog(
         if (!completed && !busy) {
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
-                    runCatching { source.checkWebLogin(url, title) }.getOrDefault(false)
+                    runCatching { source.checkWebLogin(url, title) }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrDefault(false)
                 }
                 if (ok) finishLogin(url)
             }

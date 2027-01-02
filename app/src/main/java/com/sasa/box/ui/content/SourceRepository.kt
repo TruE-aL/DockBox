@@ -17,6 +17,7 @@ import com.sasa.box.kernel.source.SourceFactory
 import com.sasa.box.network.CleartextAllowlist
 import com.sasa.box.network.CleartextDomains
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -149,16 +150,32 @@ object SourceRepository {
             }
 
             val created = runCatching { factory.createAll(raw) }.getOrElse { error ->
+                if (error is CancellationException) throw error
+                val summary = ExceptionFormatter.summary(error)
                 Diagnostics.error(
                     "source",
                     "import",
-                    "源工厂 $engine 解析失败：${ExceptionFormatter.summary(error)}",
+                    "源工厂 $engine 解析失败（host=$hostId raw=${rawHint(engine, raw)}）：$summary",
                     error,
                     pluginId = hostId,
                 )
-                return@withContext Outcome(false, "导入失败：${ExceptionFormatter.summary(error)}")
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: summary
+                return@withContext Outcome(
+                    false,
+                    "导入失败：$detail${if (detail != summary) "（$summary）" else ""}",
+                )
             }
-            if (created.isEmpty()) return@withContext Outcome(false, "没有解析到有效的内容源")
+            if (created.isEmpty()) {
+                val hint = rawHint(engine, raw)
+                val message = "没有解析到有效的内容源（$engine：$hint）"
+                Diagnostics.error(
+                    "source",
+                    "import",
+                    "源工厂 $engine 未返回任何内容源（host=$hostId raw=$hint）",
+                    pluginId = hostId,
+                )
+                return@withContext Outcome(false, message)
+            }
 
             created.forEach { currentKernel.registerSource(it, hostId) }
             val ids = created.map { it.id }.toSet()
@@ -523,6 +540,9 @@ object SourceRepository {
         error("无法识别的仓库格式")
     }
 
+    private fun rawHint(engine: String, raw: String): String =
+        if (engine == "mihon") File(raw).name else raw.take(120)
+
     private fun urlFileName(url: String): String {
         val raw = runCatching { java.net.URI(url).path }.getOrNull()
             ?.substringAfterLast('/')
@@ -588,6 +608,7 @@ object SourceRepository {
             )
         }.getOrNull() ?: return
         val created = runCatching { factory.createAll(raw) }.onFailure { error ->
+            if (error is CancellationException) throw error
             Diagnostics.error(
                 "source",
                 "restore-create",
@@ -643,5 +664,42 @@ object SourceRepository {
             .putString(KEY_RECORDS, gson.toJson(records))
             .putString(KEY_DISABLED, gson.toJson(disabled))
             .apply()
+    }
+}
+
+/**
+ * 源调用失败分级：Venera 的请求级失败（网络超时/连接关闭，可重试）记 WARN 并提示重试；
+ * 其余引擎/解析级失败记 ERROR。插件侧通过 VeneraRequestException 类型传递标记。
+ */
+object SourceErrors {
+
+    fun isRetryableRequest(throwable: Throwable?): Boolean {
+        var current = throwable
+        var depth = 0
+        while (current != null && depth++ < 8) {
+            val name = current.javaClass.simpleName
+            if (name == "VeneraRequestException") return true
+            current = current.cause
+        }
+        return false
+    }
+
+    fun userMessage(throwable: Throwable?): String {
+        val summary = ExceptionFormatter.summary(throwable)
+        return if (isRetryableRequest(throwable)) "网络请求失败，请重试：$summary" else summary
+    }
+
+    fun logFailure(
+        operation: String,
+        message: String,
+        throwable: Throwable,
+        pluginId: String? = null,
+        category: String = "source",
+    ) {
+        if (isRetryableRequest(throwable)) {
+            Diagnostics.warn(category, operation, message, throwable, pluginId = pluginId)
+        } else {
+            Diagnostics.error(category, operation, message, throwable, pluginId = pluginId)
+        }
     }
 }

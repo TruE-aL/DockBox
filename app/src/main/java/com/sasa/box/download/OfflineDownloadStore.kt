@@ -12,11 +12,13 @@ import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.model.ImagePage
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.source.ContentSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -208,8 +210,22 @@ object OfflineDownloadStore {
                             url = payload.urls[index],
                             headers = payload.imageHeaders.getOrElse(index) { payload.headers },
                         )
-                        val bytes = fetchPageBytes(page)
-                            ?: error("第 ${index + 1}/${pageCount} 页图片下载失败")
+                        val fetched = fetchPageBytes(page)
+                        val bytes = fetched.bytes
+                        if (bytes == null) {
+                            val host = fetched.host ?: hostOf(page.url) ?: "unknown"
+                            val summary = fetched.error?.let { ExceptionFormatter.summary(it) }
+                                ?: "未知错误"
+                            val message = "第 ${index + 1}/$pageCount 页图片下载失败（host=$host）：$summary"
+                            Diagnostics.error(
+                                "download",
+                                "page",
+                                message,
+                                fetched.error,
+                                pluginId = source.id,
+                            )
+                            throw IllegalStateException(message, fetched.error)
+                        }
                         val name = "page-$index.img"
                         File(temp, name).writeBytes(bytes)
                         pageFiles += name
@@ -237,13 +253,25 @@ object OfflineDownloadStore {
             }
             bump()
             true
+        } catch (ce: CancellationException) {
+            runCatching { temp.deleteRecursively() }
+            throw ce
         } catch (e: Throwable) {
             runCatching { temp.deleteRecursively() }
+            val causeSummary = e.cause?.let { ExceptionFormatter.summary(it) }
+            val detail = buildString {
+                append(e.message?.takeIf { it.isNotBlank() } ?: ExceptionFormatter.summary(e))
+                if (causeSummary != null && !contains(causeSummary)) {
+                    append("；根因=")
+                    append(causeSummary)
+                }
+            }
             Diagnostics.error(
                 "download",
                 "cache",
-                "离线缓存章节失败：${ExceptionFormatter.summary(e)}",
+                "离线缓存章节失败：$detail",
                 e,
+                pluginId = source.id,
             )
             false
         }
@@ -290,44 +318,84 @@ object OfflineDownloadStore {
         }
     }
 
-    private suspend fun fetchPageBytes(initial: ImagePage): ByteArray? {
+    private data class PageFetchResult(
+        val bytes: ByteArray?,
+        val error: Throwable?,
+        val host: String?,
+    )
+
+    private suspend fun fetchPageBytes(initial: ImagePage): PageFetchResult {
         var page: ImagePage? = initial
         var attempts = 0
+        var lastError: Throwable? = null
+        var lastHost: String? = hostOf(initial.url)
         while (page != null && attempts < 5) {
+            val current = page
+            lastHost = hostOf(current.url) ?: lastHost
             val raw = try {
-                page.loader?.invoke() ?: downloadBytes(page.url, page.headers)
-            } catch (_: Throwable) {
+                current.loader?.invoke() ?: downloadBytes(current.url, current.headers)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                lastError = t
                 null
             }
             if (raw != null && raw.isNotEmpty()) {
-                val transform = page.transform
+                val transform = current.transform
                 if (transform != null) {
-                    val transformed = runCatching { transform(raw) }.getOrNull()
-                    if (transformed != null && transformed.isNotEmpty()) return transformed
+                    val transformed = try {
+                        transform(raw)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        lastError = t
+                        null
+                    }
+                    if (transformed != null && transformed.isNotEmpty()) {
+                        return PageFetchResult(transformed, null, lastHost)
+                    }
+                    if (transformed != null) {
+                        lastError = IllegalStateException("图片转换返回空内容")
+                    }
                 } else {
-                    return raw
+                    return PageFetchResult(raw, null, lastHost)
                 }
+            } else if (raw != null) {
+                lastError = IllegalStateException("图片下载返回空内容")
             }
-            page = runCatching { page.onLoadFailed?.invoke() }.getOrNull()
+            page = try {
+                current.onLoadFailed?.invoke()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                if (lastError == null) lastError = t
+                null
+            }
             attempts++
         }
-        return null
+        return PageFetchResult(null, lastError, lastHost)
     }
 
-    private fun downloadBytes(url: String, headers: Map<String, String>): ByteArray? {
+    private fun hostOf(url: String): String? {
         if (url.isBlank()) return null
+        return url.toHttpUrlOrNull()?.host
+            ?: runCatching { java.net.URI(url).host }.getOrNull()
+    }
+
+    private fun downloadBytes(url: String, headers: Map<String, String>): ByteArray {
+        if (url.isBlank()) throw IllegalStateException("图片地址为空")
         val builder = Request.Builder().url(url)
         headers.forEach { (key, value) ->
             if (!key.equals("Accept-Encoding", ignoreCase = true)) {
                 builder.header(key, value)
             }
         }
-        return runCatching {
-            httpClient.newCall(builder.build()).execute().use { response ->
-                if (!response.isSuccessful) return@use null
-                response.body.bytes()
-            }
-        }.getOrNull()
+        return httpClient.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) error("HTTP ${response.code}")
+            val bytes = response.body.bytes()
+            if (bytes.isEmpty()) error("图片响应为空")
+            bytes
+        }
     }
 
     private fun readMeta(dir: File): OfflineMeta? {
@@ -406,6 +474,7 @@ object DownloadCoordinator {
         val downloader = pluginDownloader ?: DefaultDownloader(context, kernel)
         val ok = runCatching { downloader.download(item, chapters) }
             .onFailure { error ->
+                if (error is CancellationException) throw error
                 Diagnostics.error(
                     "download",
                     "task",

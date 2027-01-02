@@ -93,11 +93,10 @@ fun HostSearchTab(
                             } catch (ce: CancellationException) {
                                 throw ce
                             } catch (t: Throwable) {
-                                Diagnostics.warn(
-                                    "source",
-                                    "search",
-                                    "搜索失败 source=${source.id}：${ExceptionFormatter.summary(t)}",
-                                    t,
+                                SourceErrors.logFailure(
+                                    operation = "search",
+                                    message = "搜索失败 source=${source.id}：${ExceptionFormatter.summary(t)}",
+                                    throwable = t,
                                     pluginId = source.id,
                                 )
                                 emptyList()

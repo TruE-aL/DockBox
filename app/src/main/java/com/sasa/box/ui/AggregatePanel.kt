@@ -65,6 +65,7 @@ import com.sasa.box.library.LibraryStore
 import com.sasa.box.library.ShelfRecord
 import com.sasa.box.ui.content.ContentDetailDialog
 import com.sasa.box.ui.content.CoverImage
+import com.sasa.box.ui.content.SourceErrors
 import com.sasa.box.ui.content.SourceRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -151,7 +152,7 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
                                     t,
                                     pluginId = source.id,
                                 )
-                                Triple(source, emptyList<MediaItem>(), ExceptionFormatter.summary(t))
+                                Triple(source, emptyList<MediaItem>(), SourceErrors.userMessage(t))
                             }
                         }
                     }.awaitAll()

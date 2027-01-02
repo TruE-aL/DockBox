@@ -122,14 +122,13 @@ fun ContentDetailDialog(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            Diagnostics.error(
-                "source",
-                "detail",
-                "读取详情失败 source=${source.id} item=${item.id}：${ExceptionFormatter.summary(t)}",
-                t,
+            SourceErrors.logFailure(
+                operation = "detail",
+                message = "读取详情失败 source=${source.id} item=${item.id}：${ExceptionFormatter.summary(t)}",
+                throwable = t,
                 pluginId = source.id,
             )
-            error = ExceptionFormatter.summary(t)
+            error = SourceErrors.userMessage(t)
             loading = false
         }
     }

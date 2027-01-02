@@ -8,7 +8,7 @@ plugins {
 
 // 与主 App 使用同一套单调递增 versionCode 策略（app/build.gradle.kts）。
 val runtimeVersionName: String = providers.gradleProperty("appVersionName").orNull
-    ?.takeIf { it.isNotBlank() } ?: "0.2.1"
+    ?.takeIf { it.isNotBlank() } ?: "0.2.2"
 
 fun runtimeSemanticVersionCode(name: String): Int {
     val core = name.trim().removePrefix("v").substringBefore("-").substringBefore("+")

@@ -20,13 +20,18 @@ import com.sasa.box.kernel.plugin.HostContentViewProvider
 import com.sasa.box.kernel.plugin.HostContentViewRequest
 import com.sasa.box.kernel.plugin.HostDockProvider
 import com.sasa.box.kernel.plugin.HostPlugin
+import com.sasa.box.diagnostics.Diagnostics
 import com.sasa.box.kernel.security.PluginSignature
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.kernel.source.SourceMeta
 import com.sasa.box.market.MarketRepository
 import com.sasa.box.plugin.PluginBootstrap
 import com.sasa.box.ui.MainActivity
+import com.sasa.box.ui.content.SourceRepository
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -37,6 +42,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 /**
  * Release + 真实市场插件回归测试。
@@ -58,8 +65,8 @@ class MarketPluginRegressionTest {
 
     private val comic = PinnedPlugin(
         id = "host.comic",
-        version = "1.6.0",
-        sha256 = "6a5299151a75ddea40c117481aad726dadc2afff3b96e6a07534c64e39711114",
+        version = "1.6.1",
+        sha256 = "389d9093aae748aec7c8cff6841e618564c3c225f49d7355b444d2fec16e5c93",
     )
 
     private val novel = PinnedPlugin(
@@ -126,6 +133,81 @@ class MarketPluginRegressionTest {
     }
 
     /**
+     * 真实 Keiyoushi 扩展（Mangadex）+ 畸形扩展（工厂返回非 Source）在 Release 包上的导入回归。
+     * 畸形扩展同时包含一个合法源工厂，验证坏元素跳过、整次导入不中断且合法源仍装载。
+     */
+    @Test
+    fun mihonExtensionsImportOnRelease() {
+        val kernel = PluginBootstrap.init(context)
+        if (kernel.manifest(comic.id) == null) {
+            val prepared = runBlocking { prepareFromMarket(comic) }
+            val outcome = runBlocking {
+                PluginBootstrap.importPreparedPackage(
+                    context = context,
+                    prepared = prepared,
+                    expectedSha256 = prepared.expectedSha256,
+                    requireSha256 = true,
+                )
+            }
+            assertTrue("漫画安装失败：${outcome.message}；报告 ${outcome.reportId}", outcome.success)
+        }
+        assertHostReady(kernel, comic.id, ContentType.COMIC)
+
+        // 1) 真实 Mangadex 扩展：固定 URL + sha256（CI 预置缓存时作为 asset 提供，否则重试下载/回退仓库索引）
+        val mangadexFile = resolveMangadexExtension()
+        val mangadexOutcome = runBlocking {
+            SourceRepository.importRaw(comic.id, "mihon", mangadexFile.absolutePath)
+        }
+        assertTrue("真实 Mangadex 扩展导入失败：${mangadexOutcome.message}", mangadexOutcome.ok)
+        assertTrue("Mangadex 扩展应至少解析出 1 个源", mangadexOutcome.count > 0)
+        val mangadexSources = kernel.sourcesOf(ContentType.COMIC).filter { it.id.startsWith("mihon:") }
+        assertTrue(
+            "内核未注册 Mangadex 源：${kernel.sourcesOf(ContentType.COMIC).map { it.id }}",
+            mangadexSources.isNotEmpty(),
+        )
+        assertHostReady(kernel, comic.id, ContentType.COMIC)
+        Log.i(TAG, "真实 Mangadex 扩展导入成功，源数量=${mangadexOutcome.count}")
+
+        // 2) 畸形扩展：BadSourceFactory 返回非 Source 对象，GoodSourceFactory 返回合法源
+        val malformedFile = File(context.filesDir, "mihon-sources/test-mihon-malformed-extension.apk")
+        copyTestAsset("fixtures/mihon-malformed-extension.apk", malformedFile)
+        val malformedOutcome = runBlocking {
+            SourceRepository.importRaw(comic.id, "mihon", malformedFile.absolutePath)
+        }
+        assertTrue("畸形扩展导入不应整体失败：${malformedOutcome.message}", malformedOutcome.ok)
+        assertEquals("畸形扩展应跳过坏元素并装载 1 个合法源", 1, malformedOutcome.count)
+        val comicSources = kernel.sourcesOf(ContentType.COMIC)
+        assertTrue(
+            "畸形扩展的合法源未注册：${comicSources.map { it.id }}",
+            comicSources.any { it.id == "mihon:990001" },
+        )
+        assertTrue(
+            "畸形扩展导入后原有 Mangadex 源不应丢失",
+            comicSources.any { it.id.startsWith("mihon:") && it.id != "mihon:990001" },
+        )
+        val diagnosticHit = Diagnostics.entries(limit = 300).any { entry ->
+            val text = entry.message
+            text.contains("mihon-malformed-extension") &&
+                text.contains("BadSourceFactory") &&
+                text.contains("java.lang.Object")
+        }
+        assertTrue(
+            "诊断日志应记录坏元素类名/工厂与所属 APK；最近日志=" +
+                Diagnostics.entries(limit = 20).joinToString("\n") { it.message },
+            diagnosticHit,
+        )
+        Log.i(TAG, "畸形 Mihon 扩展导入成功：坏元素已跳过，合法源已装载，诊断已记录")
+
+        var restored = false
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline && !restored) {
+            restored = kernel.sourcesOf(ContentType.COMIC).any { it.id == "mihon:990001" }
+            if (!restored) Thread.sleep(200)
+        }
+        assertTrue("畸形扩展合法源应可立即查询到", restored)
+    }
+
+    /**
      * 由 CI 在强杀主进程后单独启动执行：验证磁盘扫描重新加载两个 HOST，
      * 并回归停用/启用/卸载基础行为。
      */
@@ -134,6 +216,25 @@ class MarketPluginRegressionTest {
         val kernel = PluginBootstrap.init(context)
         assertHostReady(kernel, comic.id, ContentType.COMIC)
         assertHostReady(kernel, novel.id, ContentType.NOVEL)
+
+        // 强杀重启后由 SourceRepository 后台恢复已导入的 Mihon 源
+        var restoredSources = kernel.sourcesOf(ContentType.COMIC)
+        val restoreDeadline = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < restoreDeadline &&
+            restoredSources.none { it.id == "mihon:990001" }
+        ) {
+            Thread.sleep(250)
+            restoredSources = kernel.sourcesOf(ContentType.COMIC)
+        }
+        assertTrue(
+            "重启后 Mihon 源未恢复：${restoredSources.map { it.id }}",
+            restoredSources.any { it.id == "mihon:990001" },
+        )
+        assertTrue(
+            "重启后应恢复至少 2 个 Mihon 源（Mangadex + 畸形扩展合法源），实际=${restoredSources.map { it.id }}",
+            restoredSources.count { it.id.startsWith("mihon:") } >= 2,
+        )
+        Log.i(TAG, "强杀重启后 Mihon 源恢复成功：${restoredSources.map { it.id }}")
 
         assertHostUiAndReaderViewsCreate(kernel)
 
@@ -396,7 +497,179 @@ class MarketPluginRegressionTest {
         override suspend fun content(itemId: String, chapterId: String): ContentPayload = payload
     }
 
+    private fun copyTestAsset(assetPath: String, target: File) {
+        target.parentFile?.mkdirs()
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        assets.open(assetPath).use { input ->
+            target.outputStream().use { output -> input.copyTo(output) }
+        }
+    }
+
+    /**
+     * 解析真实 Mangadex 扩展 APK：
+     * 1) instrumentation asset（CI 缓存后预先放入）→ 校验固定 sha256；
+     * 2) 应用私有目录缓存 → 校验固定 sha256；
+     * 3) 固定 URL 重试下载 → 校验固定 sha256；
+     * 4) URL 失效时回退 keiyoushi index.json 定位最新 mangadex 条目后重试下载。
+     */
+    private fun resolveMangadexExtension(): File {
+        val target = File(context.filesDir, "mihon-sources/$MANGADEX_FILE_NAME")
+        if (target.isFile && sha256(target).equals(MANGADEX_PINNED_SHA256, ignoreCase = true)) {
+            return target
+        }
+        target.parentFile?.mkdirs()
+
+        val assetCandidate = runCatching {
+            val temp = File(context.cacheDir, "asset-$MANGADEX_FILE_NAME")
+            copyTestAsset("fixtures/$MANGADEX_FILE_NAME", temp)
+            temp
+        }.getOrNull()
+        if (assetCandidate != null) {
+            if (sha256(assetCandidate).equals(MANGADEX_PINNED_SHA256, ignoreCase = true)) {
+                if (target.exists()) target.delete()
+                if (assetCandidate.renameTo(target) || assetCandidate.copyTo(target, overwrite = true).exists()) {
+                    Log.i(TAG, "使用 instrumentation asset 中的 Mangadex 扩展（sha256 校验通过）")
+                    return target
+                }
+            } else {
+                Log.w(TAG, "instrumentation asset Mangadex sha256 不匹配，忽略并尝试下载")
+                runCatching { assetCandidate.delete() }
+            }
+        }
+
+        var lastError: Throwable? = null
+        var downloaded = downloadPinned(MANGADEX_PINNED_URL, target)
+        if (downloaded) return target
+        lastError = IllegalStateException("固定 URL 下载/校验失败")
+
+        // URL 失效：回退 keiyoushi 仓库索引最新 mangadex 条目
+        val fallbackUrl = fetchLatestMangadexUrl()
+        if (fallbackUrl != null) {
+            Log.w(TAG, "固定 Mangadex URL 失效，回退仓库索引条目：$fallbackUrl")
+            downloaded = downloadWithRetries(fallbackUrl, target, expectedSha256 = null)
+            if (downloaded) {
+                val ok = target.isFile && target.length() > 50_000L && zipHasDex(target)
+                if (ok) return target
+                lastError = IllegalStateException("回退仓库扩展 APK 格式异常")
+            }
+        }
+        throw AssertionError(
+            "无法获取真实 Mangadex 扩展（固定 URL 与仓库索引回退均失败）：${lastError?.message}",
+            lastError,
+        )
+    }
+
+    private fun downloadPinned(url: String, target: File): Boolean =
+        downloadWithRetries(url, target, MANGADEX_PINNED_SHA256)
+
+    private fun downloadWithRetries(url: String, target: File, expectedSha256: String?): Boolean {
+        var attempt = 0
+        while (attempt < 4) {
+            val temp = File(target.parentFile, "${target.name}.part")
+            val ok = runCatching {
+                temp.parentFile?.mkdirs()
+                val request = Request.Builder().url(url).header("User-Agent", "DockBox-ReleaseTest").build()
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) error("HTTP ${response.code}")
+                    temp.outputStream().use { output -> response.body.byteStream().copyTo(output) }
+                }
+                temp.isFile && temp.length() > 0L
+            }.onFailure {
+                Log.w(TAG, "下载 $url 失败（第 ${attempt + 1} 次）：${it.message}")
+                runCatching { temp.delete() }
+            }.getOrDefault(false)
+            if (ok) {
+                if (expectedSha256 != null) {
+                    val actual = sha256(temp)
+                    if (!actual.equals(expectedSha256, ignoreCase = true)) {
+                        Log.w(TAG, "下载 $url sha256 不匹配：期望 $expectedSha256 实际 $actual")
+                        runCatching { temp.delete() }
+                    } else {
+                        if (target.exists()) target.delete()
+                        if (temp.renameTo(target)) return true
+                        if (temp.copyTo(target, overwrite = true).exists()) return true
+                    }
+                } else {
+                    if (target.exists()) target.delete()
+                    if (temp.renameTo(target)) return true
+                    if (temp.copyTo(target, overwrite = true).exists()) return true
+                }
+            }
+            attempt++
+            Thread.sleep(2_000L * attempt)
+        }
+        return false
+    }
+
+    private fun fetchLatestMangadexUrl(): String? {
+        var attempt = 0
+        while (attempt < 3) {
+            val body = runCatching {
+                val request = Request.Builder().url(KEIYOUSHI_INDEX_URL).build()
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) error("HTTP ${response.code}")
+                    response.body.string()
+                }
+            }.getOrNull()
+            if (!body.isNullOrBlank()) {
+                runCatching {
+                    val extensions = JSONObject(body)
+                        .getJSONObject("extensionList")
+                        .getJSONArray("extensions")
+                    for (index in 0 until extensions.length()) {
+                        val item = extensions.getJSONObject(index)
+                        val pkg = item.optString("packageName")
+                        val name = item.optString("name")
+                        if (pkg.contains("mangadex", ignoreCase = true) ||
+                            name.contains("mangadex", ignoreCase = true)
+                        ) {
+                            val url = item.getJSONObject("resources").optString("apkUrl")
+                            if (url.startsWith("http")) return url
+                        }
+                    }
+                }.onFailure { Log.w(TAG, "解析 keiyoushi index 失败：${it.message}") }
+            }
+            attempt++
+            Thread.sleep(2_000L * attempt)
+        }
+        return null
+    }
+
+    private fun zipHasDex(file: File): Boolean = runCatching {
+        java.util.zip.ZipFile(file).use { zf ->
+            zf.entries().asSequence().any { it.name.matches(Regex("classes\\d*\\.dex")) }
+        }
+    }.getOrDefault(false)
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count <= 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
+
     private companion object {
         const val TAG = "DockBox/Test"
+        const val MANGADEX_FILE_NAME = "tachiyomi-all.mangadex-v1.6.9.apk"
+        const val MANGADEX_PINNED_URL =
+            "https://github.com/keiyoushi/extensions/releases/download/19bb42f-0/tachiyomi-all.mangadex-v1.6.9.apk"
+        const val MANGADEX_PINNED_SHA256 =
+            "2861e4d1407dd697ba016af584b0a0b846a524e7d8f20948e2237bd87af55d04"
+        const val KEIYOUSHI_INDEX_URL =
+            "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.json"
     }
 }

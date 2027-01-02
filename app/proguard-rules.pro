@@ -12,6 +12,8 @@
 -keep public class okio.** { public *; }
 -keep public class org.jsoup.** { public *; }
 -keep public class kotlinx.coroutines.** { public *; }
+# 诊断日志可读性：保留协程内部类名（避免取消异常类名被混淆成 i31 等短名）
+-keepnames class kotlinx.coroutines.** { *; }
 -keep public class androidx.preference.** { public *; }
 -keep public class com.whl.quickjs.wrapper.** { public *; }
 -keep public class kotlinx.serialization.** { public *; }
@@ -55,6 +57,10 @@
 -keep class com.sasa.box.market.MarketRepository { *; }
 -keep class com.sasa.box.market.MarketRepository$* { *; }
 -keep class com.sasa.box.market.MarketPlugin { *; }
+-keep class com.sasa.box.ui.content.SourceRepository { *; }
+-keep class com.sasa.box.ui.content.SourceRepository$* { *; }
+-keep class com.sasa.box.download.OfflineDownloadStore { *; }
+-keep class com.sasa.box.download.OfflineDownloadStore$* { *; }
 -keep class com.sasa.box.market.MarketLoadResult { *; }
 -keep class com.sasa.box.BuildConfig { *; }
 -keep class com.sasa.box.diagnostics.Diagnostics { *; }

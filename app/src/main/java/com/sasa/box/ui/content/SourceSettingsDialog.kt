@@ -64,6 +64,7 @@ import com.sasa.box.kernel.source.SourceAccountState
 import com.sasa.box.kernel.source.SourceField
 import com.sasa.box.kernel.source.SourceFieldType
 import com.sasa.box.kernel.source.SourceLoginMethod
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -104,8 +105,12 @@ fun SourceSettingsDialog(
     LaunchedEffect(source.id, reload) {
         loading = true
         val (loadedAccount, loadedFields) = withContext(Dispatchers.IO) {
-            val acc = runCatching { source.accountState() }.getOrNull()
-            val list = runCatching { source.configFields() }.getOrDefault(emptyList())
+            val acc = runCatching { source.accountState() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            val list = runCatching { source.configFields() }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(emptyList())
             acc to list
         }
         account = loadedAccount
@@ -301,6 +306,8 @@ fun SourceSettingsDialog(
                                                     val ok = withContext(Dispatchers.IO) {
                                                         runCatching {
                                                             source.saveConfigField(field.key, value)
+                                                        }.onFailure {
+                                                            if (it is CancellationException) throw it
                                                         }.getOrDefault(false)
                                                     }
                                                     savingKey = null

@@ -55,6 +55,8 @@ run_case novel-alone \
   "com.sasa.box.MarketPluginRegressionTest#novelAloneInstallsOnRelease" 1
 run_case batch-both \
   "com.sasa.box.MarketPluginRegressionTest#batchInstallBothOnRelease" 1
+run_case mihon-extensions \
+  "com.sasa.box.MarketPluginRegressionTest#mihonExtensionsImportOnRelease" 0
 
 echo "=== KILL PROCESS & RESTART ==="
 adb shell am force-stop com.sasa.box

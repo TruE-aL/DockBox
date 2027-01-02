@@ -72,6 +72,7 @@ import com.sasa.box.market.MarketRepository
 import com.sasa.box.market.MarketSettings
 import com.sasa.box.plugin.PluginBootstrap
 import com.sasa.box.plugin.PluginTrustDecision
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -112,6 +113,10 @@ internal fun MarketPanel(
         scope.launch {
             val result = runCatching { MarketRepository.load(context, forceRefresh) }
                 .getOrElse { error ->
+                    if (error is CancellationException) {
+                        loading = false
+                        throw error
+                    }
                     Diagnostics.log(
                         DiagnosticLevel.ERROR,
                         "market",
@@ -424,6 +429,12 @@ internal fun MarketPanel(
                     val outcome = runCatching {
                         PluginBootstrap.importPreparedPackages(context, packages, allowKeyChange)
                     }.getOrElse { error ->
+                        if (error is CancellationException) {
+                            packages.forEach { runCatching { it.cleanup() } }
+                            installing = false
+                            preparedBatch = null
+                            throw error
+                        }
                         val report = ErrorReports.fromThrowable(error, "plugin.batch-import")
                         PluginBootstrap.BatchImportOutcome(
                             success = false,

@@ -240,15 +240,15 @@ fun ContentViewerDialog(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            Diagnostics.error(
-                "reader",
-                "content",
-                "读取内容失败 source=${source.id} item=${item.id} chapter=${chapter.id}：" +
+            SourceErrors.logFailure(
+                operation = "content",
+                message = "读取内容失败 source=${source.id} item=${item.id} chapter=${chapter.id}：" +
                     ExceptionFormatter.summary(t),
-                t,
+                throwable = t,
                 pluginId = source.id,
+                category = "reader",
             )
-            error = ExceptionFormatter.summary(t)
+            error = SourceErrors.userMessage(t)
             payload = ContentPayload.Empty
             loading = false
         }

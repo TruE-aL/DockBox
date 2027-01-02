@@ -14,6 +14,7 @@ import com.sasa.box.network.CleartextAllowlist
 import com.sasa.box.plugin.PluginBootstrap
 import com.sasa.box.ui.content.SourceRepository
 import com.sasa.box.ui.theme.UiSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -50,9 +51,12 @@ object BackupManager {
         val trustCount: Int,
     )
 
+    private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
+        runCatching(block).onFailure { if (it is CancellationException) throw it }
+
     suspend fun exportToUri(context: Context, uri: Uri): Result<Summary> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingCancellable {
                 LibraryStore.attach(context)
                 val library = LibraryStore.exportBackup(context)
                 val files = exportSourceFiles(context)
@@ -132,7 +136,7 @@ object BackupManager {
 
     suspend fun readFromUri(context: Context, uri: Uri): Result<BackupArchive.ParsedBackup> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingCancellable {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
                     val out = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(16 * 1024)
@@ -155,7 +159,7 @@ object BackupManager {
         parsed: BackupArchive.ParsedBackup,
         mode: BackupImportMode,
     ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val bundle = parsed.bundle
             parsed.files.keys.forEach { relPath ->
                 if (relPath.startsWith("/") || relPath.split('/').any { it == ".." }) {
@@ -279,7 +283,7 @@ object BackupManager {
                 LibraryStore.importBackup(context, bundle.library, mode)
 
                 // 5. 同步运行时状态并清理备份
-                runCatching { SourceRepository.reloadFromPrefs() }
+                runCatchingCancellable { SourceRepository.reloadFromPrefs() }
                 runCatching { PluginBootstrap.applyImportedDisabledState(context) }
                 backupRoot.deleteRecursively()
                 stagingRoot.deleteRecursively()
@@ -328,7 +332,7 @@ object BackupManager {
                         else putString("sidebar_order", existingSidebarOrder)
                     }.commit()
                     CleartextAllowlist.replaceAllowedHosts(existingCleartextHosts)
-                    runCatching { SourceRepository.reloadFromPrefs() }
+                    runCatchingCancellable { SourceRepository.reloadFromPrefs() }
                     runCatching { PluginBootstrap.applyImportedDisabledState(context) }
                 }.onFailure { runCatching { e.addSuppressed(it) } }
                 stagingRoot.deleteRecursively()

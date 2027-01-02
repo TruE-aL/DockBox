@@ -92,14 +92,13 @@ fun HostDiscoverTab(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            Diagnostics.error(
-                "source",
-                "home",
-                "加载首页失败 source=${source.id}：${ExceptionFormatter.summary(t)}",
-                t,
+            SourceErrors.logFailure(
+                operation = "home",
+                message = "加载首页失败 source=${source.id}：${ExceptionFormatter.summary(t)}",
+                throwable = t,
                 pluginId = source.id,
             )
-            error = ExceptionFormatter.summary(t)
+            error = SourceErrors.userMessage(t)
             items = emptyList()
             loading = false
         }
