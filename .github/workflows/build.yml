@@ -75,7 +75,7 @@ jobs:
 
       - name: Unit tests and assembleDebug
         run: |
-          ./gradlew :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest \
+          ./gradlew :sasa-kernel:testDebugUnitTest :plugin-ui-bridge:testDebugUnitTest :app:testDebugUnitTest \
             :app:assembleDebug --no-daemon --stacktrace
 
       - name: Upload PR test reports on failure
@@ -186,11 +186,11 @@ jobs:
           set -euo pipefail
           if [ "$STABLE" = "true" ]; then
             VERSION="${RELEASE_TAG#v}"
-            ./gradlew :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest \
+            ./gradlew :sasa-kernel:testDebugUnitTest :plugin-ui-bridge:testDebugUnitTest :app:testDebugUnitTest \
               :app:assembleRelease :app:assembleDebugAndroidTest :runtime-python:assembleRelease \
               -PappVersionName="$VERSION" --no-daemon --stacktrace
           else
-            ./gradlew :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest \
+            ./gradlew :sasa-kernel:testDebugUnitTest :plugin-ui-bridge:testDebugUnitTest :app:testDebugUnitTest \
               :app:assembleDebug :app:assembleDebugAndroidTest :runtime-python:assembleDebug \
               --no-daemon --stacktrace
           fi

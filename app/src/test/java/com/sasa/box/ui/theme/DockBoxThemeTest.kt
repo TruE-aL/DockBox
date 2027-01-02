@@ -62,6 +62,28 @@ class DockBoxThemeTest {
         assertEquals("wallpaper", UiSettings.DEFAULT_THEME_SOURCE)
     }
 
+    @Test
+    fun `plugin theme snapshot mirrors material3 color roles`() {
+        val scheme = resolveDockBoxScheme(
+            context = ApplicationProvider.getApplicationContext(),
+            source = "custom",
+            customAccent = "#2B8CEE",
+            darkTheme = true,
+            pureBlack = true,
+            sdkInt = 34,
+        )
+        val snapshot = scheme.toPluginThemeSnapshot(dark = true, amoled = true)
+        assertTrue(snapshot.isDark)
+        assertTrue(snapshot.isAmoled)
+        assertEquals(scheme.primary.toArgb(), snapshot.primaryArgb)
+        assertEquals(scheme.onPrimary.toArgb(), snapshot.onPrimaryArgb)
+        assertEquals(scheme.surface.toArgb(), snapshot.surfaceArgb)
+        assertEquals(scheme.onSurface.toArgb(), snapshot.onSurfaceArgb)
+        assertEquals(scheme.surfaceContainer.toArgb(), snapshot.surfaceContainerArgb)
+        assertEquals(scheme.error.toArgb(), snapshot.errorArgb)
+        assertEquals(scheme.scrim.toArgb(), snapshot.scrimArgb)
+    }
+
     private fun hueOf(argb: Int): Float {
         val hsv = FloatArray(3)
         AndroidColor.colorToHSV(argb, hsv)

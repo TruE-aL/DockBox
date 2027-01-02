@@ -55,6 +55,9 @@ rootProject.name = "DockBox"
 // 内核：不含任何内容能力，可被多个前端复用
 include(":sasa-kernel")
 
+// 插件主题桥接：只含从 MaterialTheme.colorScheme 派生的不可变快照（零 Compose 依赖）
+include(":plugin-ui-bridge")
+
 // Python 运行时：轻量 API/AIDL 契约模块
 include(":runtime-python-api")
 // 独立侧载的 Python 运行时 APK（Chaquopy 只在这里应用，不再打进主 App）

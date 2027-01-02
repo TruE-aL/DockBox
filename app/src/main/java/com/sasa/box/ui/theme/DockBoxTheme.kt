@@ -15,11 +15,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
+import com.sasa.box.ui.bridge.DockBoxPluginThemes
+import com.sasa.box.ui.bridge.PluginThemeSnapshot
 
 /**
  * DockBox 主题：Compose 原生 Material 3 + 动态取色（交互范式参考 Venera-Next）。
@@ -46,6 +49,14 @@ fun DockBoxTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
+            DockBoxPluginThemes.update(
+                scheme.toPluginThemeSnapshot(
+                    dark = darkTheme,
+                    amoled = pureBlack && darkTheme,
+                ),
+            )
+        }
+        SideEffect {
             val activity = view.context.findActivity() ?: return@SideEffect
             @Suppress("DEPRECATION")
             activity.window.statusBarColor = android.graphics.Color.TRANSPARENT
@@ -60,6 +71,36 @@ fun DockBoxTheme(
 
     MaterialTheme(colorScheme = scheme, content = content)
 }
+
+internal fun ColorScheme.toPluginThemeSnapshot(
+    dark: Boolean,
+    amoled: Boolean,
+): PluginThemeSnapshot = PluginThemeSnapshot(
+    isDark = dark,
+    isAmoled = amoled,
+    primaryArgb = primary.toArgb(),
+    onPrimaryArgb = onPrimary.toArgb(),
+    primaryContainerArgb = primaryContainer.toArgb(),
+    onPrimaryContainerArgb = onPrimaryContainer.toArgb(),
+    secondaryArgb = secondary.toArgb(),
+    onSecondaryArgb = onSecondary.toArgb(),
+    secondaryContainerArgb = secondaryContainer.toArgb(),
+    onSecondaryContainerArgb = onSecondaryContainer.toArgb(),
+    tertiaryArgb = tertiary.toArgb(),
+    onTertiaryArgb = onTertiary.toArgb(),
+    backgroundArgb = background.toArgb(),
+    onBackgroundArgb = onBackground.toArgb(),
+    surfaceArgb = surface.toArgb(),
+    onSurfaceArgb = onSurface.toArgb(),
+    surfaceVariantArgb = surfaceVariant.toArgb(),
+    onSurfaceVariantArgb = onSurfaceVariant.toArgb(),
+    surfaceContainerArgb = surfaceContainer.toArgb(),
+    outlineArgb = outline.toArgb(),
+    outlineVariantArgb = outlineVariant.toArgb(),
+    errorArgb = error.toArgb(),
+    onErrorArgb = onError.toArgb(),
+    scrimArgb = scrim.toArgb(),
+)
 
 internal fun resolveDockBoxScheme(
     context: Context,
