@@ -64,7 +64,7 @@ internal fun WebLoginDialog(
     var busy by remember { mutableStateOf(false) }
 
     val notice = com.sasa.box.ui.LocalUiNotice.current
-    fun showToast(message: String) {
+    fun showNotice(message: String) {
         notice(message)
     }
 
@@ -95,13 +95,13 @@ internal fun WebLoginDialog(
                 }
                 busy = false
                 if (result == null) {
-                    showToast("该源不支持网页登录")
+                    showNotice("该源不支持网页登录")
                 } else if (result.isSuccess) {
                     completed = true
-                    showToast(result.getOrNull() ?: "登录成功")
+                    showNotice(result.getOrNull() ?: "登录成功")
                     onSuccess()
                 } else {
-                    showToast(
+                    showNotice(
                         "同步登录状态失败：${result.exceptionOrNull()?.message ?: "未知错误"}",
                     )
                 }

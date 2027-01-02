@@ -43,7 +43,7 @@ class AdaptiveNavigationTest {
 
     private fun renderForWidth(widthDp: Float) {
         composeRule.setContent {
-            DockBoxTheme(themeSource = "wallpaper", darkTheme = false) {
+            DockBoxTheme(themeSource = "custom", customAccent = "#2B8CEE", darkTheme = false) {
                 Box(Modifier.requiredSize(widthDp.dp, 600.dp)) {
                     when (navFormForWidth(widthDp)) {
                         NavForm.PHONE -> PhoneNavigationBar(destinations, "a", {})

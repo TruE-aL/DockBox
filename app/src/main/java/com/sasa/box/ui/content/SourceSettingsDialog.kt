@@ -119,7 +119,7 @@ fun SourceSettingsDialog(
     }
 
     val notice = com.sasa.box.ui.LocalUiNotice.current
-    fun showToast(message: String) {
+    fun showNotice(message: String) {
         notice(message)
     }
 
@@ -203,13 +203,13 @@ fun SourceSettingsDialog(
                                                 }
                                                 busy = false
                                                 if (result == null) {
-                                                    showToast("该源不支持账号密码登录")
+                                                    showNotice("该源不支持账号密码登录")
                                                 } else if (result.isSuccess) {
                                                     password = ""
-                                                    showToast(result.getOrNull() ?: "登录成功")
+                                                    showNotice(result.getOrNull() ?: "登录成功")
                                                     reload += 1
                                                 } else {
-                                                    showToast(
+                                                    showNotice(
                                                         "登录失败：${result.exceptionOrNull()?.message ?: "未知错误"}",
                                                     )
                                                 }
@@ -225,12 +225,12 @@ fun SourceSettingsDialog(
                                                 }
                                                 busy = false
                                                 if (result == null) {
-                                                    showToast("该源不支持 Cookie 登录")
+                                                    showNotice("该源不支持 Cookie 登录")
                                                 } else if (result.isSuccess) {
-                                                    showToast(result.getOrNull() ?: "登录成功")
+                                                    showNotice(result.getOrNull() ?: "登录成功")
                                                     reload += 1
                                                 } else {
-                                                    showToast(
+                                                    showNotice(
                                                         "登录失败：${result.exceptionOrNull()?.message ?: "Cookie 无效"}",
                                                     )
                                                 }
@@ -246,11 +246,11 @@ fun SourceSettingsDialog(
                                                 }
                                                 busy = false
                                                 if (result?.isSuccess == true) {
-                                                    showToast("已退出登录")
+                                                    showNotice("已退出登录")
                                                 } else if (result == null) {
-                                                    showToast("该源不支持退出登录")
+                                                    showNotice("该源不支持退出登录")
                                                 } else {
-                                                    showToast(
+                                                    showNotice(
                                                         "退出失败：${result?.exceptionOrNull()?.message ?: "未知错误"}",
                                                     )
                                                 }
@@ -261,7 +261,7 @@ fun SourceSettingsDialog(
                                     onWebLogin = {
                                         val url = state.webLoginUrl
                                         if (url.isNullOrBlank()) {
-                                            showToast("该源没有提供网页登录地址")
+                                            showNotice("该源没有提供网页登录地址")
                                         } else {
                                             webLoginUrl = url
                                         }
@@ -269,7 +269,7 @@ fun SourceSettingsDialog(
                                     onOpenUrl = { url ->
                                         runCatching {
                                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                        }.onFailure { showToast("无法打开链接：$url") }
+                                        }.onFailure { showNotice("无法打开链接：$url") }
                                     },
                                 )
                             }
@@ -314,7 +314,7 @@ fun SourceSettingsDialog(
                                                     if (ok) {
                                                         reload += 1
                                                     } else {
-                                                        showToast("保存失败：${field.title}")
+                                                        showNotice("保存失败：${field.title}")
                                                     }
                                                 }
                                             }
