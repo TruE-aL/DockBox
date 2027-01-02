@@ -32,6 +32,13 @@ jobs:
     name: Build APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      stable: ${{ steps.mode.outputs.stable }}
+      release_tag: ${{ steps.mode.outputs.tag }}
+      artifact_name: ${{ steps.collect.outputs.artifact_name }}
+      apk_name: ${{ steps.collect.outputs.apk_name }}
+      runtime_name: ${{ steps.collect.outputs.runtime_name }}
+      sha: ${{ steps.collect.outputs.sha }}
 
     steps:
       - name: Checkout
@@ -243,6 +250,8 @@ jobs:
               if not line or "|" not in line:
                   continue
               sha, subject = line.split("|", 1)
+              if subject.startswith("chore(r3)"):
+                  continue
               if subject.startswith("feat"):
                   buckets["feat"].append(f"- {subject} (`{sha}`)")
               elif subject.startswith("fix"):
@@ -266,6 +275,15 @@ jobs:
           } > release_notes.md
           cat release_notes.md
 
+      - name: Upload stable release notes
+        if: steps.mode.outputs.stable == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes-${{ steps.mode.outputs.tag }}
+          path: release_notes.md
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Publish nightly Release
         if: steps.mode.outputs.stable != 'true'
         uses: softprops/action-gh-release@v2
@@ -277,19 +295,6 @@ jobs:
             out/*.apk
           prerelease: true
           make_latest: false
-          fail_on_unmatched_files: true
-
-      - name: Publish stable Release
-        if: steps.mode.outputs.stable == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.mode.outputs.tag }}
-          name: "DockBox ${{ steps.mode.outputs.tag }}"
-          body_path: release_notes.md
-          files: |
-            out/*.apk
-          prerelease: false
-          make_latest: true
           fail_on_unmatched_files: true
 
       - name: Upload build reports on failure
@@ -368,6 +373,42 @@ jobs:
             app/build/reports/androidTests/**
           if-no-files-found: ignore
           retention-days: 7
+
+  # 正式发布与设备回归解耦：只有 build 和 release-instrumented 都成功才发布；
+  # 且当前固定先发 Pre-release（make_latest=false），真机确认后再手工转正式。
+  publish-stable:
+    name: Publish Stable Pre-release
+    needs: [ build, release-instrumented ]
+    if: needs.build.outputs.stable == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: out
+
+      - name: Download release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes-${{ needs.build.outputs.release_tag }}
+          path: .
+
+      - name: Publish stable Pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build.outputs.release_tag }}
+          name: "DockBox ${{ needs.build.outputs.release_tag }} (Pre-release)"
+          body_path: release_notes.md
+          files: |
+            out/*.apk
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
 
   # Release 主 APK（R8 混淆/裁剪）+ 实际独立构建的已签名市场插件包（漫画/小说）
   # 在免费 emulator 上做真实安装、批量安装、杀进程重启加载与停用/卸载回归。

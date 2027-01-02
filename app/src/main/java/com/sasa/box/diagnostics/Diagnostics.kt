@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -29,7 +28,6 @@ object Diagnostics {
     private const val TAG = "DockBox/Diag"
     private const val PREFS = "dockbox_diagnostics"
     private const val KEY_ACK_CRASH_TS = "ack_crash_ts"
-    private const val CRASH_FILE = "crashes.log"
 
     private val gson: Gson = GsonBuilder().disableHtmlEscaping().create()
 
@@ -40,11 +38,14 @@ object Diagnostics {
     private var store: DiagnosticLogStore? = null
 
     @Volatile
+    private var crashStore: CrashLogStore? = null
+
+    @Volatile
+    private var pipeline: DiagnosticLogPipeline? = null
+
+    @Volatile
     private var environment: DiagnosticEnvironment = DiagnosticEnvironment()
 
-    private val executor = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "dockbox-diagnostics").apply { isDaemon = true }
-    }
     private val reportSeq = AtomicLong(0L)
     private val crashWriting = AtomicBoolean(false)
     private val crashFileLock = Any()
@@ -60,7 +61,11 @@ object Diagnostics {
             val dir = File(app.filesDir, "diagnostics").apply { mkdirs() }
             val created = DiagnosticLogStore(dir)
             created.cleanupExpired()
+            val crashes = CrashLogStore(dir)
+            crashes.cleanupExpired()
             store = created
+            crashStore = crashes
+            pipeline = DiagnosticLogPipeline(write = created::append)
             refreshEnvironment()
             refreshPendingCrash(app)
         }
@@ -93,9 +98,8 @@ object Diagnostics {
         val id = reportId ?: newReportId()
         val entry = buildEntry(level, category, operation, message, throwable, pluginId, pluginVersion, id)
         val line = runCatching { gson.toJson(entry) }.getOrNull()
-        val currentStore = store
-        if (line != null && currentStore != null) {
-            runCatching { executor.execute { currentStore.append(line) } }
+        if (line != null) {
+            runCatching { pipeline?.submit(line) }
         }
         mirrorToLogcat(entry)
         return id
@@ -149,7 +153,8 @@ object Diagnostics {
             )
             val line = gson.toJson(entry)
             synchronized(crashFileLock) {
-                File(dir, CRASH_FILE).appendText(line + "\n", Charsets.UTF_8)
+                val crashes = crashStore ?: CrashLogStore(dir).also { crashStore = it }
+                crashes.append(line)
             }
             _pendingCrash.value = entry
             mirrorToLogcat(entry)
@@ -167,19 +172,9 @@ object Diagnostics {
         currentStore.readLines().forEach { line ->
             runCatching { gson.fromJson(line, DiagnosticEntry::class.java) }.getOrNull()?.let { result += it }
         }
-        val context = appContext
-        if (context != null) {
-            val crashFile = File(currentStore.dir, CRASH_FILE)
-            if (crashFile.isFile) {
-                runCatching {
-                    crashFile.forEachLine(Charsets.UTF_8) { line ->
-                        if (line.isNotBlank()) {
-                            runCatching { gson.fromJson(line, DiagnosticEntry::class.java) }
-                                .getOrNull()?.let { result += it }
-                        }
-                    }
-                }
-            }
+        val crashes = crashStore ?: CrashLogStore(currentStore.dir).also { crashStore = it }
+        crashes.readLines().forEach { line ->
+            runCatching { gson.fromJson(line, DiagnosticEntry::class.java) }.getOrNull()?.let { result += it }
         }
         return result.sortedByDescending { it.timestampMs }.take(limit.coerceAtLeast(0))
     }
@@ -198,10 +193,10 @@ object Diagnostics {
 
     fun clear() {
         synchronized(this) {
-            runCatching { store?.clear() }
+            runCatching { crashStore?.clear() }
             val context = appContext
             if (context != null && store != null) {
-                runCatching { File(store!!.dir, CRASH_FILE).delete() }
+                runCatching { store?.clear() }
                 context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .edit()
                     .remove(KEY_ACK_CRASH_TS)
@@ -307,21 +302,13 @@ object Diagnostics {
 
     private fun refreshPendingCrash(context: Context) {
         val currentStore = store ?: return
-        val crashFile = File(currentStore.dir, CRASH_FILE)
-        if (!crashFile.isFile) {
-            _pendingCrash.value = null
-            return
-        }
+        val crashes = crashStore ?: CrashLogStore(currentStore.dir).also { crashStore = it }
         val ack = lastAck(context)
         var newest: DiagnosticEntry? = null
-        runCatching {
-            crashFile.forEachLine(Charsets.UTF_8) { line ->
-                if (line.isNotBlank()) {
-                    runCatching { gson.fromJson(line, DiagnosticEntry::class.java) }.getOrNull()?.let { entry ->
-                        if (entry.category == "crash" && entry.timestampMs > ack) {
-                            if (newest == null || entry.timestampMs > newest!!.timestampMs) newest = entry
-                        }
-                    }
+        crashes.readLines().forEach { line ->
+            runCatching { gson.fromJson(line, DiagnosticEntry::class.java) }.getOrNull()?.let { entry ->
+                if (entry.category == "crash" && entry.timestampMs > ack) {
+                    if (newest == null || entry.timestampMs > newest!!.timestampMs) newest = entry
                 }
             }
         }

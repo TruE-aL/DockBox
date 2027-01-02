@@ -41,6 +41,7 @@ run_case() {
   echo "=== RUN $label ($test_class) ==="
   adb shell am instrument -w -r -e class "$test_class" "$RUNNER" | tee "$out"
   adb logcat -d -v threadtime > "$LOG_DIR/${label}-logcat.txt" 2>/dev/null || true
+  grep -E "DockBox/Test|DockBox/Import|DockBox/DexLoader" "$LOG_DIR/${label}-logcat.txt" | tail -n 20 || true
   if grep -q "FAILURES!!!" "$out" || ! grep -q "OK (" "$out"; then
     echo "::error::Release instrumented test failed: $label"
     tail -n 120 "$out" || true
