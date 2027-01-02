@@ -149,6 +149,16 @@ object SourceRepository {
                 }
             }
 
+            if (engine == "mihon" && !File(raw).isFile) {
+                val missing = "Mihon 扩展 APK 不存在：${File(raw).name}"
+                Diagnostics.error(
+                    "source",
+                    "import",
+                    "源工厂 $engine 解析失败（host=$hostId）：$missing",
+                    pluginId = hostId,
+                )
+                return@withContext Outcome(false, "导入失败：$missing")
+            }
             val created = runCatching { factory.createAll(raw) }.getOrElse { error ->
                 if (error is CancellationException) throw error
                 val summary = ExceptionFormatter.summary(error)
