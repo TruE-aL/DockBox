@@ -400,7 +400,8 @@ object DownloadCoordinator {
         return ok to downloader.displayName
     }
 
-    fun findSource(kernel: SasaKernel, sourceId: String): ContentSource? {
+    fun findSource(kernel: SasaKernel, sourceId: String?): ContentSource? {
+        if (sourceId.isNullOrBlank()) return null
         ContentType.entries.forEach { type ->
             kernel.sourcesOf(type).firstOrNull { it.id == sourceId }?.let { return it }
         }
