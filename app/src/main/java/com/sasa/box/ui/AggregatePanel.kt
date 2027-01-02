@@ -572,6 +572,7 @@ private fun ShelfCoverCard(
                             ContentType.NOVEL -> "文"
                             ContentType.VIDEO -> "影"
                             ContentType.MUSIC -> "音"
+                            else -> "内"
                         },
                         tone = CalmTone.Neutral,
                     )

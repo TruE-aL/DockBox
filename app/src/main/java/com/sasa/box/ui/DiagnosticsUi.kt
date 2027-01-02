@@ -48,6 +48,7 @@ import com.sasa.box.diagnostics.ErrorReport
 import com.sasa.box.diagnostics.ErrorReports
 import com.sasa.box.diagnostics.ExceptionFormatter
 import com.sasa.box.ui.calm.Calm
+import com.sasa.box.ui.calm.CalmBadge
 import com.sasa.box.ui.calm.CalmBanner
 import com.sasa.box.ui.calm.CalmButton
 import com.sasa.box.ui.calm.CalmButtonVariant
