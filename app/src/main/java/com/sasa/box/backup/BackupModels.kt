@@ -87,6 +87,12 @@ data class BackupSettings(
     val edgeOnlyPageSwipe: Boolean = false,
     val sidebarOrder: String? = null,
     val cleartextAllowedHosts: List<String> = emptyList(),
+    /** 主题源：wallpaper/custom；旧备份的 sky/mint 等种子读取时映射为 wallpaper。 */
+    val themeSource: String? = null,
+    /** 自定义主色 #RRGGBB；仅 themeSource=custom 使用。 */
+    val customAccent: String? = null,
+    /** 书库显示模式：compact / comfortable / list；旧备份缺省 comfortable。 */
+    val libraryLayout: String? = null,
 )
 
 data class BackupBundle(

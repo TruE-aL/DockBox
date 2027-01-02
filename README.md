@@ -1,5 +1,9 @@
 # DockBox
 
+> UI 使用 **Compose 原生 Material 3 + 动态取色**，交互范式参考 **Venera-Next（GPL-3.0）**：
+> 手机顶部下拉抽屉 + 底部导航、600/1300dp 三态自适应导航、滚动折叠顶栏、全屏搜索态、封面详情/画廊双模式；
+> 主题只保留「跟随壁纸 / 自定义颜色」，支持 AMOLED 纯黑。
+
 **Android 插件宿主。** 内核不认识任何具体内容类型 —— 视频、漫画、小说、音乐
 全都是插件。装一个插件，多一个内容入口；不装，它就是一个干净的插件控制台。
 
@@ -22,7 +26,8 @@ app（宿主） ──→ sasa-kernel（内核）
 | 模块 | 角色 |
 |---|---|
 | `sasa-kernel` | 插件内核：清单协议、插件树、扩展点、DEX 加载器。不依赖 app，可独立发布 AAR |
-| `app` | 宿主：单 Activity + Compose，导入 / 安装 / 启停插件，导航由已装 HOST 动态生成 |
+| `plugin-ui-bridge` | 插件主题快照：只含由宿主 `MaterialTheme.colorScheme` 派生的不可变 ARGB 快照（零 Compose 依赖） |
+| `app` | 宿主：单 Activity + Compose Material 3，导入 / 安装 / 启停插件，导航由已装 HOST 动态生成 |
 | `runtime-python-api` | Python 运行时轻量契约：`PythonRuntimeService` 接口 + AIDL + JSON 编解码 |
 | `runtime-python` | **独立侧载运行时 APK**：唯一应用 Chaquopy 的模块（CPython 3.11 + pyc），通过 AIDL Service 向主 App 提供能力 |
 | `DockBox-plugins`（独立仓库） | 漫画 `host.comic` 与小说 `host.novel` 源码/CI/Release/`market.json`（本仓仅保留历史；插件 `compileOnly` 拉 `com.sasa.box:sasa-kernel:0.1.0`） |
@@ -32,13 +37,23 @@ app（宿主） ──→ sasa-kernel（内核）
 
 ---
 
+## 界面与交互（Compose Material 3）
+
+- **主题**：`DockBoxTheme` 直接包 `MaterialTheme`；`wallpaper` 在 Android 12+ 用系统动态取色、低版本回落 M3 默认方案；`custom` 用 materialkolor 从用户色派生；「纯黑背景」走 AMOLED 方案。不再有自定义色板/形状/密度令牌，`Color(0x...)` 由 `tools/check-ui-colors.sh` 门禁拦截。
+- **导航**：`<600dp` 手机底部 `NavigationBar`，顶栏下拉或 ☰ 打开顶部下拉抽屉（目的地芯片网格，编辑态长按拖动排序）；`600–1300dp` 左侧收起 `NavigationRail`；`≥1300dp` 左侧展开导航。手机支持整页横向跟手翻页（可设仅边缘 24dp 切页），宽屏点击切换。
+- **内容**：顶栏随滚动折叠；HOST 四子 Tab 位于顶部 `ScrollableTabRow`；搜索为全屏搜索态（返回键先收起搜索态）；书架/历史/发现/搜索结果统一 `DockBoxCover` 并提供「详细 / 画廊 / 列表」显示模式；长列表右侧有可拖拽滚动条。
+- **反馈**：全局 Snackbar（无 Toast），危险操作使用 `AlertDialog` 确认。
+- 设计参考：交互与信息架构借鉴 [Venera-Next](https://github.com/CyrilPeng/Venera-Next)（GPL-3.0），不复制其 Dart 源码。
+
+---
+
 ## 主插件热插拔（HOST）
 
-外部 DEX 插件也可以声明 `kind: HOST`，安装后自动出现在侧边栏，卸载后即时消失：
+外部 DEX 插件也可以声明 `kind: HOST`，安装后自动出现在导航入口（手机底栏 / 顶栏下拉抽屉，宽屏侧栏），卸载后即时消失：
 
 - 入口类必须无参构造，依赖通过 `onInstall(context)` 的 `PluginContext` 获取（如 `context.runtime("python")`）。
 - 内核记录 `Source` / `SourceFactory` 归属：卸载 HOST 时自动注销工厂、移除并 `close()` 名下所有源。
-- HOST 支持可选界面扩展 [HostUiProvider](sasa-kernel/src/main/java/com/sasa/box/kernel/plugin/HostUi.kt)：返回原生 Android `View` 页面，宿主追加到底部导航，避免动态插件与 Compose 运行时 ABI 耦合。
+- HOST 支持可选界面扩展 [HostUiProvider](sasa-kernel/src/main/java/com/sasa/box/kernel/plugin/HostUi.kt)：返回原生 Android `View` 页面，宿主以原生 View 容器嵌入，避免动态插件与 Compose 运行时 ABI 耦合；原生 View 插件可读取 `plugin-ui-bridge` 的主题快照（见 [docs/PluginUiBridge.md](docs/PluginUiBridge.md)）。
 - HOST 还可实现 `HostDockProvider`：`createDockView()` 返回非空原生 `View` 时整页替换该 HOST 的默认四 Tab 骨架（顶栏仍由宿主统一持有，底栏隐藏）；返回 null 或异常自动回退默认骨架。插件清单可声明可选 `uiHint`（标题 / 强调色）做轻度换肤。
 - 阅读器可通过 `HostContentViewCallbacks.onProgress(chapterId, page, total)` 上报进度，宿主写入本地书架 / 历史 / 进度并在「聚合」页提供继续阅读与跨源聚合搜索。
 - 插件同 id 可原地升级：版本比较防降级、升级前备份旧目录、失败回滚并保留 `plugin-data/<id>` 与源配置；安装前展示确认页（id / 名称 / 版本 / 作者 / 来源 / SHA-256 可选校验），zip 解压限制条目数 / 单文件 / 总大小。
@@ -280,14 +295,16 @@ DockBox/
 │       ├── market/            市场索引解析/过滤/闭包/HTTP 缓存与下载
 │       ├── network/           明文 HTTP 白名单与 OkHttp Platform 桥接
 │       └── plugin/            插件引导、信任库（TOFU）
+├── plugin-ui-bridge/     插件主题桥接：MaterialTheme.colorScheme 派生的不可变快照（零 Compose 依赖）
 ├── sasa-kernel/.../security/  权限枚举、Ed25519 签名校验、AndroidKeyStore SecretBox
 ├── runtime-python/       内置运行时服务：Chaquopy CPython 3.11 + pyc + Python 桥接
 ├── pyramid/              归零box Python 明文重建源码
-├── plugin-comic/         漫画主插件：Mihon 兼容层 + Venera JS 源 + eu.kanade.tachiyomi.*
-├── plugin-novel/         小说主插件（外部 .sasap）：完整 Legado 引擎 + 内置阅读器
 ├── plugin-video-zero/    影视主插件（CatVod / hipy，依赖内置 Python 运行时服务）
 ├── plugin-test-filter/   示例子插件（APK 形态的 DEX 插件）
+├── plugin-test-host/     示例主插件（DEX HOST 热插拔 + 自定义 Dock）
+├── plugin-comic/ plugin-novel/ 已迁至独立仓库 TruE-aL/DockBox-plugins（主仓不再包含源码）
 ├── docs/PluginRepo.md    分仓库 / 插件市场方案
+├── docs/PluginUiBridge.md 插件主题快照桥接说明
 ├── docs/ManualVerification.md 真机人工验证清单
 ├── tools/sign-sasap      插件包 Ed25519 签名脚本
 ├── build-local.sh        Termux 原生构建脚本
@@ -309,6 +326,7 @@ DockBox/
 - ✅ 漫画阅读器迁入 `plugin-comic`：纵向 / 左翻 / 右翻、缩放、点击与音量键翻页、进度条、邻页预加载、章节切换
 - ✅ 小说插件完整 Legado 引擎（Rhino `@js`、JSONPath/XPath/正则、变量、Cookie、多页目录/正文）+ 内置阅读器，外置 `.sasap` 分发
 - ✅ 顶层 Dock 页整页横向跟手翻页（含边缘手势兜底模式）+ 插件 `HostDockProvider` 自定义整页 + `uiHint` 换肤
+- ✅ UI 重做：Compose 原生 Material 3 + 动态取色，交互范式参考 Venera-Next（顶栏下拉抽屉、600/1300dp 三态导航、折叠顶栏、全屏搜索态、封面双模式、平滑滚动条、Snackbar）；删除 `sasa-ui`，新增 `plugin-ui-bridge` 主题快照
 - ✅ UI 拆分与 ViewModel 单向数据流（原巨型文件全部 ≤ 500 行）
 - ✅ 插件原地升级（防降级 / 备份回滚 / 保留数据与源配置）
 - ✅ 安全 L0/L1：安装确认页、可选/强制 SHA-256 校验、zip 条目与体积上限

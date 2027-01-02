@@ -5,7 +5,6 @@ import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,8 +63,9 @@ internal fun WebLoginDialog(
     var completed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
-    fun showToast(message: String) {
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    val notice = com.sasa.box.ui.LocalUiNotice.current
+    fun showNotice(message: String) {
+        notice(message)
     }
 
     val finishLogin: (String) -> Unit = { url ->
@@ -95,13 +95,13 @@ internal fun WebLoginDialog(
                 }
                 busy = false
                 if (result == null) {
-                    showToast("该源不支持网页登录")
+                    showNotice("该源不支持网页登录")
                 } else if (result.isSuccess) {
                     completed = true
-                    showToast(result.getOrNull() ?: "登录成功")
+                    showNotice(result.getOrNull() ?: "登录成功")
                     onSuccess()
                 } else {
-                    showToast(
+                    showNotice(
                         "同步登录状态失败：${result.exceptionOrNull()?.message ?: "未知错误"}",
                     )
                 }

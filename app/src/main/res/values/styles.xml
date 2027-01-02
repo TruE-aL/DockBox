@@ -3,7 +3,7 @@
     <!--
       DockBox 主题。
       继承 NoActionBar，因为界面全部由 Compose 绘制；
-      颜色与字体统一由 Compose 侧的 SasaBoxTheme 提供。
+      颜色与字体统一由 Compose 侧的 DockBoxTheme 提供。
       style 名保持 Theme.SasaBox 是为了兼容 AndroidManifest 与插件 APK 的引用。
     -->
     <style name="Theme.SasaBox" parent="android:Theme.Material.Light.NoActionBar">

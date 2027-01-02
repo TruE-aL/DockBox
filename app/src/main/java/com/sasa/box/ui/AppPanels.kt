@@ -6,19 +6,28 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.sasa.box.BuildConfig
 import com.sasa.box.R
@@ -40,7 +50,6 @@ import com.sasa.box.backup.BackupImportMode
 import com.sasa.box.backup.BackupManager
 import com.sasa.box.diagnostics.Diagnostics
 import com.sasa.box.diagnostics.ExceptionFormatter
-import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.security.EncryptionHealth
 import com.sasa.box.network.CleartextAllowlist
@@ -50,6 +59,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String) {
     val networkRevision by CleartextAllowlist.revision.collectAsState()
@@ -64,6 +74,8 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
     var backupStatus by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<BackupArchive.ParsedBackup?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
+    var showGallery by remember { mutableStateOf(false) }
+    var customAccent by remember { mutableStateOf(UiSettings.customAccent) }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri ->
@@ -129,312 +141,341 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
             )
         }
     }
+
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp),
     ) {
         item {
-            HeroCard(
-                title = stringResource(R.string.general_title),
-                body = stringResource(R.string.general_body),
-                count = manifests.size,
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.general_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.general_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        item { SettingsSectionHeader(stringResource(R.string.appearance_section)) }
+        item {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.theme_seed_title)) },
+                supportingContent = { Text(stringResource(R.string.theme_seed_sub)) },
             )
         }
-        item { SectionTitle(stringResource(R.string.appearance_section)) }
         item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ),
+            val themeOptions = listOf(
+                UiSettings.THEME_WALLPAPER to stringResource(R.string.theme_seed_system),
+                UiSettings.THEME_CUSTOM to stringResource(R.string.theme_seed_custom),
+            )
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             ) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    SettingSwitch(
-                        title = stringResource(R.string.dynamic_color_title),
-                        subtitle = stringResource(R.string.dynamic_color_sub),
-                        checked = UiSettings.dynamicColor,
-                        onCheckedChange = UiSettings::updateDynamicColor,
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingSwitch(
-                        title = stringResource(R.string.pure_black_title),
-                        subtitle = stringResource(R.string.pure_black_sub),
-                        checked = UiSettings.pureBlack,
-                        onCheckedChange = UiSettings::updatePureBlack,
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SettingSwitch(
-                        title = stringResource(R.string.edge_swipe_title),
-                        subtitle = stringResource(R.string.edge_swipe_sub),
-                        checked = UiSettings.edgeOnlyPageSwipe,
-                        onCheckedChange = UiSettings::updateEdgeOnlyPageSwipe,
-                    )
+                themeOptions.forEachIndexed { index, (key, label) ->
+                    SegmentedButton(
+                        selected = UiSettings.themeSource == key,
+                        onClick = { UiSettings.updateThemeSource(key) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = themeOptions.size),
+                    ) { Text(label) }
                 }
             }
         }
-        item { SectionTitle(stringResource(R.string.http_whitelist_title)) }
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.http_whitelist_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (bridgeError != null) {
-                        Text(
-                            text = stringResource(R.string.http_bridge_failed, bridgeError.orEmpty()),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    } else if (bridgeInstalled) {
-                        Text(
-                            text = stringResource(R.string.http_bridge_active),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    if (pendingHosts.isEmpty() && allowedHosts.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.http_no_domains),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (pendingHosts.isNotEmpty()) {
-                        Text(stringResource(R.string.http_pending), style = MaterialTheme.typography.labelMedium)
-                        pendingHosts.forEach { host ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = host,
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(onClick = { CleartextAllowlist.approve(host) }) {
-                                    Text(stringResource(R.string.http_allow))
-                                }
-                                TextButton(onClick = { CleartextAllowlist.deny(host) }) {
-                                    Text(stringResource(R.string.http_deny))
-                                }
-                            }
-                        }
-                    }
-                    if (allowedHosts.isNotEmpty()) {
-                        Text(stringResource(R.string.http_allowed), style = MaterialTheme.typography.labelMedium)
-                        allowedHosts.forEach { host ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = host,
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(onClick = { CleartextAllowlist.revoke(host) }) {
-                                    Text(stringResource(R.string.http_remove))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        item { SectionTitle(stringResource(R.string.encryption_title)) }
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (encryptionIssues.isEmpty()) {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    } else {
-                        MaterialTheme.colorScheme.errorContainer
+        if (UiSettings.themeSource == UiSettings.THEME_CUSTOM) {
+            item {
+                OutlinedTextField(
+                    value = customAccent,
+                    onValueChange = {
+                        customAccent = it
+                        if (it.removePrefix("#").length == 6) UiSettings.updateCustomAccent(it)
                     },
-                ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    label = { Text(stringResource(R.string.theme_custom_accent_title)) },
+                    placeholder = { Text(stringResource(R.string.theme_custom_accent_sub)) },
+                    singleLine = true,
+                )
+            }
+        }
+        item {
+            ListItem(headlineContent = { Text(stringResource(R.string.library_layout_title)) })
+        }
+        item {
+            val layoutOptions = listOf(
+                "comfortable" to stringResource(R.string.library_layout_comfortable),
+                "gallery" to stringResource(R.string.library_layout_gallery),
+                "list" to stringResource(R.string.library_layout_list),
+            )
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (encryptionIssues.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.encryption_ok),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(R.string.encryption_failed_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                        encryptionIssues.forEach { issue ->
+                layoutOptions.forEachIndexed { index, (key, label) ->
+                    SegmentedButton(
+                        selected = UiSettings.libraryLayout == key ||
+                            (key == "gallery" && UiSettings.libraryLayout == "compact"),
+                        onClick = { UiSettings.updateLibraryLayout(key) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = layoutOptions.size),
+                    ) { Text(label) }
+                }
+            }
+        }
+        item {
+            SettingSwitch(
+                stringResource(R.string.pure_black_title),
+                stringResource(R.string.pure_black_sub),
+                UiSettings.pureBlack,
+                UiSettings::updatePureBlack,
+            )
+        }
+        if (BuildConfig.DEBUG) {
+            item {
+                SettingSwitch(
+                    stringResource(R.string.design_gallery_title),
+                    stringResource(R.string.design_gallery_sub),
+                    showGallery,
+                ) { showGallery = it }
+            }
+        }
+        item {
+            SettingSwitch(
+                stringResource(R.string.edge_swipe_title),
+                stringResource(R.string.edge_swipe_sub),
+                UiSettings.edgeOnlyPageSwipe,
+                UiSettings::updateEdgeOnlyPageSwipe,
+            )
+        }
+
+        item { SettingsSectionHeader(stringResource(R.string.http_whitelist_title)) }
+        item {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    stringResource(R.string.http_whitelist_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (bridgeError != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(end = 8.dp))
                             Text(
-                                text = "${issue.fileName}：${issue.reason}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                stringResource(R.string.http_bridge_failed, bridgeError.orEmpty()),
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f),
                             )
                         }
-                        TextButton(onClick = { EncryptionHealth.retryAll() }) {
-                            Text(stringResource(R.string.encryption_retry))
-                        }
+                    }
+                } else if (bridgeInstalled) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                        Text(
+                            stringResource(R.string.http_bridge_active),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
                     }
                 }
-            }
-        }
-        item { SectionTitle(stringResource(R.string.backup_title)) }
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (pendingHosts.isEmpty() && allowedHosts.isEmpty()) {
                     Text(
-                        text = stringResource(R.string.backup_desc),
+                        stringResource(R.string.http_no_domains),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(
-                            onClick = {
-                                val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-                                exportLauncher.launch("dockbox-backup-$stamp.dockbox-backup")
-                            },
-                            enabled = !backupBusy,
-                        ) { Text(stringResource(R.string.backup_export)) }
-                        Button(
-                            onClick = { importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
-                            enabled = !backupBusy,
-                        ) { Text(stringResource(R.string.backup_import)) }
-                        if (backupBusy) {
-                            Text(stringResource(R.string.backup_processing), style = MaterialTheme.typography.labelSmall)
-                        }
+                }
+                if (pendingHosts.isNotEmpty()) {
+                    Text(stringResource(R.string.http_pending), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+                    pendingHosts.forEach { host ->
+                        HostRow(
+                            host = host,
+                            actionLabel = stringResource(R.string.http_allow),
+                            onAction = { CleartextAllowlist.approve(host) },
+                            secondLabel = stringResource(R.string.http_deny),
+                            onSecond = { CleartextAllowlist.deny(host) },
+                        )
                     }
-                    backupStatus?.let { status ->
-                        Text(
-                            text = status,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                }
+                if (allowedHosts.isNotEmpty()) {
+                    Text(stringResource(R.string.http_allowed), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
+                    allowedHosts.forEach { host ->
+                        HostRow(
+                            host = host,
+                            actionLabel = stringResource(R.string.http_remove),
+                            onAction = { CleartextAllowlist.revoke(host) },
                         )
                     }
                 }
             }
         }
-        item { SectionTitle(stringResource(R.string.diag_title)) }
+
+        item { SettingsSectionHeader(stringResource(R.string.encryption_title)) }
         item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ),
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (encryptionIssues.isEmpty()) {
                     Text(
-                        text = stringResource(R.string.diag_desc),
+                        stringResource(R.string.encryption_ok),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Button(onClick = { showDiagnostics = true }) {
-                        Text(stringResource(R.string.diag_open))
+                } else {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(end = 8.dp))
+                            Text(
+                                stringResource(R.string.encryption_failed_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    encryptionIssues.forEach { issue ->
+                        Text(
+                            "${issue.fileName}：${issue.reason}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = { EncryptionHealth.retryAll() },
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    ) { Text(stringResource(R.string.encryption_retry)) }
+                }
+            }
+        }
+
+        item { SettingsSectionHeader(stringResource(R.string.backup_title)) }
+        item {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    stringResource(R.string.backup_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = {
+                            val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                            exportLauncher.launch("dockbox-backup-$stamp.dockbox-backup")
+                        },
+                        enabled = !backupBusy,
+                    ) { Text(stringResource(R.string.backup_export)) }
+                    OutlinedButton(
+                        onClick = {
+                            importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                        },
+                        enabled = !backupBusy,
+                    ) { Text(stringResource(R.string.backup_import)) }
+                    if (backupBusy) {
+                        Text(stringResource(R.string.backup_processing), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            }
-        }
-        item { SectionTitle(stringResource(R.string.about_title)) }
-        item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MetaRow("DockBox", "v${BuildConfig.VERSION_NAME}")
-                    MetaRow(stringResource(R.string.about_kernel), kernelVersion)
-                    MetaRow(
-                        stringResource(R.string.about_plugins),
-                        stringResource(R.string.about_plugins_count, manifests.size),
+                backupStatus?.let { status ->
+                    Text(
+                        status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    MetaRow(stringResource(R.string.about_package), BuildConfig.APPLICATION_ID)
                 }
             }
         }
-        item { HintCard(stringResource(R.string.general_hint)) }
+
+        item {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.diag_title)) },
+                supportingContent = { Text(stringResource(R.string.diag_desc)) },
+                trailingContent = {
+                    TextButton(onClick = { showDiagnostics = true }) {
+                        Text(stringResource(R.string.diag_open))
+                    }
+                },
+            )
+        }
+
+        item { SettingsSectionHeader(stringResource(R.string.about_title)) }
+        item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                MetaRow(stringResource(R.string.about_version), "v${BuildConfig.VERSION_NAME}")
+                HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                MetaRow(stringResource(R.string.about_kernel), kernelVersion)
+                HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                MetaRow(stringResource(R.string.about_plugins), stringResource(R.string.about_plugins_count, manifests.size))
+                HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                MetaRow(stringResource(R.string.about_package), BuildConfig.APPLICATION_ID)
+            }
+        }
+        item {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
+                    Text(
+                        stringResource(R.string.general_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
     }
 
     if (showDiagnostics) {
         DiagnosticsDialog(onDismiss = { showDiagnostics = false })
     }
+    if (showGallery && BuildConfig.DEBUG) {
+        DebugM3GalleryDialog(onDismiss = { showGallery = false })
+    }
 
     pendingImport?.let { parsed ->
-        AlertDialog(
-            onDismissRequest = { if (!backupBusy) pendingImport = null },
-            title = { Text(stringResource(R.string.backup_dialog_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BackupManager.previewLines(context, parsed.bundle).forEach { line ->
-                        Text(line, style = MaterialTheme.typography.bodySmall)
-                    }
-                    Text(
-                        text = stringResource(R.string.backup_preview_confirm_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(enabled = !backupBusy, onClick = { applyImport(parsed, BackupImportMode.MERGE) }) {
-                        Text(stringResource(R.string.backup_merge))
-                    }
-                    TextButton(enabled = !backupBusy, onClick = { applyImport(parsed, BackupImportMode.OVERWRITE) }) {
-                        Text(stringResource(R.string.backup_overwrite))
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(enabled = !backupBusy, onClick = { pendingImport = null }) {
-                    Text(stringResource(R.string.backup_cancel))
-                }
-            },
+        BackupImportDialog(
+            parsed = parsed,
+            busy = backupBusy,
+            context = context,
+            onDismiss = { if (!backupBusy) pendingImport = null },
+            onApply = { p, mode -> applyImport(p, mode) },
         )
-    }
-}
-
-@Composable
-internal fun SettingSwitch(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

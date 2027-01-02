@@ -2,86 +2,57 @@ package com.sasa.box.ui.content
 
 import com.sasa.box.diagnostics.Diagnostics
 import com.sasa.box.diagnostics.ExceptionFormatter
-import android.graphics.BitmapFactory
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.media3.common.MediaItem as ExoMediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.Player
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.hls.HlsMediaSource
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.PlayerView
 import com.sasa.box.kernel.model.Chapter
 import com.sasa.box.kernel.model.ContentPayload
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.plugin.HostContentViewCallbacks
 import com.sasa.box.kernel.plugin.HostContentViewProvider
 import com.sasa.box.kernel.plugin.HostContentViewRequest
+import com.sasa.box.kernel.plugin.HostDockViewLifecycle
 import com.sasa.box.kernel.source.ContentSource
+import com.sasa.box.R
+import com.sasa.box.ui.common.DockBoxCover
+import com.sasa.box.ui.common.ErrorState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
 
 /**
  * 通用内容消费层：把内核的 [ContentPayload] 渲染成可阅读 / 可播放的界面。
@@ -95,70 +66,28 @@ import java.util.concurrent.TimeUnit
  * 网络请求统一放到 IO 线程，避免某些源的阻塞式实现触发主线程网络异常。
  */
 
-private val imageClient: OkHttpClient by lazy {
-    OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
-}
-
 internal sealed interface BitmapState {
     data object Loading : BitmapState
-    data class Ready(val bitmap: ImageBitmap) : BitmapState
+    data class Ready(val bitmap: androidx.compose.ui.graphics.ImageBitmap) : BitmapState
     data object Failed : BitmapState
 }
 
-internal suspend fun loadBitmap(url: String, headers: Map<String, String>): ImageBitmap {
-    val builder = Request.Builder().url(url)
-    headers.forEach { (key, value) ->
-        if (key.isNotBlank()) builder.header(key, value)
-    }
-    imageClient.newCall(builder.build()).execute().use { response ->
-        if (!response.isSuccessful) error("HTTP ${response.code}")
-        val bytes = response.body.bytes()
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-            ?: error("图片解码失败")
-    }
-}
-
-/** 列表 / 详情里的封面图。 */
+/** 列表 / 详情里的封面图：委托共享封面加载器（保留请求头、内存缓存、占位/失败态）。 */
 @Composable
 fun CoverImage(
     url: String,
     modifier: Modifier = Modifier,
     headers: Map<String, String> = emptyMap(),
 ) {
-    var state by remember(url, headers) { mutableStateOf<BitmapState>(BitmapState.Loading) }
-    LaunchedEffect(url, headers) {
-        state = BitmapState.Loading
-        state = try {
-            BitmapState.Ready(withContext(Dispatchers.IO) { loadBitmap(url, headers) })
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            BitmapState.Failed
-        }
-    }
-    when (val current = state) {
-        BitmapState.Loading -> Box(modifier, contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        }
-        BitmapState.Failed -> Box(modifier, contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.Default.MenuBook,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        is BitmapState.Ready -> Image(
-            bitmap = current.bitmap,
-            contentDescription = null,
-            modifier = modifier,
-            contentScale = ContentScale.Crop,
-        )
-    }
+    DockBoxCover(
+        modifier = modifier,
+        url = url,
+        headers = headers,
+        contentDescription = null,
+    )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContentViewerDialog(
     source: ContentSource,
@@ -265,82 +194,109 @@ fun ContentViewerDialog(
             if (pluginView != null) {
                 AndroidView(
                     factory = { pluginView },
+                    onRelease = { view ->
+                        runCatching { (view as? HostDockViewLifecycle)?.onRelease() }
+                            .onFailure { error ->
+                                Diagnostics.warn(
+                                    "reader",
+                                    "plugin-content-release",
+                                    "自定义阅读视图释放失败 source=${source.id}：${error.message ?: error.javaClass.simpleName}",
+                                    error,
+                                    pluginId = source.id,
+                                )
+                            }
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
                 Column(Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "返回")
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        chapter?.let {
-                            Text(
-                                text = it.title,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                    TopAppBar(
+                        navigationIcon = {
+                            IconButton(onClick = onDismiss) {
+                                Icon(
+                                    imageVector = Icons.Default.ArrowBack,
+                                    contentDescription = "返回",
+                                    tint = LocalContentColor.current,
+                                )
+                            }
+                        },
+                        title = {
+                            Column {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                chapter?.let {
+                                    Text(
+                                        text = it.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            if (chapters.size > 1) {
+                                IconButton(
+                                    onClick = { index -= 1 },
+                                    enabled = index > 0,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowLeft,
+                                        contentDescription = "上一章",
+                                        tint = LocalContentColor.current,
+                                    )
+                                }
+                                Text(
+                                    text = "${index + 1}/${chapters.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                IconButton(
+                                    onClick = { index += 1 },
+                                    enabled = index < chapters.lastIndex,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowRight,
+                                        contentDescription = "下一章",
+                                        tint = LocalContentColor.current,
+                                    )
+                                }
+                            }
+                        },
+                    )
+                    HorizontalDivider()
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .navigationBarsPadding(),
+                    ) {
+                        when {
+                            loading -> Box(
+                                Modifier.fillMaxSize().padding(16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator()
+                            }
+                            error != null -> ErrorState(
+                                message = error.orEmpty(),
+                                title = stringResource(R.string.ui_load_failed),
+                                retryLabel = stringResource(R.string.ui_retry),
+                                onRetry = { reload += 1 },
+                                modifier = Modifier.align(Alignment.Center),
                             )
+                            else -> PayloadView(payload ?: ContentPayload.Empty)
                         }
                     }
-                    if (chapters.size > 1) {
-                        IconButton(onClick = { index -= 1 }, enabled = index > 0) {
-                            Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "上一章")
-                        }
-                        Text(
-                            text = "${index + 1}/${chapters.size}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        IconButton(
-                            onClick = { index += 1 },
-                            enabled = index < chapters.lastIndex,
-                        ) {
-                            Icon(Icons.Default.KeyboardArrowRight, contentDescription = "下一章")
-                        }
-                    }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .navigationBarsPadding(),
-                ) {
-                    when {
-                        loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                        error != null -> Column(
-                            modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text("加载失败", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = error.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                            Button(onClick = { reload += 1 }) { Text("重试") }
-                        }
-                        else -> PayloadView(payload ?: ContentPayload.Empty)
-                    }
-                }
                 }
             }
         }
     }
 }
-

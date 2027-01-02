@@ -113,6 +113,9 @@ object BackupManager {
                         edgeOnlyPageSwipe = UiSettings.edgeOnlyPageSwipe,
                         sidebarOrder = uiPrefs.getString("sidebar_order", null),
                         cleartextAllowedHosts = CleartextAllowlist.allowedHosts().sorted(),
+                        themeSource = UiSettings.themeSource,
+                        customAccent = UiSettings.customAccent,
+                        libraryLayout = UiSettings.libraryLayout,
                     ),
                     trust = trust,
                 )
@@ -192,6 +195,9 @@ object BackupManager {
             val existingDynamicColor = UiSettings.dynamicColor
             val existingPureBlack = UiSettings.pureBlack
             val existingEdgeSwipe = UiSettings.edgeOnlyPageSwipe
+            val existingThemeSource = UiSettings.themeSource
+            val existingCustomAccent = UiSettings.customAccent
+            val existingLibraryLayout = UiSettings.libraryLayout
             val uiPrefs = context.getSharedPreferences("dockbox_ui", Context.MODE_PRIVATE)
             val existingSidebarOrder = uiPrefs.getString("sidebar_order", null)
             val existingCleartextHosts = CleartextAllowlist.allowedHosts()
@@ -258,9 +264,14 @@ object BackupManager {
 
                 MarketSettings.setIndexUrls(context, bundle.settings.marketIndexUrls)
                 UiSettings.applyBackup(
-                    dynamicColor = bundle.settings.dynamicColor,
+                    // 忽略旧备份里的 dynamicColor，主题只由 themeSource 决定
+                    dynamicColor = existingDynamicColor,
                     pureBlack = bundle.settings.pureBlack,
                     edgeOnlyPageSwipe = bundle.settings.edgeOnlyPageSwipe,
+                    // 旧备份缺字段时尊重当前安装的现有值；旧种子/density 由 UiSettings 归一化或忽略
+                    themeSource = bundle.settings.themeSource ?: existingThemeSource,
+                    customAccent = bundle.settings.customAccent ?: existingCustomAccent,
+                    libraryLayout = bundle.settings.libraryLayout ?: existingLibraryLayout,
                 )
                 val order = bundle.settings.sidebarOrder
                 uiPrefs.edit().apply {
@@ -326,7 +337,14 @@ object BackupManager {
                         existingTrust.forEach { (id, key) -> putString(KEY_TRUST_PREFIX + id, key) }
                     }.commit()
                     MarketSettings.setIndexUrls(context, existingMarketIndexes)
-                    UiSettings.applyBackup(existingDynamicColor, existingPureBlack, existingEdgeSwipe)
+                    UiSettings.applyBackup(
+                        existingDynamicColor,
+                        existingPureBlack,
+                        existingEdgeSwipe,
+                        existingThemeSource,
+                        existingCustomAccent,
+                        existingLibraryLayout,
+                    )
                     uiPrefs.edit().apply {
                         if (existingSidebarOrder.isNullOrBlank()) remove("sidebar_order")
                         else putString("sidebar_order", existingSidebarOrder)

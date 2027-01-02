@@ -1,0 +1,3 @@
+-keep public class com.sasa.box.ui.bridge.** { public *; }
+-keep class com.sasa.box.ui.bridge.PluginThemeSnapshot { *; }
+-keep class com.sasa.box.ui.bridge.DockBoxPluginThemes { *; }

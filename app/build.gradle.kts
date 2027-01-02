@@ -7,7 +7,7 @@ plugins {
 }
 
 val appVersionName: String = providers.gradleProperty("appVersionName").orNull
-    ?.takeIf { it.isNotBlank() } ?: "0.2.2"
+    ?.takeIf { it.isNotBlank() } ?: "0.3.0"
 
 /**
  * 单调递增的 versionCode：major*1_000_000 + minor*10_000 + patch*100。
@@ -92,6 +92,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            testProguardFiles("test-proguard-rules.pro")
         }
     }
 
@@ -108,6 +109,12 @@ android {
     lint {
         checkReleaseBuilds = false
         abortOnError = false
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
     }
 }
 
@@ -127,6 +134,7 @@ androidComponents {
 
 dependencies {
     implementation(project(":sasa-kernel"))
+    implementation(project(":plugin-ui-bridge"))
     // Python 运行时服务契约（AIDL + 接口），实际运行时在独立侧载 APK 中
     implementation(project(":runtime-python-api"))
     implementation(project(":plugin-video-zero"))
@@ -174,14 +182,54 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     implementation(libs.androidx.compose.ui.tooling.preview)
 
     // JVM 单测：市场索引解析 / 过滤 / 依赖闭包 / HTTP 缓存与下载校验
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.robolectric.nativeruntime)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
     androidTestImplementation(libs.junit)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)
+}
+
+// Robolectric 离线运行：预取 SDK 34 的 android-all-instrumented，避免测试时访问 Maven Central。
+val robolectricDeps by configurations.creating
+dependencies {
+    robolectricDeps("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    robolectricDeps(libs.robolectric.nativeruntime)
+}
+
+val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
+val copyRobolectricDeps = tasks.register<Copy>("copyRobolectricDeps") {
+    from(robolectricDeps)
+    into(robolectricDepsDir)
+}
+
+val screenshotsBaselineDir = layout.projectDirectory.dir("src/test/resources/screenshots")
+val screenshotsOutputDir = layout.buildDirectory.dir("outputs/screenshots")
+
+tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectricDeps)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricDepsDir.get().asFile.absolutePath)
+    systemProperty("screenshots.baselineDir", screenshotsBaselineDir.asFile.absolutePath)
+    systemProperty("screenshots.outputDir", screenshotsOutputDir.get().asFile.absolutePath)
+    systemProperty(
+        "screenshots.record",
+        providers.gradleProperty("screenshots.record").orNull ?: "false",
+    )
 }
 
 // ────────────────────────────────────────────────────────────────

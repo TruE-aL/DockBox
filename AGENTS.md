@@ -25,6 +25,28 @@
 
 ---
 
+### UI 设计系统（Compose 原生 Material 3 + Venera 交互范式）
+
+- 宿主全部界面使用 **Compose 原生 Material 3**（`MaterialTheme` + `dynamicLightColorScheme/dynamicDarkColorScheme`；自定义色用 materialkolor `TonalSpot`），
+  交互范式参考 **Venera-Next（GPL-3.0）**（只借鉴交互与布局，不复制 Dart）。
+- **禁止自建视觉令牌体系**：不新增 `Calm*`/自定义色板/形状/密度令牌；颜色只能取自 `MaterialTheme.colorScheme`，
+  页面外禁止 `Color(0x...)` 字面量（`tools/check-ui-colors.sh` 门禁）。`sasa-ui` 模块已整体删除。
+- 主题源只有两项：`wallpaper`（跟随壁纸，Android 12+ 动态取色，低版本 M3 默认方案）与 `custom`（自定义颜色，materialkolor 派生）；
+  旧六种子值在 `sanitizeThemeSource` 统一迁移为 `wallpaper`；`UiSettings` 保存 `themeSource` / `customAccent` / `libraryLayout` /
+  `pureBlack` / `edgeOnlyPageSwipe`（无 density；旧备份中的 density 忽略，旧 themeSource/libraryLayout 可恢复）。
+- 导航：手机（<600dp）底部 `NavigationBar` + 顶栏下拉/☰ 打开的 `TopPullDrawer`（最高抽屉入口，仅顶栏区域下拉触发，纵向/横向 >1.5 且 >48dp）；
+  600–1300dp 左侧收起 `NavigationRail`；≥1300dp 左侧扩展导航；宽屏点击切页不翻页；☰ 在宽屏隐藏。
+  `HorizontalPager` 参数（`beyondViewportPageCount=1`、`pageSpacing=56dp`、`PagerSnapDistance.atMost(1)`、`snapPositionalThreshold=0.12f`）
+  与 `edgeOnlyPageSwipe` 只影响手机形态，不得改动。
+- 组件行为约定：顶栏滚动折叠用 `LargeTopAppBar` + `exitUntilCollapsedScrollBehavior`；HOST 四子 Tab 在顶部 `ScrollableTabRow`；
+  搜索用 `DockSearchBar` 全屏搜索态（返回键先收起搜索态）；书架/历史/发现封面统一 `DockBoxCover` + 详情/画廊双模式
+  （`libraryLayout = comfortable | gallery | list`，`compact` 仅作历史兼容）；长列表右侧 `DockScrollbar`（只消费纵向拖拽）；
+  操作反馈统一 Snackbar（`LocalUiNotice`），危险确认用 `AlertDialog`，禁止 Toast。
+- 插件主题读取走 `plugin-ui-bridge` 的不可变 `PluginThemeSnapshot`（从 `MaterialTheme.colorScheme` 派生，零 Compose 依赖），
+  详见 `docs/PluginUiBridge.md`；宿主 `DockBoxTheme` 在 `SideEffect` 更新快照，不改内核契约。
+- 页面文件 ≤500 行：市场拆为 `MarketPanel` / `MarketEntrySection` / `MarketDialogs`，诊断拆为 `DiagnosticsUi` / `DiagnosticsEntryCard`；
+  聚合拆为 `AggregatePanel` / `AggregateSections` / `AggregateSearch` / `AggregateComponents`。
+
 ## 1. 目录地图
 
 ```
@@ -532,7 +554,7 @@ CatVod 解析要点：`vod_play_from` / `vod_play_url` 用 `$$$` 分隔线路、
 | `plugin-test-filter`（APK 形态） | ✅ 产出，真机装载成功并挂载到 `host.comic/content.filter` |
 | 真机 DEX 插件链路 | ✅ Android 15 / SDK 35 上验证通过，详见下方 |
 | 清空 AVBox 业务代码 | ✅ 499 个 Kotlin 文件已删，备份在 `backup-avbox-full` |
-| UI 骨架 | ✅ 底部导航由已装 HOST 动态生成；宽屏 NavigationRail，手机 NavigationBar |
+| UI 骨架 | ✅ Compose 原生 Material 3 + Venera 交互：手机底栏 + 顶栏下拉抽屉，600/1300dp 三态自适应导航，折叠顶栏，全屏搜索态，封面双模式，平滑滚动条，Snackbar |
 | 分仓库准备 | ✅ 内核可发 GitHub Packages，见 `docs/PluginRepo.md` |
 | 自动发 Release | ✅ tag `nightly`，已验证 |
 | ARM 本地构建 | ✅ `build-local.sh`，4m10s |
@@ -612,14 +634,29 @@ Android 15 / SDK 35 真机冷启动无闪退，日志确认完整链路：
 
 ### UI / 安全 / 升级 / 消费闭环改造（2027-01-01，main@d86454b）
 
-- 顶层导航已从 `VerticalPager(userScrollEnabled=false)` + 顶栏下拉/底栏上滑，改为 **`HorizontalPager` 整页横向跟手翻页**（`beyondViewportPageCount=1`、页间距 56dp、松手吸附 `PagerSnapDistance.atMost(1)`）；抽屉仅第一页启用边缘手势；`UiSettings.edgeOnlyPageSwipe` 为「仅左右边缘 24dp 切页」兜底模式。
-- `SasaBoxApp` 使用 `AppViewModel` + `AppUiState` 单向数据流；文件拆分（全部 ≤ 500 行）：`ui/AppDestinations.kt`、`Sidebar.kt`、`AppPanels.kt`、`PluginDashboard.kt`、`HostModule.kt`、`AppComponents.kt`、`AppDialogs.kt`、`AggregatePanel.kt`、`content/HostCommon.kt`、`HostDiscoverTab.kt`、`HostSearchTab.kt`、`HostSourcesTab.kt`、`HostDetail.kt`、`SourceImportDialogs.kt`、`SourceSettingsSections.kt`、`SourceWebLoginDialog.kt`、`ContentViewerPayloads.kt`（原 `HostContent.kt` 已删除）。
+- 顶层导航已从 `VerticalPager(userScrollEnabled=false)` + 顶栏下拉/底栏上滑，改为 **`HorizontalPager` 整页横向跟手翻页**（`beyondViewportPageCount=1`、页间距 56dp、松手吸附 `PagerSnapDistance.atMost(1)`、`snapPositionalThreshold=0.12f`）；`UiSettings.edgeOnlyPageSwipe` 为「仅左右边缘 24dp 切页」兜底模式（仅手机形态）。Phase B 起手机形态移除了侧边 `ModalNavigationDrawer`，改为顶栏下拉抽屉 `TopPullDrawer`（版本号移入「关于」）。
+- `SasaBoxApp` 使用 `AppViewModel` + `AppUiState` 单向数据流；文件拆分：`ui/AppDestinations.kt`、`AppPanels.kt`、`PluginDashboard.kt`、`HostModule.kt`、`AppComponents.kt`、`AppDialogs.kt`、`AggregatePanel.kt`、`content/HostCommon.kt`、`HostDiscoverTab.kt`、`HostSearchTab.kt`、`HostSourcesTab.kt`、`HostDetail.kt`、`SourceImportDialogs.kt`、`SourceSettingsSections.kt`、`SourceWebLoginDialog.kt`、`ContentViewerPayloads.kt`（原 `HostContent.kt` 已删除；Phase B 新增 `TopPullDrawer.kt`、`AdaptiveNavigation.kt`、`DockChrome.kt`、`DockSearchBar.kt`、`DockScrollbar.kt`、`UiNotice.kt`、`AggregateSections.kt`，原 `Sidebar.kt` 已删除）。
 - 新内核契约：`HostDockProvider.createDockView()` 整页自定义 Dock；`HostContentViewCallbacks.onProgress()` 上报进度；`PluginManifest.uiHint`（可选，不升 apiVersion）。`plugin-test-host` 已实现 `HostDockProvider` 示例。
 - 插件数据目录与代码目录分离：`filesDir/plugin-data/<id>`（`AndroidPluginContext.pluginDataDir`，旧布局自动迁移非代码文件）。
 - 插件原地升级：`PluginBootstrap.preparePackage` + `importPreparedPackage`；`PluginInstaller.inspect/backup/restoreBackup`；版本比较防降级、失败回滚旧版并保留数据/源配置；`DexPluginLoader.scan` 跳过 `.staging-*`/`.backup-*` 隐藏目录。
 - 安全 L0/L1：导入前确认页（id/名称/版本/作者/来源/SHA-256 可选校验/风险提示）；`PluginInstaller` 限制包大小 256MB、条目 512、单文件 64MB、总解压 128MB；`importPreparedPackage(requireSha256=true)` 供市场渠道强制校验。
 - 消费闭环：`LibraryStore`（SQLite，三表：`shelf_items` / `history_entries` / `progress_entries`）；`AggregatePanel` 提供聚合搜索（单源失败局部错误）+ 继续阅读 + 书架 + 历史；`ContentDetailDialog` 支持加入/移出书架与 `initialChapterId` 续读；`plugin-comic` 阅读器已接入 `onProgress`。
 - 真实源兼容清单见 `docs/SourceCompatibility.md`；`app/src/androidTest/.../DockBoxSmokeTest.kt` 提供 instrumented 冒烟（内核启动 + 书架/历史/进度落盘），CI 已通过 GitHub emulator runner（x86_64 API 35）实际运行 `:app:connectedDebugAndroidTest`（见 P1 落地说明）。
+
+### Material 3 + Venera 交互重做（2027-01-02，Phase A/B/C）
+
+- 整体删除 `sasa-ui`（Calm 令牌/44 个组件/debug 画廊/Breeze 与 Mihon 许可证），主题回到 `MaterialTheme` + 动态取色/materialkolor；
+  `CalmImageLoader` 迁为 `app/.../network/DockBoxImageLoader.kt`；`UiSettings` 去掉 density 与六种子，初始迁移旧备份字段；
+  `tools/check-ui-colors.sh` 只扫描 `app/src/main/java/com/sasa/box/ui`。
+- Phase B 新增 `TopPullDrawer`（手机顶栏下拉/☰、手势仲裁 1.5 倍 + 48dp、FlowRow 芯片、长按拖动 + 上下移兜底、打开禁用 Pager）、
+  `AdaptiveNavigation`（600/1300dp 三态）、`DockChrome`（LargeTopAppBar 折叠 + HOST 顶部 ScrollableTabRow）、`DockSearchBar`（全屏搜索态，
+  返回键先收起）、`DockScrollbar`（仅纵向拖拽，不抢横向翻页）、`UiNotice`（全局 Snackbar，无 Toast）；书架/发现封面统一
+  `DockBoxCover` + `detailed/gallery` 双模式（`libraryLayout` 增加 `gallery`），设置页改分组 ListItem，版本号移入「关于」。
+- UI 测试 7 旧 + 12 新（手势仲裁 5、导航三态 4、Tab 切换、搜索返回、封面双模式）；截图基线 8 屏 × 3 外观 × 手机/平板 = 48 张。
+- Phase C 新增 `:plugin-ui-bridge`（只含 `com.sasa.box.ui.bridge.PluginThemeSnapshot` / `DockBoxPluginThemes`，零 Compose 依赖，
+  `DockBoxTheme` 通过 `SideEffect` 写入 `MaterialTheme.colorScheme` 派生快照；文档 `docs/PluginUiBridge.md`）。
+- 性能对比 `ead2ab0`：Pager 参数/手势路径未变，新增逻辑仅顶栏 `pointerInput`、滚动条纵向拖拽与 `SideEffect` 快照写入；
+  真机冷启动与 `gfxinfo` 量化对比标注为人工观察（见 `docs/ManualVerification.md` §9）。
 
 ### 🔴 安全事项（最高优先级，仍未处理）
 
@@ -691,11 +728,13 @@ gh auth login
 | 文档 | 内容 |
 |---|---|
 | `docs/PluginRepo.md` | 分仓库方案：仓库结构、`market.json` 示例、CI 配置、7 步迁移清单 |
-| `docs/ManualVerification.md` | P1 真机人工验证清单（翻页/市场/签名/加密迁移/启停/明文白名单） |
+| `docs/PluginUiBridge.md` | 插件主题快照桥接（`plugin-ui-bridge`，Material 3 `ColorScheme` 派生） |
+| `docs/ManualVerification.md` | 真机人工验证清单（含 M3/Venera 宽屏导航、折叠顶栏、搜索态返回键、性能人工观察） |
+| `docs/SourceCompatibility.md` | 真实源兼容清单 |
 | `backup-avbox-full` 分支 | AVBox 完整代码（499 个 Kotlin 文件、jniLibs、Anime4K shader 等） |
 | `https://github.com/TruE-aL/DockBox/releases/tag/nightly` | 最新构建产物 |
 
-> `docs/PluginModel.md` 曾在清空 AVBox 时被误删，`docs/` 现在只剩 `PluginRepo.md`。
+> `docs/PluginModel.md` 曾在清空 AVBox 时被误删；`docs/` 现有文档以本表为准。
 
 ---
 

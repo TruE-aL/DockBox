@@ -13,6 +13,15 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
+        // 仅 Robolectric / Roborazzi 走 Google 的 Maven Central 镜像，规避仓库 429 限流。
+        maven {
+            name = "GoogleMavenCentralMirror"
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+            content {
+                includeGroup("org.robolectric")
+                includeGroup("io.github.takahirom.roborazzi")
+            }
+        }
         google()
         mavenCentral()
         maven("https://maven.aliyun.com/repository/public")
@@ -45,6 +54,9 @@ rootProject.name = "DockBox"
 
 // 内核：不含任何内容能力，可被多个前端复用
 include(":sasa-kernel")
+
+// 插件主题桥接：只含从 MaterialTheme.colorScheme 派生的不可变快照（零 Compose 依赖）
+include(":plugin-ui-bridge")
 
 // Python 运行时：轻量 API/AIDL 契约模块
 include(":runtime-python-api")

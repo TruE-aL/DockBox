@@ -9,16 +9,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -32,12 +29,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sasa.box.R
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
+import com.sasa.box.ui.common.EmptyState
+import com.sasa.box.ui.common.ErrorState
 import kotlin.math.abs
 
 @Composable
@@ -48,21 +49,14 @@ internal fun BootStatus(state: PluginBootstrap.State) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                CircularProgressIndicator()
-                Text("正在装载 DockBox 内核…")
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                Text("正在装载 DockBox 内核…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            is PluginBootstrap.State.Failed -> Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(36.dp))
-                Text("内核启动失败", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    state.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+            is PluginBootstrap.State.Failed -> ErrorState(
+                message = state.message,
+                title = stringResource(R.string.ui_kernel_start_failed),
+                retryLabel = stringResource(R.string.ui_retry),
+            )
             is PluginBootstrap.State.Ready -> Unit
         }
     }
@@ -70,7 +64,14 @@ internal fun BootStatus(state: PluginBootstrap.State) {
 
 @Composable
 internal fun SectionTitle(text: String) {
-    Text(text = text, style = MaterialTheme.typography.titleLarge)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
 
 @Composable
@@ -82,75 +83,81 @@ internal fun PluginCard(
     onUninstall: (() -> Unit)? = null,
     onManageSources: (() -> Unit)? = null,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val colors = MaterialTheme.colorScheme
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = manifest.name,
                     style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
                 PluginKindBadge(manifest.kind)
             }
-            Text(
-                text = manifest.id,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            MetaRow("版本", "v${manifest.version} · api ${manifest.apiVersion}")
-            MetaRow("关系", manifest.parentId?.let { "$it / ${manifest.extensionPointId ?: "?"}" } ?: "root")
-            MetaRow("引擎", manifest.engine)
-            if (manifest.extensionPoints.isNotEmpty()) {
-                MetaRow("扩展点", manifest.extensionPoints.joinToString { it.id })
-            }
-            manifest.description?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium)
-            }
-            warnings.forEach { warning ->
+            Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = warning,
+                    text = manifest.id,
+                    fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    color = colors.primary,
                 )
-            }
-            if (onEnabledChange != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (enabled) "已启用" else "已停用（源与扩展点隐藏）",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (enabled) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(checked = enabled, onCheckedChange = onEnabledChange)
+                HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                MetaRow("版本", "v${manifest.version} · api ${manifest.apiVersion}")
+                MetaRow("关系", manifest.parentId?.let { "$it / ${manifest.extensionPointId ?: "?"}" } ?: "root")
+                MetaRow("引擎", manifest.engine)
+                if (manifest.extensionPoints.isNotEmpty()) {
+                    MetaRow("扩展点", manifest.extensionPoints.joinToString { it.id })
                 }
-            }
-            if (onUninstall != null || onManageSources != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    if (onManageSources != null) {
-                        TextButton(onClick = onManageSources) { Text("源管理") }
+                manifest.description?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                warnings.forEach { warning ->
+                    Surface(shape = CircleShape, color = colors.errorContainer) {
+                        Text(
+                            text = warning,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onErrorContainer,
+                        )
                     }
-                    if (onUninstall != null) {
-                        TextButton(onClick = onUninstall) {
-                            Text("卸载", color = MaterialTheme.colorScheme.error)
+                }
+                if (onEnabledChange != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (enabled) "已启用" else "已停用（源与扩展点隐藏）",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (enabled) colors.onSurfaceVariant else colors.error,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(checked = enabled, onCheckedChange = onEnabledChange)
+                    }
+                }
+                if (onUninstall != null || onManageSources != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        if (onManageSources != null) {
+                            TextButton(onClick = onManageSources) { Text("源管理") }
+                        }
+                        if (onUninstall != null) {
+                            Button(
+                                onClick = onUninstall,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.error,
+                                    contentColor = colors.onError,
+                                ),
+                            ) { Text("卸载") }
                         }
                     }
                 }
@@ -161,19 +168,20 @@ internal fun PluginCard(
 
 @Composable
 internal fun PluginKindBadge(kind: PluginKind) {
+    val isHost = kind == PluginKind.HOST
     Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (kind == PluginKind.HOST) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.secondaryContainer
-        },
+        shape = CircleShape,
+        color = if (isHost) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
     ) {
         Text(
             text = kind.name,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            style = MaterialTheme.typography.labelMedium,
-            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isHost) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
         )
     }
 }
@@ -191,6 +199,7 @@ internal fun MetaRow(label: String, value: String) {
             text = value,
             style = MaterialTheme.typography.bodySmall,
             fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -202,43 +211,49 @@ internal fun HeroCard(
     count: Int,
     countLabel: String = "个插件",
 ) {
-    Card(
-        shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-        ),
-    ) {
-        Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(body, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = "$count $countLabel",
-                style = MaterialTheme.typography.labelMedium,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.primary,
-            )
+    val colors = MaterialTheme.colorScheme
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.onSurface,
+                    )
+                    Text(body, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(start = 12.dp),
+                ) {
+                    Text(
+                        text = "$count",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = countLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
 internal fun HintCard(text: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    EmptyState(title = text)
+}
+
+@Composable
+internal fun LoadingListSkeleton() {
+    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator()
     }
 }
 
@@ -255,6 +270,7 @@ internal fun parseAccentColor(hex: String?): Color? {
 
 /**
  * 兜底模式：仅屏幕左右边缘 ~24dp 起手才切换 Dock 页（类似系统手势切换 App）。
+ * 手势参数与 v0.2.2 完全一致，未改动。
  */
 @Composable
 internal fun EdgePageSwipeOverlay(

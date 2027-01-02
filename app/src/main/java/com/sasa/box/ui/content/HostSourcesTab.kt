@@ -1,8 +1,8 @@
 package com.sasa.box.ui.content
 
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,15 +13,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,6 +44,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.source.ContentSource
+import com.sasa.box.ui.LocalUiNotice
+import com.sasa.box.ui.common.EmptyState
 import kotlinx.coroutines.launch
 
 @Composable
@@ -54,6 +57,7 @@ fun HostSourcesTab(
     onOpenDiscover: () -> Unit,
 ) {
     val context = LocalContext.current
+    val notice = LocalUiNotice.current
     val sourceRevision by SourceRepository.revision.collectAsStateWithLifecycle()
     val sources = remember(kernel, contentType, revision, sourceRevision) {
         SourceRepository.sourcesOf(contentType)
@@ -103,7 +107,7 @@ fun HostSourcesTab(
                 val displayName = uri.lastPathSegment ?: "source.bin"
                 val outcome = SourceRepository.importFromUri(hostId, engine, uri, displayName)
                 importing = false
-                Toast.makeText(context, outcome.message, Toast.LENGTH_SHORT).show()
+                notice(outcome.message)
             }
         }
     }
@@ -126,19 +130,15 @@ fun HostSourcesTab(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ),
-                ) {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(16.dp).fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
                             text = "导入内容源",
                             style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.SemiBold,
                         )
                         if (factories.isEmpty()) {
@@ -165,17 +165,19 @@ fun HostSourcesTab(
                             }
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Column(Modifier.weight(1f)) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = label,
                                             style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             fontWeight = FontWeight.Medium,
                                         )
                                         Text(
@@ -188,13 +190,14 @@ fun HostSourcesTab(
                                         CircularProgressIndicator(
                                             Modifier.size(18.dp),
                                             strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary,
                                         )
                                     } else if (factory.engine == "mihon" ||
                                         factory.engine == "legado" ||
                                         factory.engine == "venera"
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            TextButton(onClick = { startImport(factory.engine) }) {
+                                            FilledTonalButton(onClick = { startImport(factory.engine) }) {
                                                 Text("文件")
                                             }
                                             TextButton(
@@ -224,7 +227,7 @@ fun HostSourcesTab(
                                             }
                                         }
                                     } else {
-                                        TextButton(onClick = { startImport(factory.engine) }) {
+                                        FilledTonalButton(onClick = { startImport(factory.engine) }) {
                                             Text("导入")
                                         }
                                     }
@@ -241,51 +244,76 @@ fun HostSourcesTab(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "已导入的源（${sources.size}）",
+                        text = "已导入的源",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
                     )
+                    Text(
+                        text = "${sources.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     if (sources.isNotEmpty()) {
-                        TextButton(onClick = onOpenDiscover) { Text("去发现") }
+                        TextButton(onClick = onOpenDiscover) {
+                            Text("去发现", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
 
             if (sources.isEmpty()) {
                 item {
-                    Text(
-                        text = "还没有导入内容源",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    EmptyState(
+                        title = "还没有导入内容源",
+                        description = "从上方选择文件、网络地址或官方仓库导入",
                     )
                 }
             } else {
                 items(sources, key = { it.id }) { source ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 Text(
                                     text = source.name,
                                     style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
-                                    text = "${source.meta.engine} · ${source.capabilities.size} 项能力",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                    ) {
+                                        Text(
+                                            text = source.meta.engine,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                    ) {
+                                        Text(
+                                            text = "${source.capabilities.size} 项能力",
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = source.id,
                                     style = MaterialTheme.typography.labelSmall,
@@ -296,19 +324,23 @@ fun HostSourcesTab(
                                 )
                             }
                             IconButton(onClick = { settingsSource = source }) {
-                                Icon(Icons.Default.Settings, contentDescription = "源设置与登录")
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = "源设置与登录",
+                                    tint = LocalContentColor.current,
+                                )
                             }
                             IconButton(
                                 onClick = {
                                     SourceRepository.remove(source.id)
-                                    Toast.makeText(
-                                        context,
-                                        "已移除 ${source.name}",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
+                                    notice("已移除 ${source.name}")
                                 },
                             ) {
-                                Icon(Icons.Default.Delete, contentDescription = "移除源")
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "移除源",
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
                             }
                         }
                     }
@@ -331,7 +363,7 @@ fun HostSourcesTab(
                 scope.launch {
                     val outcome = SourceRepository.importFromUrl(hostId, engine, url)
                     importing = false
-                    Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
+                    notice(outcome.message)
                 }
             },
         )
@@ -351,7 +383,7 @@ fun HostSourcesTab(
                 scope.launch {
                     val outcome = SourceRepository.importRaw(hostId, engine, raw)
                     importing = false
-                    Toast.makeText(context, outcome.message, Toast.LENGTH_SHORT).show()
+                    notice(outcome.message)
                 }
             },
         )
@@ -393,7 +425,7 @@ fun HostSourcesTab(
                 scope.launch {
                     val outcome = SourceRepository.importFromRepository(hostId, entry)
                     repoInstalling = null
-                    Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
+                    notice(outcome.message)
                 }
             },
             onClose = { repoOpen = false },

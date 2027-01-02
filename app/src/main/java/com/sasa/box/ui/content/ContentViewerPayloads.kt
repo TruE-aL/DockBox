@@ -1,39 +1,22 @@
 package com.sasa.box.ui.content
 
-import android.graphics.BitmapFactory
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,22 +26,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -67,19 +43,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
-import com.sasa.box.kernel.model.Chapter
 import com.sasa.box.kernel.model.ContentPayload
-import com.sasa.box.kernel.model.MediaItem
-import com.sasa.box.kernel.plugin.HostContentViewCallbacks
-import com.sasa.box.kernel.plugin.HostContentViewProvider
-import com.sasa.box.kernel.plugin.HostContentViewRequest
-import com.sasa.box.kernel.source.ContentSource
+import com.sasa.box.network.DockBoxImageLoader
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
 
 /**
  * 通用内容消费层：把内核的 [ContentPayload] 渲染成可阅读 / 可播放的界面。
@@ -152,7 +118,7 @@ private fun ComicPageImage(url: String, headers: Map<String, String>) {
     LaunchedEffect(url, headers, attempt) {
         state = BitmapState.Loading
         state = try {
-            BitmapState.Ready(withContext(Dispatchers.IO) { loadBitmap(url, headers) })
+            BitmapState.Ready(DockBoxImageLoader.load(url, headers))
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -194,7 +160,7 @@ private fun TextViewer(payload: ContentPayload.Text) {
         key(payload.content, dark) {
             AndroidView(
                 factory = { context ->
-                    WebView(context).apply {
+                    android.webkit.WebView(context).apply {
                         settings.javaScriptEnabled = false
                         settings.loadWithOverviewMode = true
                         settings.useWideViewPort = true
@@ -277,7 +243,7 @@ private fun VideoPlayer(url: String, headers: Map<String, String>) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(MaterialTheme.colorScheme.background),
     ) {
         AndroidView(
             factory = { ctx ->
@@ -288,7 +254,7 @@ private fun VideoPlayer(url: String, headers: Map<String, String>) {
         error?.let {
             Text(
                 text = it,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -305,12 +271,12 @@ private fun WebViewer(url: String, headers: Map<String, String>) {
     key(url) {
         AndroidView(
             factory = { context ->
-                WebView(context).apply {
+                android.webkit.WebView(context).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.loadWithOverviewMode = true
                     settings.useWideViewPort = true
-                    webViewClient = WebViewClient()
+                    webViewClient = android.webkit.WebViewClient()
                     if (headers.isEmpty()) {
                         loadUrl(url)
                     } else {

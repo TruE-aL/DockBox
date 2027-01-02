@@ -1,5 +1,10 @@
 package com.sasa.box.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,31 +12,33 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Surface
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.plugin.HostCustomScreen
@@ -73,6 +80,8 @@ internal fun HostModule(
     warnings: List<String>,
     onUninstall: (PluginManifest) -> Unit,
     onSelectSubTab: (Int) -> Unit,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    searchFocusTick: Int = 0,
 ) {
     val contentType = destination.contentType ?: return
     val hostId = destination.hostId ?: return
@@ -121,100 +130,92 @@ internal fun HostModule(
     val customScreens = remember(kernel, hostId, revision) {
         (kernel.plugin(hostId) as? HostUiProvider)?.customScreens().orEmpty()
     }
+    val tabs = remember(contentType, customScreens) {
+        hostSubTabs(contentType, customScreens)
+    }
+    val safeSelected = subTab.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
+    val hostTitle = host?.uiHint?.title?.takeIf { it.isNotBlank() } ?: host?.name ?: destination.title
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-            val customIndex = subTab - BASE_HOST_TABS
-            if (customIndex in customScreens.indices) {
-                HostCustomScreenView(customScreens[customIndex], kernel.pluginContext, hostId, host)
-                return@Box
-            }
-            val effectiveSubTab = if (subTab >= BASE_HOST_TABS) 0 else subTab
-            when (effectiveSubTab) {
-                0 -> HostDiscoverTab(
-                    kernel = kernel,
-                    hostId = hostId,
-                    hostName = host?.uiHint?.title?.takeIf { it.isNotBlank() }
-                        ?: host?.name ?: destination.title,
-                    hostDescription = host?.description,
-                    contentType = contentType,
-                    revision = revision,
-                    onOpenSources = { onSelectSubTab(2) },
-                )
-                1 -> HostSearchTab(
-                    kernel = kernel,
-                    hostId = hostId,
-                    hostName = host?.uiHint?.title?.takeIf { it.isNotBlank() }
-                        ?: host?.name ?: destination.title,
-                    hostDescription = host?.description,
-                    contentType = contentType,
-                    revision = revision,
-                    onOpenSources = { onSelectSubTab(2) },
-                )
-                2 -> HostSourcesTab(
-                    kernel = kernel,
-                    hostId = hostId,
-                    contentType = contentType,
-                    revision = revision,
-                    onOpenDiscover = { onSelectSubTab(0) },
-                )
-                else -> HostSettingsTab(
-                    kernel = kernel,
-                    host = host,
-                    destination = destination,
-                    revision = revision,
-                    warnings = warnings.filter { it.contains(hostId) },
-                    onUninstall = onUninstall,
+        ScrollableTabRow(
+            selectedTabIndex = safeSelected,
+            edgePadding = 8.dp,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            divider = {},
+            modifier = Modifier.testTag("host_tab_row"),
+        ) {
+            tabs.forEachIndexed { index, tab ->
+                Tab(
+                    selected = index == safeSelected,
+                    onClick = { onSelectSubTab(index) },
+                    icon = {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = tab.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    modifier = Modifier.testTag("host_tab_$index"),
                 )
             }
         }
-        HostBottomBar(
-            kernel = kernel,
-            hostId = hostId,
-            revision = revision,
-            contentType = contentType,
-            selected = subTab,
-            accentColor = destination.accentColor,
-            onSelect = onSelectSubTab,
-        )
-    }
-}
-
-@Composable
-private fun HostBottomBar(
-    kernel: SasaKernel,
-    hostId: String?,
-    revision: Long,
-    contentType: ContentType?,
-    selected: Int,
-    accentColor: String?,
-    onSelect: (Int) -> Unit,
-) {
-    val customScreens = remember(kernel, hostId, revision) {
-        hostId?.let { id -> (kernel.plugin(id) as? HostUiProvider)?.customScreens().orEmpty() }
-            .orEmpty()
-    }
-    val tabs = remember(contentType, customScreens) {
-        hostSubTabs(contentType ?: ContentType.COMIC, customScreens)
-    }
-    val safeSelected = selected.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
-    val accent = parseAccentColor(accentColor)
-    NavigationBar {
-        tabs.forEachIndexed { index, tab ->
-            NavigationBarItem(
-                selected = index == safeSelected,
-                onClick = { onSelect(index) },
-                icon = { Icon(tab.icon, contentDescription = tab.title) },
-                label = { Text(tab.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                colors = if (accent != null) {
-                    NavigationBarItemDefaults.colors(
-                        selectedIconColor = accent,
-                        selectedTextColor = accent,
-                        indicatorColor = accent.copy(alpha = 0.18f),
+        AnimatedContent(
+            targetState = safeSelected,
+            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+            label = "host_sub_tab",
+            modifier = Modifier.weight(1f),
+        ) { selected ->
+            Box(Modifier.fillMaxSize()) {
+                val customIndex = selected - BASE_HOST_TABS
+                if (customIndex in customScreens.indices) {
+                    HostCustomScreenView(customScreens[customIndex], kernel.pluginContext, hostId, host)
+                    return@Box
+                }
+                when (if (selected >= BASE_HOST_TABS) 0 else selected) {
+                    0 -> HostDiscoverTab(
+                        kernel = kernel,
+                        hostId = hostId,
+                        hostName = hostTitle,
+                        hostDescription = host?.description,
+                        contentType = contentType,
+                        revision = revision,
+                        onOpenSources = { onSelectSubTab(2) },
+                        ioDispatcher = ioDispatcher,
                     )
-                } else {
-                    NavigationBarItemDefaults.colors()
-                },
-            )
+                    1 -> HostSearchTab(
+                        kernel = kernel,
+                        hostId = hostId,
+                        hostName = hostTitle,
+                        hostDescription = host?.description,
+                        contentType = contentType,
+                        revision = revision,
+                        onOpenSources = { onSelectSubTab(2) },
+                        focusSearchTick = searchFocusTick,
+                    )
+                    2 -> HostSourcesTab(
+                        kernel = kernel,
+                        hostId = hostId,
+                        contentType = contentType,
+                        revision = revision,
+                        onOpenDiscover = { onSelectSubTab(0) },
+                    )
+                    else -> HostSettingsTab(
+                        kernel = kernel,
+                        host = host,
+                        destination = destination,
+                        revision = revision,
+                        warnings = warnings.filter { it.contains(hostId) },
+                        onUninstall = onUninstall,
+                    )
+                }
+            }
         }
     }
 }
@@ -307,17 +308,15 @@ private fun HostSettingsTab(
             item { HintCard("没有子插件挂在这个主插件上") }
         } else {
             items(children, key = { it }) { id ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Text(
-                        text = id,
-                        modifier = Modifier.padding(16.dp),
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(
+                            text = id,
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
         }

@@ -4,7 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.sasa.box.ui.theme.SasaBoxTheme
+import com.sasa.box.ui.theme.DockBoxTheme
 import com.sasa.box.ui.theme.UiSettings
 
 /**
@@ -22,9 +22,10 @@ class MainActivity : ComponentActivity() {
         UiSettings.attach(this)
 
         setContent {
-            SasaBoxTheme(
-                dynamicColor = UiSettings.dynamicColor,
+            DockBoxTheme(
                 pureBlack = UiSettings.pureBlack,
+                themeSource = UiSettings.themeSource,
+                customAccent = UiSettings.customAccent,
             ) {
                 SasaBoxApp()
             }
