@@ -6,12 +6,14 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
+MARKET_TITLES = ("插件市场", "Plugin Market")
+INSTALL_LABELS = ("安装", "Install")
+CONFIRM_LABELS = ("同意并安装", "Agree & install")
+DRAWER_LABELS = ("打开侧边栏", "Open sidebar", "Open navigation menu")
 
-def adb(*args, check=False):
-    r = subprocess.run(["adb", *args], capture_output=True, text=True)
-    if check and r.returncode != 0:
-        raise RuntimeError(f"adb {' '.join(args)} failed: {r.stderr}")
-    return r.stdout
+
+def adb(*args):
+    return subprocess.run(["adb", *args], capture_output=True, text=True).stdout
 
 
 def dump_nodes():
@@ -59,8 +61,25 @@ def wait_for(pred, desc, timeout=90, interval=1.0):
     return None
 
 
-def wait_text(text, timeout=90):
-    return wait_for(lambda n: n["text"] == text or n["desc"] == text, repr(text), timeout)
+def wait_text_any(texts, timeout=90):
+    for t in texts:
+        n = wait_for(lambda n, t=t: n["text"] == t or n["desc"] == t, repr(t), timeout)
+        if n:
+            return n
+    return None
+
+
+def wait_texts(texts, timeout=90):
+    deadline = time.time() + timeout
+    last = []
+    while time.time() < deadline:
+        last = dump_nodes()
+        for n in last:
+            if n["text"] in texts or n["desc"] in texts:
+                return n
+        time.sleep(1.0)
+    print(f"[ui] TIMEOUT waiting for any of {texts}; visible: {visible_summary(last)}", flush=True)
+    return None
 
 
 def tap(node):
@@ -73,29 +92,37 @@ def swipe_up():
     time.sleep(1.2)
 
 
-def open_market():
-    node = wait_for(lambda n: "侧边栏" in (n["desc"] + n["text"]), "drawer button", 60)
+def open_drawer():
+    node = wait_for(
+        lambda n: any(label in (n["desc"] + n["text"]) for label in DRAWER_LABELS),
+        "drawer button",
+        60,
+    )
     if node is None:
         tap({"x": 60, "y": 130})
     else:
         tap(node)
-    market = wait_text("市场", 30)
+
+
+def open_market():
+    open_drawer()
+    market = wait_texts(("市场", "Market"), 30)
     if market is None:
-        raise RuntimeError("drawer has no 市场")
+        raise RuntimeError("drawer has no market entry")
     tap(market)
-    if wait_text("插件市场", 30) is None:
+    if wait_texts(MARKET_TITLES, 30) is None:
         raise RuntimeError("market panel did not open")
 
 
-def find_install_for(title):
-    """Scroll until title is visible and an 安装 button below it exists."""
-    for _ in range(8):
+def find_install_for(plugin_id):
+    """Scroll until plugin id is visible and an install button below it exists."""
+    for _ in range(10):
         nodes = dump_nodes()
-        title_node = next((n for n in nodes if n["text"] == title), None)
+        title_node = next((n for n in nodes if plugin_id in n["text"]), None)
         if title_node:
             buttons = [
                 n for n in nodes
-                if n["text"] == "安装" and n["y1"] >= title_node["y1"] - 20
+                if n["text"] in INSTALL_LABELS and n["y1"] >= title_node["y1"] - 20
             ]
             if buttons:
                 buttons.sort(key=lambda n: n["y1"])
@@ -104,59 +131,58 @@ def find_install_for(title):
     return None
 
 
-def install_plugin(title, tag, logdir):
-    print(f"[ui] === installing {title} ===", flush=True)
-    node = find_install_for(title)
+def install_plugin(plugin_id, tag, logdir):
+    print(f"[ui] === installing {plugin_id} ===", flush=True)
+    node = find_install_for(plugin_id)
     if node is None:
-        dump_nodes()
-        raise RuntimeError(f"no 安装 button for {title}")
+        raise RuntimeError(f"no install button for {plugin_id}")
     tap(node)
-    confirm = wait_text("同意并安装", 180)
+    confirm = wait_texts(CONFIRM_LABELS, 180)
     if confirm is None:
-        raise RuntimeError(f"no confirm dialog for {title}")
+        raise RuntimeError(f"no confirm dialog for {plugin_id}")
     time.sleep(0.5)
     tap(confirm)
-    print(f"[ui] confirmed install for {title}, waiting for outcome", flush=True)
+    print(f"[ui] confirmed install for {plugin_id}, waiting for outcome", flush=True)
     time.sleep(12)
-    log = adb("logcat", "-d", "-v", "threadtime", check=False)
+    log = adb("logcat", "-d", "-v", "threadtime")
     with open(f"{logdir}/{tag}-logcat.txt", "w", encoding="utf-8") as f:
         f.write(log)
+    adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
     with open(f"{logdir}/{tag}-ui.xml", "w", encoding="utf-8") as f:
-        adb("shell", "uiautomator", "dump", "/sdcard/window.xml")
         f.write(adb("exec-out", "cat", "/sdcard/window.xml"))
     shot = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True)
     with open(f"{logdir}/{tag}-screen.png", "wb") as f:
         f.write(shot.stdout)
-    lines = [ln for ln in log.splitlines() if "DockBox/" in ln or "NoSuchMethod" in ln or "InvocationTarget" in ln or "FATAL" in ln]
+    lines = [
+        ln for ln in log.splitlines()
+        if "DockBox/" in ln or "NoSuchMethod" in ln or "InvocationTarget" in ln
+        or "FATAL" in ln or "Exception" in ln
+    ]
     print(f"[ui] --- key log lines ({tag}) ---", flush=True)
     for ln in lines[-80:]:
         print(ln, flush=True)
 
 
 def check_drawer_has(title):
-    node = wait_for(lambda n: "侧边栏" in (n["desc"] + n["text"]), "drawer button", 30)
-    if node is None:
-        tap({"x": 60, "y": 130})
-    else:
-        tap(node)
-    found = wait_text(title, 8)
+    open_drawer()
+    found = wait_texts(title, 8)
     if found:
-        print(f"[ui] drawer contains {title}", flush=True)
+        print(f"[ui] drawer contains one of {title}", flush=True)
         adb("shell", "input", "keyevent", "4")
         return True
-    print(f"[ui] drawer does NOT contain {title}", flush=True)
+    print(f"[ui] drawer does NOT contain any of {title}", flush=True)
     adb("shell", "input", "keyevent", "4")
     return False
 
 
 def main():
-    mode, title, tag, logdir = sys.argv[1:5]
+    mode, arg1, tag, logdir = sys.argv[1:5]
     if mode == "install":
         open_market()
-        install_plugin(title, tag, logdir)
+        install_plugin(arg1, tag, logdir)
     elif mode == "check":
         open_market()
-        check_drawer_has(title)
+        check_drawer_has(arg1.split(","))
     else:
         raise SystemExit("unknown mode")
 
