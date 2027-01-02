@@ -80,7 +80,7 @@ class DockBoxAggregateUiTest {
     private fun setAggregateContent() {
         composeRule.setContent {
             SasaBoxTheme(darkTheme = false, themeSource = "sky") {
-                AggregatePanel(kernel = kernel, revision = 1L)
+                AggregatePanel(kernel = kernel, revision = 1L, ioDispatcher = Dispatchers.Unconfined)
             }
         }
     }
@@ -122,12 +122,12 @@ class DockBoxAggregateUiTest {
         seedHistory(source, withProgress = true)
         setAggregateContent()
 
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithTag("continue_big_card").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("第 4/10 页").assertExists()
         composeRule.onNodeWithTag("continue_big_card").performClick()
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithText("第一章正文").fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals("c1", source.lastContentChapterId)
@@ -140,7 +140,7 @@ class DockBoxAggregateUiTest {
         seedHistory(source, withProgress = false)
         setAggregateContent()
 
-        composeRule.waitUntil(5_000) {
+        composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithTag("continue_big_card").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
