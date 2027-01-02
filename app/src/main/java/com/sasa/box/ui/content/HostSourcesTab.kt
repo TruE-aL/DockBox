@@ -1,6 +1,5 @@
 package com.sasa.box.ui.content
 
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -45,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.source.ContentSource
+import com.sasa.box.ui.LocalUiNotice
 import com.sasa.box.ui.common.EmptyState
 import kotlinx.coroutines.launch
 
@@ -57,6 +57,7 @@ fun HostSourcesTab(
     onOpenDiscover: () -> Unit,
 ) {
     val context = LocalContext.current
+    val notice = LocalUiNotice.current
     val sourceRevision by SourceRepository.revision.collectAsStateWithLifecycle()
     val sources = remember(kernel, contentType, revision, sourceRevision) {
         SourceRepository.sourcesOf(contentType)
@@ -106,7 +107,7 @@ fun HostSourcesTab(
                 val displayName = uri.lastPathSegment ?: "source.bin"
                 val outcome = SourceRepository.importFromUri(hostId, engine, uri, displayName)
                 importing = false
-                Toast.makeText(context, outcome.message, Toast.LENGTH_SHORT).show()
+                notice(outcome.message)
             }
         }
     }
@@ -332,11 +333,7 @@ fun HostSourcesTab(
                             IconButton(
                                 onClick = {
                                     SourceRepository.remove(source.id)
-                                    Toast.makeText(
-                                        context,
-                                        "已移除 ${source.name}",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
+                                    notice("已移除 ${source.name}")
                                 },
                             ) {
                                 Icon(
@@ -366,7 +363,7 @@ fun HostSourcesTab(
                 scope.launch {
                     val outcome = SourceRepository.importFromUrl(hostId, engine, url)
                     importing = false
-                    Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
+                    notice(outcome.message)
                 }
             },
         )
@@ -386,7 +383,7 @@ fun HostSourcesTab(
                 scope.launch {
                     val outcome = SourceRepository.importRaw(hostId, engine, raw)
                     importing = false
-                    Toast.makeText(context, outcome.message, Toast.LENGTH_SHORT).show()
+                    notice(outcome.message)
                 }
             },
         )
@@ -428,7 +425,7 @@ fun HostSourcesTab(
                 scope.launch {
                     val outcome = SourceRepository.importFromRepository(hostId, entry)
                     repoInstalling = null
-                    Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
+                    notice(outcome.message)
                 }
             },
             onClose = { repoOpen = false },

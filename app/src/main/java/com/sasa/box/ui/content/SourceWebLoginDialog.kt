@@ -5,7 +5,6 @@ import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,8 +63,9 @@ internal fun WebLoginDialog(
     var completed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
+    val notice = com.sasa.box.ui.LocalUiNotice.current
     fun showToast(message: String) {
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        notice(message)
     }
 
     val finishLogin: (String) -> Unit = { url ->

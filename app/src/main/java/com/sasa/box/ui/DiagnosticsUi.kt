@@ -268,14 +268,22 @@ internal fun DiagnosticsDialog(onDismiss: () -> Unit) {
                         )
                     }
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(filtered, key = { "${it.reportId}-${it.timestampMs}" }) { entry ->
-                            DiagnosticEntryCard(entry)
+                    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                    Box(Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(filtered, key = { "${it.reportId}-${it.timestampMs}" }) { entry ->
+                                DiagnosticEntryCard(entry)
+                            }
                         }
+                        DockScrollbar(
+                            state = listState,
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                        )
                     }
                 }
             }

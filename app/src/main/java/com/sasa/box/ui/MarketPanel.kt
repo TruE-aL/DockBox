@@ -3,7 +3,6 @@ package com.sasa.box.ui
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.Alignment as LayoutAlignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -69,6 +70,7 @@ internal fun MarketPanel(
     manifests: List<PluginManifest>,
 ) {
     val context = LocalContext.current
+    val notice = LocalUiNotice.current
     val language = remember { Locale.getDefault().language }
     val scope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
@@ -172,7 +174,7 @@ internal fun MarketPanel(
             return
         }
         if (resolution.items.isEmpty()) {
-            Toast.makeText(context, "${plugin.displayTitle} 已是最新版本", Toast.LENGTH_SHORT).show()
+            notice("${plugin.displayTitle} 已是最新版本")
             return
         }
         preparing = true
@@ -254,20 +256,14 @@ internal fun MarketPanel(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(R.string.market_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = loadResult?.let {
-                        "${it.plugins.size} 个条目" + if (it.fromCache) " · 来自缓存" else ""
-                    } ?: "索引源 ${MarketSettings.indexUrls(context).size} 个",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = loadResult?.let {
+                    "${it.plugins.size} 个条目" + if (it.fromCache) " · 来自缓存" else ""
+                } ?: "索引源 ${MarketSettings.indexUrls(context).size} 个",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
             IconButton(
                 onClick = { refresh(forceRefresh = true) },
                 enabled = !loading && !preparing,
@@ -278,14 +274,8 @@ internal fun MarketPanel(
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
-            IconButton(
-                onClick = { showSettings = true },
-                enabled = !preparing,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = stringResource(R.string.market_settings_desc),
-                )
+            IconButton(onClick = { showSettings = true }, enabled = !preparing) {
+                Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.market_settings_desc))
             }
         }
         val segmentOptions = listOf(
@@ -347,7 +337,10 @@ internal fun MarketPanel(
                     1 -> entries
                     else -> installedEntries
                 }
+                val listState = rememberLazyListState()
+                Box(Modifier.fillMaxSize()) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -402,6 +395,11 @@ internal fun MarketPanel(
                             )
                         }
                     }
+                }
+                DockScrollbar(
+                    state = listState,
+                    modifier = Modifier.align(LayoutAlignment.CenterEnd),
+                )
                 }
             }
         }
@@ -467,7 +465,7 @@ internal fun MarketPanel(
                     installing = false
                     preparedBatch = null
                     if (outcome.success) {
-                        Toast.makeText(context, outcome.message, Toast.LENGTH_SHORT).show()
+                        notice(outcome.message)
                     } else {
                         lastFailure = ErrorReports.fromImportOutcome(outcome, preparedNames)
                         showFailureDialog = true

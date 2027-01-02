@@ -21,9 +21,11 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items as listItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -43,10 +45,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sasa.box.ui.theme.UiSettings
 import com.sasa.box.diagnostics.ExceptionFormatter
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
@@ -138,6 +142,8 @@ fun HostDiscoverTab(
                 }
             }
 
+            val layout = UiSettings.libraryLayout
+            val detailed = layout != "gallery" && layout != "compact"
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -150,6 +156,17 @@ fun HostDiscoverTab(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                IconButton(
+                    onClick = {
+                        UiSettings.updateLibraryLayout(if (detailed) "gallery" else "comfortable")
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.GridView,
+                        contentDescription = stringResource(com.sasa.box.R.string.cover_layout_toggle),
+                        tint = LocalContentColor.current,
+                    )
+                }
                 IconButton(
                     onClick = {
                         refreshing = true
@@ -224,7 +241,7 @@ fun HostDiscoverTab(
                             }
                         }
                         LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 112.dp),
+                            columns = GridCells.Adaptive(minSize = 128.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -237,6 +254,7 @@ fun HostDiscoverTab(
                                 MediaCard(
                                     item = item,
                                     sourceName = selectedSource?.name,
+                                    detailed = detailed,
                                     onClick = {
                                         selectedSource?.let { detailTarget = it to item }
                                     },
@@ -263,38 +281,47 @@ fun HostDiscoverTab(
 internal fun MediaCard(
     item: MediaItem,
     sourceName: String?,
+    detailed: Boolean = true,
     onClick: () -> Unit,
 ) {
-    Column(Modifier.clickable(onClick = onClick)) {
-        DockBoxCover(
-            modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f),
-            url = item.cover,
-            headers = item.coverHeaders,
-            contentDescription = item.title,
-        )
-        Spacer(Modifier.height(7.dp))
-        Text(
-            text = item.title,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Medium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val subtitle = item.subtitle ?: sourceName
-        if (!subtitle.isNullOrBlank()) {
-            Spacer(Modifier.height(3.dp))
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-            ) {
-                Text(
-                    text = subtitle,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+    val subtitle = item.subtitle ?: sourceName
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant,
+        ),
+    ) {
+        Column {
+            DockBoxCover(
+                modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f),
+                url = item.cover,
+                headers = item.coverHeaders,
+                contentDescription = item.title,
+            )
+            if (detailed) {
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }

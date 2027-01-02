@@ -54,7 +54,9 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], application = Application::class, qualifiers = "zh-rCN-w411dp-h891dp-mdpi")
-class AppScreenshotTest {
+open class AppScreenshotTest {
+
+    protected open val form: String = "phone"
 
     @get:Rule
     val composeRule = createComposeRule()
@@ -268,7 +270,7 @@ class AppScreenshotTest {
             for ((screen, marker) in screens) {
                 composeRule.runOnUiThread { screenState = screen }
                 awaitText(marker)
-                ScreenshotVerifier.verify("$screen-${mode.key}", composeRule)
+                ScreenshotVerifier.verify("$screen-${mode.key}-$form", composeRule)
             }
         }
     }

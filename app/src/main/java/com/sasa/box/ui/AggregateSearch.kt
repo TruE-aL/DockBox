@@ -1,31 +1,34 @@
 package com.sasa.box.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sasa.box.diagnostics.Diagnostics
@@ -84,63 +87,29 @@ internal suspend fun runAggregateSearch(
     return AggregateSearchResult(rows, errors)
 }
 
-/** 聚合页的跨源搜索卡片与搜索结果区块。 */
-internal fun LazyListScope.aggregateSearchItems(
-    query: String,
-    onQueryChange: (String) -> Unit,
+/** 聚合搜索结果网格：每源标题占整行，结果按 DockBoxCover 两种模式展示。 */
+internal fun LazyGridScope.aggregateSearchItems(
     searching: Boolean,
     searched: Boolean,
     rows: List<AggregateRow>,
     sourceErrors: List<Pair<String, String>>,
-    onSearch: () -> Unit,
+    detailed: Boolean,
     onItemClick: (ContentSource, MediaItem) -> Unit,
 ) {
-    item {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surface,
-            ),
+    val showStatus = searching || sourceErrors.isNotEmpty() ||
+        (searched && rows.isEmpty())
+    if (showStatus) {
+        item(
+            span = { GridItemSpan(maxLineSpan) },
+            key = "aggregate_search_status",
         ) {
-            Column(Modifier.padding(16.dp)) {
-                Text(
-                    "跨源聚合搜索",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text("输入关键词，并发查询所有源") },
-                        singleLine = true,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = onSearch,
-                        enabled = query.isNotBlank() && !searching,
-                    ) {
-                        if (searching) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = LocalContentColor.current,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text(if (searching) "搜索中" else "搜索")
-                    }
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (searching) {
-                    Spacer(Modifier.height(10.dp))
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
                 }
                 sourceErrors.forEach { (sourceName, message) ->
-                    Spacer(Modifier.height(8.dp))
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,
@@ -162,7 +131,6 @@ internal fun LazyListScope.aggregateSearchItems(
                     }
                 }
                 if (searched && !searching && rows.isEmpty() && sourceErrors.isEmpty()) {
-                    Spacer(Modifier.height(8.dp))
                     EmptyState(
                         icon = Icons.Default.MenuBook,
                         title = "没有搜索到结果",
@@ -172,9 +140,11 @@ internal fun LazyListScope.aggregateSearchItems(
             }
         }
     }
-
     rows.forEach { row ->
-        item(key = "search_header_${row.source.id}") {
+        item(
+            span = { GridItemSpan(maxLineSpan) },
+            key = "search_header_${row.source.id}",
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -198,14 +168,65 @@ internal fun LazyListScope.aggregateSearchItems(
             items = row.items,
             key = { item -> "search_${row.source.id}_${item.id}" },
         ) { item ->
-            AggregateItemRow(
+            MediaCoverCard(
                 title = item.title,
-                subtitle = item.subtitle ?: row.source.name,
                 cover = item.cover,
                 coverHeaders = item.coverHeaders,
-                sourceName = row.source.name,
+                subtitle = item.subtitle ?: row.source.name,
+                badge = row.source.name,
+                detailed = detailed,
                 onClick = { onItemClick(row.source, item) },
             )
+        }
+    }
+}
+
+@Composable
+internal fun AggregateSearchOverlay(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    searching: Boolean,
+    searched: Boolean,
+    rows: List<AggregateRow>,
+    sourceErrors: List<Pair<String, String>>,
+    detailed: Boolean,
+    onSearch: () -> Unit,
+    onDismiss: () -> Unit,
+    onItemClick: (ContentSource, MediaItem) -> Unit,
+) {
+    DockSearchOverlay(
+        query = query,
+        onQueryChange = onQueryChange,
+        placeholder = "输入关键词，并发查询所有源",
+        searching = searching,
+        inputEnabled = true,
+        onSearch = onSearch,
+        onDismiss = onDismiss,
+    ) {
+        if (!searched && !searching) {
+            EmptyState(
+                icon = Icons.Default.Search,
+                title = "跨源聚合搜索",
+                description = "输入关键词，同时查询所有支持搜索的内容源",
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 128.dp),
+                modifier = Modifier.fillMaxSize().testTag("aggregate_search_results"),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                aggregateSearchItems(
+                    searching = searching,
+                    searched = searched,
+                    rows = rows,
+                    sourceErrors = sourceErrors,
+                    detailed = detailed,
+                    onItemClick = onItemClick,
+                )
+            }
         }
     }
 }

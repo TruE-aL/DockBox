@@ -24,15 +24,21 @@
     <string name="theme_custom_accent_sub">Hex color, e.g. #2B8CEE</string>
     <string name="library_layout_title">Library layout</string>
     <string name="library_layout_compact">Compact grid</string>
-    <string name="library_layout_comfortable">Comfortable grid</string>
+    <string name="library_layout_comfortable">Detailed</string>
+    <string name="library_layout_gallery">Gallery</string>
     <string name="library_layout_list">List</string>
+    <string name="drawer_edit_order">Edit order</string>
+    <string name="drawer_edit_done">Done</string>
+    <string name="drawer_drag_hint">Long-press and drag to reorder</string>
+    <string name="search_back">Close search</string>
+    <string name="cover_layout_toggle">Toggle display mode</string>
     <string name="pure_black_title">AMOLED black</string>
     <string name="pure_black_sub">Darken only the canvas; cards keep a midnight-blue layer</string>
     <string name="design_gallery_title">Component gallery</string>
     <string name="design_gallery_sub">Debug-only preview of Material 3 components and palettes</string>
     <string name="edge_swipe_title">Edge-only page swipe</string>
     <string name="edge_swipe_sub">Off: swipe anywhere to change Dock pages. On: only swipes starting within ~24dp of either edge (fallback mode).</string>
-    <string name="general_hint">Reorder sidebar items with the pencil button in the drawer header. Swipe left/right anywhere to switch Dock pages; vertical scrolling never triggers a page change.</string>
+    <string name="general_hint">Pull down from the top bar or tap ☰ to open the drawer, where order can be edited. Swipe left/right anywhere to switch Dock pages; vertical scrolling never triggers a page change.</string>
 
     <!-- Cleartext HTTP allowlist -->
     <string name="http_whitelist_title">Cleartext HTTP allowlist</string>
@@ -80,6 +86,7 @@
 
     <!-- About -->
     <string name="about_title">About</string>
+    <string name="about_version">Version</string>
     <string name="about_kernel">Kernel</string>
     <string name="about_plugins">Installed plugins</string>
     <string name="about_plugins_count">%1$d</string>

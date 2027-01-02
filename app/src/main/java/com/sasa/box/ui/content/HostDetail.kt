@@ -184,7 +184,10 @@ fun ContentDetailDialog(
                     )
                     else -> {
                         val shown = detail?.item ?: item
+                        val detailListState = androidx.compose.foundation.lazy.rememberLazyListState()
+                        Box(Modifier.fillMaxSize()) {
                         LazyColumn(
+                            state = detailListState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -475,6 +478,11 @@ fun ContentDetailDialog(
                                     }
                                 }
                             }
+                        }
+                        com.sasa.box.ui.DockScrollbar(
+                            state = detailListState,
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                        )
                         }
                     }
                 }

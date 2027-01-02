@@ -31,6 +31,7 @@ data class AppUiState(
     val sourceManagerHost: PluginManifest? = null,
     val notice: String? = null,
     val lastError: ErrorReport? = null,
+    val searchTick: Int = 0,
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -60,6 +61,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun selectSubTab(hostId: String, index: Int) = _uiState.update {
         it.copy(hostSubTabs = it.hostSubTabs + (hostId to index))
     }
+
+    fun notify(message: String) = _uiState.update { it.copy(notice = message) }
+
+    fun requestSearchFocus() = _uiState.update { it.copy(searchTick = it.searchTick + 1) }
 
     fun consumeNotice() = _uiState.update { it.copy(notice = null) }
 

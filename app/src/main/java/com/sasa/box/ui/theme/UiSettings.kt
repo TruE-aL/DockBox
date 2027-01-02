@@ -29,7 +29,7 @@ object UiSettings {
 
     private val LEGACY_SEEDS = setOf("sky", "mint", "coral", "tangerine", "iris", "sakura", "system")
     private val VALID_THEME_SOURCES = setOf(THEME_WALLPAPER, THEME_CUSTOM)
-    private val VALID_LIBRARY_LAYOUTS = setOf("compact", "comfortable", "list")
+    private val VALID_LIBRARY_LAYOUTS = setOf("compact", "comfortable", "gallery", "list")
 
     /** 规范化主题源：旧种子/system 映射为 wallpaper，未知值回退 fallback。 */
     fun sanitizeThemeSource(raw: String?, fallback: String = DEFAULT_THEME_SOURCE): String {
@@ -71,7 +71,7 @@ object UiSettings {
     var customAccent by mutableStateOf("")
         private set
 
-    /** 书库显示模式：compact / comfortable / list。 */
+    /** 书库显示模式：comfortable（详细，默认）/ gallery（仅封面）/ list；compact 为旧版兼容值。 */
     var libraryLayout by mutableStateOf(DEFAULT_LIBRARY_LAYOUT)
         private set
 

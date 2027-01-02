@@ -167,12 +167,19 @@ class DockBoxAggregateUiTest {
         bindSources(good, bad)
         setAggregateContent()
 
-        composeRule.onNode(hasSetTextAction()).performTextInput("关键词")
+        composeRule.onNodeWithTag("dock_search_bar").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("dock_search_input").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("dock_search_input").performTextInput("关键词")
         composeRule.onNodeWithText("搜索").performClick()
-        composeRule.onNodeWithTag("aggregate_list").performScrollToNode(hasText("可显示的搜索结果"))
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("aggregate_search_results").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("aggregate_search_results").performScrollToNode(hasText("可显示的搜索结果"))
         composeRule.onNodeWithText("可显示的搜索结果").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("aggregate_list").performScrollToNode(hasText("故障源", substring = true))
+        composeRule.onNodeWithTag("aggregate_search_results").performScrollToNode(hasText("故障源", substring = true))
         composeRule.onNodeWithText("故障源", substring = true).assertExists()
     }
 

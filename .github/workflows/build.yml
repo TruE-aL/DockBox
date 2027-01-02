@@ -192,8 +192,18 @@ jobs:
           else
             ./gradlew :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest \
               :app:assembleDebug :app:assembleDebugAndroidTest :runtime-python:assembleDebug \
-              --no-daemon --stacktrace
+              -Pscreenshots.record=true --no-daemon --stacktrace
           fi
+
+      - name: Upload recorded screenshots (temporary)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-record
+          path: |
+            app/src/test/resources/screenshots
+            app/build/outputs/screenshots
+          if-no-files-found: ignore
 
       - name: UI color hardcode gate
         run: bash tools/check-ui-colors.sh

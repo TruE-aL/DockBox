@@ -9,36 +9,31 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.DrawerValue
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -49,15 +44,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sasa.box.R
 import com.sasa.box.diagnostics.Diagnostics
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
@@ -69,13 +66,11 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
- * DockBox 主界面。
- *
- * 导航结构：
- * - 顶层 HorizontalPager：任意内容区横向跟手拖动切换 Dock 页（阅读器等全屏场景在独立 Dialog 中）
- * - 左侧抽屉：直达与排序
- * - 每个 HOST：默认发现/搜索/源/设置四 Tab + 底栏；实现 HostDockProvider 的插件可整页替换
- * - 顶栏始终由宿主统一持有
+ * DockBox 主界面（Venera-Next 交互范式）：
+ * - 手机（<600dp）：顶部下拉抽屉 + 底栏 + 整页 HorizontalPager 跟手翻页
+ * - 中屏（600–1300dp）：收起 NavigationRail（仅图标）+ 顶栏搜索
+ * - 宽屏（≥1300dp）：扩展 PermanentDrawerSheet + 顶栏搜索
+ * - 顶栏 LargeTopAppBar 随页面滚动折叠；HOST 内子 Tab 在顶部
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,7 +80,6 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
     val manifests = remember(ready?.revision) {
         ready?.kernel?.installed().orEmpty()
     }
-    // 停用的 HOST 不出现在主导航；控制台仍展示其开关以便重新启用
     val visibleManifests = remember(ready?.revision, manifests) {
         manifests.filter { manifest ->
             manifest.kind != PluginKind.HOST || ready?.kernel?.isEnabled(manifest.id) == true
@@ -95,7 +89,10 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
     val pendingCrash by Diagnostics.pendingCrash.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val drawerState = remember { TopPullDrawerState() }
+    val topBarState = rememberTopAppBarState()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
+    val noticeSink = remember(viewModel) { { message: String -> viewModel.notify(message) } }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -108,27 +105,18 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
     }
     val pagerState = rememberPagerState(pageCount = { destinations.size })
     val currentDestination = remember(pagerState, destinations) {
-        derivedStateOf {
-            destinations.getOrNull(pagerState.currentPage) ?: destinations.first()
-        }
+        derivedStateOf { destinations.getOrNull(pagerState.currentPage) ?: destinations.first() }
+    }
+    val drawerBlocking by remember(drawerState) {
+        derivedStateOf { drawerState.isOpen || drawerState.progress > 0.01f }
     }
 
-    // 侧边栏顺序变化 / 插件增减时，把当前页收敛到合法范围
     LaunchedEffect(destinations.size) {
         if (pagerState.currentPage > destinations.lastIndex) {
             pagerState.scrollToPage(destinations.lastIndex.coerceAtLeast(0))
         }
     }
 
-    // 从侧边栏选择目的地 → 平滑滚到对应页
-    LaunchedEffect(ui.selectedId, destinations) {
-        val index = destinations.indexOfFirst { it.id == ui.selectedId }
-        if (index >= 0 && index != pagerState.settledPage && !pagerState.isScrollInProgress) {
-            pagerState.animateScrollToPage(index)
-        }
-    }
-
-    // 翻页结束后同步侧边栏选中项
     LaunchedEffect(pagerState, destinations) {
         snapshotFlow { pagerState.settledPage }.collect { settledPage ->
             destinations.getOrNull(settledPage)?.let {
@@ -138,7 +126,6 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
         }
     }
 
-    // 观察连续页坐标的增量，让拖动中的顶栏标题预览方向正确
     var scrollDirection by remember(pagerState) { mutableStateOf(0) }
     LaunchedEffect(pagerState) {
         var previous = pagerState.currentPage + pagerState.currentPageOffsetFraction
@@ -170,6 +157,23 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
     val openImport = {
         if (ready != null && !busyImporting) importLauncher.launch(arrayOf("*/*"))
     }
+    val openGlobalSearch = {
+        val current = currentDestination.value
+        if (current.kind == DestinationKind.HOST) {
+            current.hostId?.let { viewModel.selectSubTab(it, 1) }
+        } else {
+            viewModel.selectDestination(AGGREGATE_ID)
+        }
+        viewModel.requestSearchFocus()
+    }
+    val moveDestination = { from: Int, to: Int ->
+        val ids = destinations.map { it.id }.toMutableList()
+        if (from in ids.indices && to in ids.indices) {
+            val item = ids.removeAt(from)
+            ids.add(to, item)
+            viewModel.updateOrder(ids)
+        }
+    }
 
     LaunchedEffect(ui.notice) {
         ui.notice?.let { message ->
@@ -178,184 +182,129 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
         }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        // 第一页（无上一页）从边缘右滑打开抽屉；其余页面把横向手势留给顶层翻页
-        gesturesEnabled = pagerState.currentPage == 0,
-        drawerContent = {
-            ModalDrawerSheet(
-                drawerContainerColor = MaterialTheme.colorScheme.background,
-                drawerContentColor = MaterialTheme.colorScheme.onSurface,
-            ) {
-                SidebarContent(
+    CompositionLocalProvider(LocalUiNotice provides noticeSink) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val widthDp = maxWidth.value
+            val navForm = navFormForWidth(widthDp)
+            val isPhone = navForm == NavForm.PHONE
+            // 从抽屉或宽屏侧栏选择目的地：手机平滑滚页，宽屏直接切换（不翻页）
+            LaunchedEffect(ui.selectedId, destinations, isPhone) {
+                val index = destinations.indexOfFirst { it.id == ui.selectedId }
+                if (index >= 0 && index != pagerState.settledPage && !pagerState.isScrollInProgress) {
+                    if (isPhone) pagerState.animateScrollToPage(index) else pagerState.scrollToPage(index)
+                }
+            }
+            val drawerHeight = (maxHeight * 0.6f).coerceIn(320.dp, 560.dp)
+            val density = LocalDensity.current
+            val drawerHeightPx = with(density) { drawerHeight.toPx() }
+            val openThresholdPx = with(density) { 48.dp.toPx() }
+            val topBarCollapsed = topBarState.heightOffset <= topBarState.heightOffsetLimit + 2f
+
+            val topBar: @Composable () -> Unit = {
+                DockTopAppBar(
+                    title = previewDestination.title,
+                    isPhone = isPhone,
+                    pullEnabled = isPhone && !topBarCollapsed,
+                    drawerState = drawerState,
+                    drawerHeightPx = drawerHeightPx,
+                    openThresholdPx = openThresholdPx,
+                    ready = ready != null,
+                    busyImporting = busyImporting,
+                    scrollBehavior = scrollBehavior,
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onOpenSearch = openGlobalSearch,
+                    onImport = openImport,
+                )
+            }
+            val pagerContent: @Composable () -> Unit = {
+                DockPagerContent(
+                    ready = ready,
+                    state = state,
+                    manifests = manifests,
+                    ui = ui,
+                    destinations = destinations,
+                    pagerState = pagerState,
+                    isPhone = isPhone,
+                    drawerBlocking = drawerBlocking,
+                    scrollConnection = scrollBehavior.nestedScrollConnection,
+                    busyImporting = busyImporting,
+                    openImport = openImport,
+                    viewModel = viewModel,
+                    scope = scope,
+                    modifier = Modifier.fillMaxSize().testTag(
+                        "dock_pager_state_${pagerState.settledPage}_${ui.selectedId}",
+                    ),
+                )
+            }
+
+            Box(Modifier.fillMaxSize()) {
+                when (navForm) {
+                    NavForm.PHONE -> Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        containerColor = MaterialTheme.colorScheme.background,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        topBar = topBar,
+                        bottomBar = {
+                            PhoneNavigationBar(
+                                destinations = destinations,
+                                currentId = currentDestination.value.id,
+                                onSelect = { viewModel.selectDestination(it.id) },
+                            )
+                        },
+                        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    ) { padding ->
+                        Box(Modifier.fillMaxSize().padding(padding)) { pagerContent() }
+                    }
+                    NavForm.MEDIUM -> Row(Modifier.fillMaxSize()) {
+                        DockNavigationRail(
+                            destinations = destinations,
+                            currentId = currentDestination.value.id,
+                            onSelect = { viewModel.selectDestination(it.id) },
+                        )
+                        Scaffold(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            containerColor = MaterialTheme.colorScheme.background,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            snackbarHost = { SnackbarHost(snackbarHostState) },
+                            topBar = topBar,
+                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                        ) { padding ->
+                            Box(Modifier.fillMaxSize().padding(padding)) { pagerContent() }
+                        }
+                    }
+                    NavForm.EXPANDED -> Row(Modifier.fillMaxSize()) {
+                        DockExpandedSidebar(
+                            destinations = destinations,
+                            currentId = currentDestination.value.id,
+                            onSelect = { viewModel.selectDestination(it.id) },
+                        )
+                        Scaffold(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            containerColor = MaterialTheme.colorScheme.background,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            snackbarHost = { SnackbarHost(snackbarHostState) },
+                            topBar = topBar,
+                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                        ) { padding ->
+                            Box(Modifier.fillMaxSize().padding(padding)) { pagerContent() }
+                        }
+                    }
+                }
+
+                TopPullDrawer(
+                    state = drawerState,
                     destinations = destinations,
                     currentId = currentDestination.value.id,
                     editing = ui.editingOrder,
-                    kernelVersion = ready?.kernel?.kernelVersion,
+                    drawerHeight = drawerHeight,
                     onSelect = { dest ->
                         viewModel.selectDestination(dest.id)
                         scope.launch { drawerState.close() }
                     },
                     onToggleEditing = { viewModel.setEditingOrder(!ui.editingOrder) },
-                    onMove = { from, to ->
-                        val ids = destinations.map { it.id }.toMutableList()
-                        if (from in ids.indices && to in ids.indices) {
-                            val item = ids.removeAt(from)
-                            ids.add(to, item)
-                            viewModel.updateOrder(ids)
-                        }
-                    },
+                    onMove = moveDestination,
                 )
-            }
-        },
-    ) {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                val accent = parseAccentColor(previewDestination.accentColor)
-                TopAppBar(
-                    navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = "打开侧边栏",
-                            )
-                        }
-                    },
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "DOCK",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Black,
-                            )
-                            Text(
-                                text = "BOX",
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Light,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Surface(
-                                shape = CircleShape,
-                                color = if (accent != null) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                },
-                            ) {
-                                Text(
-                                    text = previewDestination.title,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (accent != null) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
-                        }
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = openImport,
-                            enabled = ready != null && !busyImporting,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = "导入插件包",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    },
-                )
-            },
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        ) { padding ->
-            CompositionLocalProvider(LocalOverscrollFactory provides null) {
-                BoxWithConstraints(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .testTag("dock_pager_state_${pagerState.settledPage}_${ui.selectedId}"),
-                ) {
-                    val edgeOnly = UiSettings.edgeOnlyPageSwipe
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize().testTag("dock_pager"),
-                        userScrollEnabled = !edgeOnly,
-                        // 让相邻页参与组合，拖动时两侧页面跟手滑入
-                        beyondViewportPageCount = 1,
-                        pageSize = PageSize.Fixed(maxWidth),
-                        pageSpacing = TRANSITION_PAGE_WIDTH,
-                        key = { page -> destinations.getOrNull(page)?.id ?: "__page_$page" },
-                        flingBehavior = PagerDefaults.flingBehavior(
-                            state = pagerState,
-                            pagerSnapDistance = PagerSnapDistance.atMost(1),
-                            snapPositionalThreshold = PAGER_SNAP_POSITIONAL_THRESHOLD,
-                            snapAnimationSpec = spring(
-                                stiffness = Spring.StiffnessMedium,
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                            ),
-                        ),
-                    ) { page ->
-                        val destination = destinations.getOrNull(page) ?: return@HorizontalPager
-                        val pageModifier = if (destination.kind == DestinationKind.HOST) {
-                            Modifier.fillMaxSize()
-                        } else {
-                            Modifier.fillMaxSize().navigationBarsPadding()
-                        }
-                        Column(pageModifier) {
-                            Box(Modifier.weight(1f)) {
-                                when {
-                                    ready == null -> BootStatus(state)
-                                    destination.kind == DestinationKind.HOST -> HostModule(
-                                        kernel = ready.kernel,
-                                        destination = destination,
-                                        subTab = ui.hostSubTabs[destination.id] ?: 0,
-                                        revision = ready.revision,
-                                        warnings = ready.warnings,
-                                        onUninstall = viewModel::requestUninstall,
-                                        onSelectSubTab = { viewModel.selectSubTab(destination.id, it) },
-                                    )
-                                    destination.kind == DestinationKind.GENERAL -> GeneralPanel(
-                                        manifests = manifests,
-                                        kernelVersion = ready.kernel.kernelVersion,
-                                    )
-                                    destination.kind == DestinationKind.MARKET -> MarketPanel(
-                                        ready = ready,
-                                        manifests = manifests,
-                                    )
-                                    destination.kind == DestinationKind.AGGREGATE ->
-                                        AggregatePanel(kernel = ready.kernel, revision = ready.revision)
-                                    else -> PluginDashboard(
-                                        ready = ready,
-                                        manifests = manifests,
-                                        importing = busyImporting,
-                                        onImport = openImport,
-                                        onUninstall = viewModel::requestUninstall,
-                                        onSetEnabled = viewModel::setPluginEnabled,
-                                        onOpenSources = viewModel::openSourceManager,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (UiSettings.edgeOnlyPageSwipe) {
-                        EdgePageSwipeOverlay(
-                            currentPage = pagerState.currentPage,
-                            pageCount = destinations.size,
-                            onRequestPage = { target ->
-                                scope.launch { pagerState.animateScrollToPage(target) }
-                            },
-                        )
-                    }
-                }
             }
         }
     }
@@ -402,6 +351,3 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
         CrashNoticeDialog(entry = entry, onDismiss = {})
     }
 }
-
-private val TRANSITION_PAGE_WIDTH = 56.dp
-private const val PAGER_SNAP_POSITIONAL_THRESHOLD = 0.12f

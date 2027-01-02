@@ -24,15 +24,21 @@
     <string name="theme_custom_accent_sub">十六进制颜色，例如 #2B8CEE</string>
     <string name="library_layout_title">书架显示方式</string>
     <string name="library_layout_compact">紧凑网格</string>
-    <string name="library_layout_comfortable">舒适网格</string>
+    <string name="library_layout_comfortable">详细</string>
+    <string name="library_layout_gallery">画廊</string>
     <string name="library_layout_list">列表</string>
+    <string name="drawer_edit_order">编辑顺序</string>
+    <string name="drawer_edit_done">完成</string>
+    <string name="drawer_drag_hint">长按并拖动可调整顺序</string>
+    <string name="search_back">收起搜索</string>
+    <string name="cover_layout_toggle">切换显示模式</string>
     <string name="pure_black_title">AMOLED 纯黑</string>
     <string name="pure_black_sub">仅压暗画布底，卡片与浮层保留极夜蓝灰分层</string>
     <string name="design_gallery_title">组件画廊</string>
     <string name="design_gallery_sub">Debug 构建预览 Material 3 组件与配色</string>
     <string name="edge_swipe_title">仅边缘滑动切页</string>
     <string name="edge_swipe_sub">关闭时整页可左右拖动切换 Dock；开启后只响应左右边缘 ~24dp 起手（兜底模式）</string>
-    <string name="general_hint">侧边栏顺序可在抽屉右上角的铅笔按钮里调整；整页左右拖动切换 Dock，纵向滚动不会触发切页。</string>
+    <string name="general_hint">顶部下拉或点 ☰ 打开抽屉，抽屉内可编辑顺序；整页左右拖动切换 Dock，纵向滚动不会触发切页。</string>
 
     <!-- HTTP 明文白名单 -->
     <string name="http_whitelist_title">HTTP 明文白名单</string>
@@ -80,6 +86,7 @@
 
     <!-- 关于 -->
     <string name="about_title">关于</string>
+    <string name="about_version">版本</string>
     <string name="about_kernel">内核</string>
     <string name="about_plugins">已装插件</string>
     <string name="about_plugins_count">%1$d 个</string>

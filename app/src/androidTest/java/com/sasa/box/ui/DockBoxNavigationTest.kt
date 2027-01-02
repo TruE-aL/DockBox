@@ -63,7 +63,7 @@ class DockBoxNavigationTest {
     fun sidebarClickAndSwipe_syncPagerSettledPageWithViewModel() {
         val viewModel = ViewModelProvider(composeRule.activity)[AppViewModel::class.java]
 
-        composeRule.onNodeWithContentDescription("打开侧边栏").performClick()
+        composeRule.onNodeWithTag("dock_top_bar").performTouchInput { swipeDown(durationMillis = 200) }
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("sidebar_row___market").fetchSemanticsNodes().isNotEmpty()
         }

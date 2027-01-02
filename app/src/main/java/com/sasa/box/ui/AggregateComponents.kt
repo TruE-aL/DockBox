@@ -153,10 +153,11 @@ internal fun AggregateItemRow(
     }
 }
 
+/** 封面网格单元：detailed（封面+标题+作者+角标）与 gallery（仅封面+角标）。 */
 @Composable
 internal fun ShelfCoverCard(
     record: ShelfRecord,
-    showTitle: Boolean,
+    detailed: Boolean = true,
     modifier: Modifier = Modifier,
     downloadedCount: Int = 0,
     sourceLang: String? = null,
@@ -170,8 +171,8 @@ internal fun ShelfCoverCard(
     Card(
         onClick = onClick,
         modifier = modifier.testTag("shelf_grid_${record.item.sourceId}_${record.item.itemId}"),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column {
             DockBoxCover(
@@ -200,15 +201,85 @@ internal fun ShelfCoverCard(
                     }
                 },
             )
-            if (showTitle) {
-                Text(
-                    text = record.item.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                )
+            if (detailed) {
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+                    Text(
+                        text = record.item.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val authorOrSource = record.item.subtitle?.takeIf { it.isNotBlank() }
+                        ?: record.item.sourceName?.takeIf { it.isNotBlank() }
+                    if (authorOrSource != null) {
+                        Text(
+                            text = authorOrSource,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MediaCoverCard(
+    title: String,
+    cover: String?,
+    coverHeaders: Map<String, String>,
+    subtitle: String?,
+    badge: String?,
+    detailed: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        onClick = onClick,
+        modifier = modifier,
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column {
+            DockBoxCover(
+                modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f),
+                url = cover,
+                headers = coverHeaders,
+                contentDescription = title,
+                badgeEnd = badge?.takeIf { it.isNotBlank() }?.let { label ->
+                    {
+                        AggregateBadge(
+                            text = label,
+                            containerColor = colors.surfaceVariant,
+                            contentColor = colors.onSurfaceVariant,
+                        )
+                    }
+                },
+            )
+            if (detailed) {
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
