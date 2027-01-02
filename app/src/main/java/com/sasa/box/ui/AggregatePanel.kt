@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -114,6 +115,10 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
     var sourceLangs by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
     var detailTarget by remember { mutableStateOf<Triple<ContentSource, MediaItem, String?>?>(null) }
     val libraryLayout = UiSettings.libraryLayout
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val shelfColumns = remember(libraryLayout, screenWidthDp) {
+        shelfColumnCount(libraryLayout, screenWidthDp)
+    }
 
     LaunchedEffect(libraryRevision, kernel, refreshTick) {
         val loaded = withContext(Dispatchers.IO) {
@@ -456,7 +461,7 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
                     )
                 }
             } else {
-                val columns = if (libraryLayout == "compact") 4 else 3
+                val columns = shelfColumns
                 items(
                     items = shelf.chunked(columns),
                     key = { row -> "shelf_row_${row.joinToString("|") { it.item.itemId }}" },

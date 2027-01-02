@@ -266,7 +266,8 @@ object BackupManager {
 
                 MarketSettings.setIndexUrls(context, bundle.settings.marketIndexUrls)
                 UiSettings.applyBackup(
-                    dynamicColor = bundle.settings.dynamicColor,
+                    // 忽略旧备份里的 dynamicColor，主题只由 themeSource 决定
+                    dynamicColor = existingDynamicColor,
                     pureBlack = bundle.settings.pureBlack,
                     edgeOnlyPageSwipe = bundle.settings.edgeOnlyPageSwipe,
                     // 旧备份缺字段时尊重当前安装的现有值；全新安装的现有值默认 wallpaper/sky 已由 UiSettings 决定

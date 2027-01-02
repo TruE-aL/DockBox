@@ -165,7 +165,11 @@ object UiSettings {
         prefs?.edit()?.putString(KEY_LIBRARY_LAYOUT, libraryLayout)?.apply()
     }
 
-    /** 备份恢复：一次性应用界面设置并刷新 Compose 状态；非法值回退默认。 */
+    /**
+     * 备份恢复：一次性应用界面设置并刷新 Compose 状态；非法值回退默认。
+     * 旧 dynamicColor 字段仅保留读取兼容，不再参与主题决策（由 themeSource 唯一决定）。
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun applyBackup(
         dynamicColor: Boolean,
         pureBlack: Boolean,
@@ -175,7 +179,6 @@ object UiSettings {
         density: String = this.density,
         libraryLayout: String = this.libraryLayout,
     ) {
-        this.dynamicColor = dynamicColor
         this.pureBlack = pureBlack
         this.edgeOnlyPageSwipe = edgeOnlyPageSwipe
         this.themeSource = sanitizeThemeSource(themeSource)

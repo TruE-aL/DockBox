@@ -20,8 +20,6 @@
     <string name="library_layout_compact">Compact grid</string>
     <string name="library_layout_comfortable">Comfortable grid</string>
     <string name="library_layout_list">List</string>
-    <string name="dynamic_color_title">Wallpaper color</string>
-    <string name="dynamic_color_sub">When Theme source is Follow wallpaper, derive Calm colors from the wallpaper accent (Android 12+)</string>
     <string name="pure_black_title">AMOLED black</string>
     <string name="pure_black_sub">Darken only the canvas; cards keep a midnight-blue layer</string>
     <string name="design_gallery_title">Component gallery</string>

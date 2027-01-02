@@ -36,6 +36,32 @@ class BackupCalmSettingsTest {
     }
 
     @Test
+    fun `old backup with dynamicColor false and missing themeSource restores wallpaper`() {
+        val oldJson = """
+            {
+              "dynamicColor": false,
+              "pureBlack": false,
+              "edgeOnlyPageSwipe": false
+            }
+        """.trimIndent()
+        val parsed = Gson().fromJson(oldJson, BackupSettings::class.java)
+        assertNull(parsed.themeSource)
+        // 旧备份缺 themeSource 时保留现有安装值（已有安装默认 wallpaper）；
+        // 旧 dynamicColor=false 不再影响主题源。
+        val resolved = UiSettings.sanitizeThemeSource(parsed.themeSource ?: "wallpaper")
+        assertEquals("wallpaper", resolved)
+        UiSettings.applyBackup(
+            dynamicColor = parsed.dynamicColor,
+            pureBlack = parsed.pureBlack,
+            edgeOnlyPageSwipe = parsed.edgeOnlyPageSwipe,
+            themeSource = resolved,
+            density = UiSettings.DEFAULT_DENSITY,
+            libraryLayout = UiSettings.DEFAULT_LIBRARY_LAYOUT,
+        )
+        assertEquals("wallpaper", UiSettings.themeSource)
+    }
+
+    @Test
     fun `new backup settings round trip calm fields`() {
         val original = BackupSettings(
             themeSource = "iris",

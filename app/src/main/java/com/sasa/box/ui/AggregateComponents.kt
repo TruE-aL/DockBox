@@ -83,6 +83,17 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * 响应式书架列数：compact 最小单元 96dp，comfortable 最小单元 128dp，
+ * 可用宽度扣除页面左右 padding（32dp），至少 2 列；list 模式不使用本函数。
+ */
+internal fun shelfColumnCount(layout: String, screenWidthDp: Int): Int {
+    val minCellDp = if (layout == "compact") 96 else 128
+    val availableDp = (screenWidthDp - 32).coerceAtLeast(0)
+    val spacingDp = 10
+    return ((availableDp + spacingDp) / (minCellDp + spacingDp)).coerceAtLeast(2)
+}
+
 @Composable
 internal fun AggregateItemRow(
     title: String,

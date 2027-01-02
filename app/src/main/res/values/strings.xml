@@ -20,8 +20,6 @@
     <string name="library_layout_compact">紧凑网格</string>
     <string name="library_layout_comfortable">舒适网格</string>
     <string name="library_layout_list">列表</string>
-    <string name="dynamic_color_title">动态取色</string>
-    <string name="dynamic_color_sub">种子选择「跟随壁纸」时，从壁纸主色派生 Calm 配色（Android 12+）</string>
     <string name="pure_black_title">AMOLED 纯黑</string>
     <string name="pure_black_sub">仅压暗画布底，卡片与浮层保留极夜蓝灰分层</string>
     <string name="design_gallery_title">组件画廊</string>

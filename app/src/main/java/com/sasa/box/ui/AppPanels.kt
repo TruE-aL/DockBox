@@ -248,13 +248,6 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                 }
                 CalmDivider()
                 CalmSettingSwitch(
-                    title = stringResource(R.string.dynamic_color_title),
-                    subtitle = stringResource(R.string.dynamic_color_sub),
-                    checked = UiSettings.dynamicColor,
-                    onCheckedChange = UiSettings::updateDynamicColor,
-                )
-                CalmDivider()
-                CalmSettingSwitch(
                     title = stringResource(R.string.pure_black_title),
                     subtitle = stringResource(R.string.pure_black_sub),
                     checked = UiSettings.pureBlack,

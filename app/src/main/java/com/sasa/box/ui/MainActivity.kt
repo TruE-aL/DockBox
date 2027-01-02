@@ -24,7 +24,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             SasaBoxTheme(
                 pureBlack = UiSettings.pureBlack,
-                dynamicColor = UiSettings.dynamicColor,
                 themeSource = UiSettings.themeSource,
                 customAccent = UiSettings.customAccent,
                 density = UiSettings.density,
