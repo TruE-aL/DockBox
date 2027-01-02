@@ -186,6 +186,7 @@ dependencies {
 
     // JVM 单测：市场索引解析 / 过滤 / 依赖闭包 / HTTP 缓存与下载校验
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.robolectric)
     testImplementation(libs.robolectric.nativeruntime)
     testImplementation(platform(libs.androidx.compose.bom))
