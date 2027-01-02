@@ -1,0 +1,13 @@
+DockBox UI (sasa-ui) — Calm design system
+
+Portions derived from:
+- Breeze (https://github.com/breeze-project-org/Breeze), licensed under MPL-2.0.
+  Visual tokens, six tuned seeds, HSL derivation rules and component interaction patterns
+  are ported from lib/ui/theme/calm_theme.dart and lib/ui/components/.
+  License text: licenses/BREEZE-MPL-2.0.txt
+- Mihon (https://github.com/mihonapp/mihon), v0.21.3, licensed under Apache-2.0.
+  Interaction patterns (library display modes, cover badges, adaptive sheet, fast scroller,
+  empty/error states) are referenced/ported from presentation components.
+  License text: licenses/MIHON-APACHE-2.0.txt
+
+This module is distributed as part of DockBox under AGPL-3.0.

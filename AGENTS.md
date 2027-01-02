@@ -25,6 +25,15 @@
 
 ---
 
+### UI 设计系统（路线 C / Calm）
+
+- 宿主全部界面使用 `sasa-ui` 模块的 Calm 设计语言（移植自 Breeze MPL-2.0；交互范式参考 Mihon Apache-2.0）。
+- `sasa-ui` 不依赖 `sasa-kernel`，只包含令牌、主题与组件；宿主 `implementation(project(":sasa-ui"))`，插件可 `compileOnly` 共享。
+- 主题令牌：`CalmColors`（浅/深/AMOLED、六套精调种子 + 任意色 HSL 派生）、`CalmTypography`、`CalmShapes`、`CalmMotion`；
+  `SasaBoxTheme` 是薄包装，`UiSettings` 保存 seed / density / customAccent 并进入备份 schema（旧备份缺省回落默认）。
+- 页面禁止绕过组件库自绘卡片/按钮/徽章，主题外禁止 `Color(0x...)` 字面量（`tools/check-ui-colors.sh` 门禁）。
+- 页面文件 ≤500 行：市场拆为 `MarketPanel` / `MarketEntrySection` / `MarketDialogs`，诊断拆为 `DiagnosticsUi` / `DiagnosticsEntryCard`。
+
 ## 1. 目录地图
 
 ```
