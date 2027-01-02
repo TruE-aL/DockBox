@@ -7,6 +7,7 @@ import com.sasa.box.diagnostics.DiagnosticLevel
 import com.sasa.box.diagnostics.Diagnostics
 import com.sasa.box.network.CleartextAllowlist
 import com.sasa.box.network.CleartextPlatformBridge
+import com.sasa.box.network.DockBoxImageHttp
 import com.sasa.box.plugin.PluginBootstrap
 import com.whl.quickjs.android.QuickJSLoader
 
@@ -29,6 +30,8 @@ class SasaApp : Application() {
         // 明文 HTTP 白名单与 OkHttp Platform 包装必须先于任何 OkHttp 客户端创建
         CleartextAllowlist.init(this)
         CleartextPlatformBridge.install()
+        // 封面/阅读图片共享 client：必须在明文白名单桥安装之后创建
+        DockBoxImageHttp.init(this)
         // QuickJS native 库由宿主进程加载一次；漫画插件里的 Venera JS 源依赖它
         runCatching { QuickJSLoader.init() }
             .onFailure {

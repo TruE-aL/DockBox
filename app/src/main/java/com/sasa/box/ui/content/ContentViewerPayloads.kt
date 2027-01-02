@@ -75,6 +75,7 @@ import com.sasa.box.kernel.plugin.HostContentViewProvider
 import com.sasa.box.kernel.plugin.HostContentViewRequest
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.ui.calm.Calm
+import com.sasa.box.ui.calm.CalmImageLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -153,7 +154,7 @@ private fun ComicPageImage(url: String, headers: Map<String, String>) {
     LaunchedEffect(url, headers, attempt) {
         state = BitmapState.Loading
         state = try {
-            BitmapState.Ready(withContext(Dispatchers.IO) { loadBitmap(url, headers) })
+            BitmapState.Ready(CalmImageLoader.load(url, headers))
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {

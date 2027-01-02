@@ -103,21 +103,11 @@ import java.util.concurrent.TimeUnit
  * 网络请求统一放到 IO 线程，避免某些源的阻塞式实现触发主线程网络异常。
  */
 
-private val imageClient: OkHttpClient by lazy {
-    OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
-}
-
 internal sealed interface BitmapState {
     data object Loading : BitmapState
     data class Ready(val bitmap: ImageBitmap) : BitmapState
     data object Failed : BitmapState
 }
-
-internal suspend fun loadBitmap(url: String, headers: Map<String, String>): ImageBitmap =
-    CalmImageLoader.load(url, headers)
 
 /** 列表 / 详情里的封面图：委托共享 CalmCover 加载器（保留请求头、内存缓存、占位/失败态）。 */
 @Composable

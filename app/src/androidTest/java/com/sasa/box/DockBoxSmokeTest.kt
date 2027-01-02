@@ -61,11 +61,8 @@ class DockBoxSmokeTest {
         CleartextAllowlist.init(context)
         assertTrue("明文白名单桥接必须安装成功", CleartextPlatformBridge.install())
         val host = "10.0.2.2"
-        val client = OkHttpClient.Builder()
-            .connectTimeout(300, TimeUnit.MILLISECONDS)
-            .readTimeout(300, TimeUnit.MILLISECONDS)
-            .callTimeout(900, TimeUnit.MILLISECONDS)
-            .build()
+        // 复用 app 实际给封面/阅读图片注入的共享 client，证明 http:// 封面源遵循同一明文白名单
+        val client = com.sasa.box.network.DockBoxImageHttp.init(context)
 
         CleartextAllowlist.revoke(host)
         try {
