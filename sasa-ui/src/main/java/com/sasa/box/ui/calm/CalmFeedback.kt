@@ -64,6 +64,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -112,7 +114,8 @@ fun CalmErrorState(
     message: String,
     onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    title: String = "加载失败",
+    title: String = "Load failed",
+    retryLabel: String = "Retry",
     detailLabel: String? = null,
     onDetail: (() -> Unit)? = null,
 ) {
@@ -132,7 +135,7 @@ fun CalmErrorState(
         Text(message, style = MaterialTheme.typography.bodySmall, color = colors.danger)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (onRetry != null) {
-                CalmButton(text = "重试", onClick = onRetry, variant = CalmButtonVariant.Primary)
+                CalmButton(text = retryLabel, onClick = onRetry, variant = CalmButtonVariant.Primary)
             }
             if (onDetail != null && detailLabel != null) {
                 CalmButton(text = detailLabel, onClick = onDetail, variant = CalmButtonVariant.Secondary)
@@ -332,7 +335,7 @@ fun CalmDialog(
     confirmLabel: String,
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
-    dismissLabel: String? = "取消",
+    dismissLabel: String? = "Cancel",
     confirmEnabled: Boolean = true,
     danger: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
@@ -373,12 +376,14 @@ fun CalmConfirmDialog(
     confirmLabel: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    dismissLabel: String = "Cancel",
     danger: Boolean = false,
 ) {
     CalmDialog(
         title = title,
         onDismiss = onDismiss,
         confirmLabel = confirmLabel,
+        dismissLabel = dismissLabel,
         onConfirm = onConfirm,
         danger = danger,
     ) {
@@ -601,6 +606,8 @@ fun CalmCover(
 fun CalmFastScroller(
     listState: LazyListState,
     modifier: Modifier = Modifier,
+    contentDescriptionUp: String = "Scroll up",
+    contentDescriptionDown: String = "Scroll down",
 ) {
     val colors = Calm.colors
     Box(
@@ -616,6 +623,7 @@ fun CalmFastScroller(
                 .height(80.dp)
                 .clip(CircleShape)
                 .background(colors.borderStrong)
+                .semantics { contentDescription = "$contentDescriptionUp / $contentDescriptionDown" }
                 .pointerInput(listState) {
                     detectVerticalDragGestures { change, dragAmount ->
                         change.consume()

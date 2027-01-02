@@ -288,6 +288,7 @@ internal fun DiagnosticsDialog(onDismiss: () -> Unit) {
             title = stringResource(R.string.diag_clear_title),
             message = stringResource(R.string.diag_clear_confirm),
             confirmLabel = stringResource(R.string.diag_clear_confirm_action),
+            dismissLabel = stringResource(R.string.action_cancel),
             onConfirm = {
                 Diagnostics.clear()
                 confirmClear = false

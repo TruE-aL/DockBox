@@ -159,6 +159,8 @@ private fun SidebarRow(
                     canMoveDown = canMoveDown,
                     onMoveUp = onMoveUp,
                     onMoveDown = onMoveDown,
+                    moveUpLabel = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_move_up),
+                    moveDownLabel = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_move_down),
                 )
             }
         }

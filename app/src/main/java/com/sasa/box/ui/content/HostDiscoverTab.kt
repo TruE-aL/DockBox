@@ -169,6 +169,8 @@ fun HostDiscoverTab(
                     }
                     error != null && items.isEmpty() -> CalmErrorState(
                         message = error.orEmpty(),
+                        title = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_load_failed),
+                        retryLabel = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_retry),
                         onRetry = { reload += 1 },
                         modifier = Modifier.fillMaxSize(),
                     )

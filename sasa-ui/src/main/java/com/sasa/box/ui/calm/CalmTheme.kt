@@ -49,8 +49,8 @@ enum class CalmSeed(val key: String, val label: String, val swatch: Color) {
 }
 
 enum class CalmDensity(val key: String, val label: String) {
-    Compact("compact", "紧凑"),
-    Comfortable("comfortable", "舒适"),
+    Compact("compact", "Compact"),
+    Comfortable("comfortable", "Comfortable"),
     ;
 
     companion object {

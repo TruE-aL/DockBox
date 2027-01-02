@@ -52,7 +52,6 @@ import com.sasa.box.ui.calm.CalmCard
 import com.sasa.box.ui.calm.CalmDensity
 import com.sasa.box.ui.calm.CalmDialog
 import com.sasa.box.ui.calm.CalmDivider
-import com.sasa.box.ui.calm.CalmGalleryScreen
 import com.sasa.box.ui.calm.CalmSectionHeader
 import com.sasa.box.ui.calm.CalmSeed
 import com.sasa.box.ui.calm.CalmSegmented
@@ -99,11 +98,21 @@ internal fun SeedSwatch(
             }
         }
         Text(
-            text = seed.label,
+            text = stringResource(seedLabelRes(seed.key)),
             style = MaterialTheme.typography.labelSmall,
             color = if (selected) Calm.colors.accent else Calm.colors.text3,
         )
     }
+}
+
+private fun seedLabelRes(key: String): Int = when (key) {
+    "sky" -> R.string.theme_seed_sky
+    "mint" -> R.string.theme_seed_mint
+    "coral" -> R.string.theme_seed_coral
+    "tangerine" -> R.string.theme_seed_tangerine
+    "iris" -> R.string.theme_seed_iris
+    "sakura" -> R.string.theme_seed_sakura
+    else -> R.string.theme_seed_title
 }
 
 @Composable

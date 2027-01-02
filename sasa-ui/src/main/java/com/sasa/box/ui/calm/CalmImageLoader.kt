@@ -129,7 +129,8 @@ object CalmImageLoader {
         scope.launch {
             try {
                 val bitmap = loadFromDisk(key) ?: run {
-                    val httpClient = client ?: error("CalmImageLoader 未初始化：请先在 Application 注入 OkHttpClient")
+                    val httpClient = client
+                        ?: error("CalmImageLoader is not initialized; inject an OkHttpClient in Application")
                     val builder = Request.Builder().url(url)
                     headers.forEach { (name, value) ->
                         if (name.isNotBlank()) builder.header(name, value)
@@ -177,7 +178,7 @@ object CalmImageLoader {
 
     private fun decode(bytes: ByteArray): ImageBitmap {
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            ?: error("图片解码失败")
+            ?: error("Image decode failed")
         return bitmap.asImageBitmap()
     }
 

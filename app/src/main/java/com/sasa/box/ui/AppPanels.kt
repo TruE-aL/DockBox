@@ -52,7 +52,6 @@ import com.sasa.box.ui.calm.CalmCard
 import com.sasa.box.ui.calm.CalmDensity
 import com.sasa.box.ui.calm.CalmDialog
 import com.sasa.box.ui.calm.CalmDivider
-import com.sasa.box.ui.calm.CalmGalleryScreen
 import com.sasa.box.ui.calm.CalmSectionHeader
 import com.sasa.box.ui.calm.CalmSeed
 import com.sasa.box.ui.calm.CalmSegmented
@@ -452,11 +451,7 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
         DiagnosticsDialog(onDismiss = { showDiagnostics = false })
     }
     if (showGallery && BuildConfig.DEBUG) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showGallery = false }) {
-            androidx.compose.material3.Surface(color = Calm.colors.bg, shape = CalmShapesDialog) {
-                CalmGalleryScreen()
-            }
-        }
+        DebugCalmGalleryDialog(onDismiss = { showGallery = false })
     }
 
     pendingImport?.let { parsed ->

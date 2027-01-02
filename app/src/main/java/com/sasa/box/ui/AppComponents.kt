@@ -58,7 +58,8 @@ internal fun BootStatus(state: PluginBootstrap.State) {
                 Text("正在装载 DockBox 内核…", color = Calm.colors.text2)
             }
             is PluginBootstrap.State.Failed -> CalmErrorState(
-                title = "内核启动失败",
+                title = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_kernel_start_failed),
+                retryLabel = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_retry),
                 message = state.message,
             )
             is PluginBootstrap.State.Ready -> Unit

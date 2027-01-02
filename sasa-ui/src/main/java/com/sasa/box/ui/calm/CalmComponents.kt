@@ -384,7 +384,7 @@ fun CalmSearchBar(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    placeholder: String = "搜索",
+    placeholder: String = "Search",
     onSearch: (() -> Unit)? = null,
     enabled: Boolean = true,
 ) {
@@ -633,17 +633,19 @@ fun CalmReorderButtons(
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
+    moveUpLabel: String = "Move up",
+    moveDownLabel: String = "Move down",
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         CalmIconButton(
             icon = Icons.Default.KeyboardArrowUp,
-            contentDescription = "上移",
+            contentDescription = moveUpLabel,
             onClick = onMoveUp,
             enabled = canMoveUp,
         )
         CalmIconButton(
             icon = Icons.Default.KeyboardArrowDown,
-            contentDescription = "下移",
+            contentDescription = moveDownLabel,
             onClick = onMoveDown,
             enabled = canMoveDown,
         )

@@ -157,7 +157,7 @@ fun HostSearchTab(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.weight(1f),
-                placeholder = "搜索 $hostName",
+                placeholder = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_search_host, hostName),
                 onSearch = { runSearch() },
                 enabled = !loading,
             )
@@ -194,6 +194,8 @@ fun HostSearchTab(
                 }
                 error != null -> CalmErrorState(
                     message = error.orEmpty(),
+                    title = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_load_failed),
+                    retryLabel = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_retry),
                     onRetry = { runSearch() },
                     modifier = Modifier.fillMaxSize(),
                 )

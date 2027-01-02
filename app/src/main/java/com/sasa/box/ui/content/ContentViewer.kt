@@ -2,7 +2,6 @@ package com.sasa.box.ui.content
 
 import com.sasa.box.diagnostics.Diagnostics
 import com.sasa.box.diagnostics.ExceptionFormatter
-import android.graphics.BitmapFactory
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
@@ -54,6 +53,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,6 +76,7 @@ import com.sasa.box.kernel.plugin.HostContentViewCallbacks
 import com.sasa.box.kernel.plugin.HostContentViewProvider
 import com.sasa.box.kernel.plugin.HostContentViewRequest
 import com.sasa.box.kernel.source.ContentSource
+import com.sasa.box.R
 import com.sasa.box.ui.calm.Calm
 import com.sasa.box.ui.calm.CalmCover
 import com.sasa.box.ui.calm.CalmDivider
@@ -87,9 +88,6 @@ import com.sasa.box.ui.calm.CalmTopBar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
 
 /**
  * 通用内容消费层：把内核的 [ContentPayload] 渲染成可阅读 / 可播放的界面。
@@ -296,6 +294,8 @@ fun ContentViewerDialog(
                             loading -> CalmSkeleton(Modifier.fillMaxSize().padding(16.dp))
                             error != null -> CalmErrorState(
                                 message = error.orEmpty(),
+                                title = stringResource(R.string.ui_load_failed),
+                                retryLabel = stringResource(R.string.ui_retry),
                                 onRetry = { reload += 1 },
                                 modifier = Modifier.align(Alignment.Center),
                             )

@@ -177,7 +177,8 @@ fun ContentDetailDialog(
                 when {
                     loading -> DetailSkeleton()
                     error != null && detail == null -> CalmErrorState(
-                        title = "加载详情失败",
+                        title = stringResource(R.string.ui_load_detail_failed),
+                        retryLabel = stringResource(R.string.ui_retry),
                         message = error.orEmpty(),
                         onRetry = { reload += 1 },
                         modifier = Modifier.fillMaxSize(),
