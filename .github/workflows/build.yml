@@ -2,7 +2,7 @@ name: Build DockBox
 
 on:
   push:
-    branches: [ main, ui-m3-venera ]
+    branches: [ main ]
     tags: [ 'v*' ]
     paths-ignore:
       - '**.md'
@@ -10,7 +10,7 @@ on:
   # PR 只跑只读门禁（pr-check）：不暴露 secrets、不发布 nightly/Release。
   # 不使用 pull_request_target，避免对不可信 fork 代码授予写权限。
   pull_request:
-    branches: [ main, ui-m3-venera ]
+    branches: [ main ]
     paths-ignore:
       - '**.md'
       - 'docs/**'
