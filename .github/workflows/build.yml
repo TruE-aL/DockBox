@@ -176,20 +176,6 @@ jobs:
             echo "未配置固定签名密钥，本次构建使用临时 debug 签名"
           fi
 
-      - name: Record screenshot baselines (temporary)
-        run: ./gradlew :sasa-ui:testDebugUnitTest :app:testDebugUnitTest -Pscreenshots.record=true --tests '*ScreenshotTest*' --no-daemon --stacktrace
-
-      - name: Upload screenshot outputs (temporary)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: screenshot-outputs
-          path: |
-            app/build/outputs/screenshots
-            sasa-ui/build/outputs/screenshots
-          if-no-files-found: warn
-          retention-days: 7
-
       - name: Build APK
         env:
           DOCKBOX_KEYSTORE_PASSWORD: ${{ secrets.DOCKBOX_KEYSTORE_PASSWORD }}

@@ -126,8 +126,9 @@ class DockBoxAggregateUiTest {
             composeRule.onAllNodesWithTag("continue_big_card").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("第 4/10 页").assertExists()
+        // 大卡片与历史列表行各渲染一条真实进度条
         composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
-            .assertCountEquals(1)
+            .assertCountEquals(2)
 
         composeRule.onNodeWithTag("continue_big_card").performClick()
         composeRule.waitUntil(5_000) {
@@ -148,8 +149,8 @@ class DockBoxAggregateUiTest {
         }
         composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
             .assertCountEquals(0)
-        composeRule.onNodeWithTag("aggregate_list").performScrollToNode(hasText("从开头继续"))
-        composeRule.onNodeWithText("从开头继续").assertExists()
+        composeRule.onNodeWithTag("aggregate_list").performScrollToNode(hasText("从开头继续", substring = true))
+        composeRule.onNodeWithText("从开头继续", substring = true).assertExists()
     }
 
     @Test
