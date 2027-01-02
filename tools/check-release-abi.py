@@ -321,7 +321,12 @@ def main():
     for cls, names in SUSPEND_METHODS:
         methods = abi.methods_of(cls)
         for name in names:
-            if not any(mname == name and "Lkotlin/coroutines/Continuation;" in mdesc for mname, mdesc in methods):
+            # Kotlin 内联值类（如 Result）返回类型会在 JVM 方法名后追加 `-<hash>`，需兼容该 mangle
+            if not any(
+                (mname == name or mname.startswith(name + "-"))
+                and "Lkotlin/coroutines/Continuation;" in mdesc
+                for mname, mdesc in methods
+            ):
                 failures.append(
                     f"suspend 方法缺少 Continuation 描述符：{cls}->{name}"
                     f"（共 {len(methods)} 个方法，可能 Continuation 被 R8 重命名）",
@@ -333,7 +338,7 @@ def main():
             print(f"  - {item}")
         sys.exit(1)
     print(
-        f"Release ABI 检查通过：{args.apk.name}，"
+        f"Release ABI 检查通过：{args.apk.name}（{args.apk.stat().st_size} bytes），"
         f"{sum(len(d.classes) for d in abi.dexes)} 个类，"
         f"{len(REQUIRED_CLASSES)} 个关键类 / {len(REQUIRED_METHODS)} 个关键成员 / "
         f"{len(REQUIRED_FIELDS)} 个字段 / {sum(len(names) for _, names in SUSPEND_METHODS)} 个 suspend 方法",

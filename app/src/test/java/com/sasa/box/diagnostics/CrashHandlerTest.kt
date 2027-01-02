@@ -26,7 +26,7 @@ class CrashHandlerTest {
             assertSame("重复安装不能再次包装 handler", installed, Thread.getDefaultUncaughtExceptionHandler())
 
             val boom = IllegalStateException("boom")
-            installed.uncaughtException(Thread.currentThread(), boom)
+            requireNotNull(installed).uncaughtException(Thread.currentThread(), boom)
             assertEquals("崩溃应记录一次", 1, captured)
             assertEquals("必须继续调用原 handler", 1, previousCalls)
         } finally {
@@ -44,7 +44,7 @@ class CrashHandlerTest {
             CrashHandler.resetForTest(previous)
 
             CrashHandler.install { _, _ -> throw RuntimeException("logger itself failed") }
-            Thread.getDefaultUncaughtExceptionHandler()
+            requireNotNull(Thread.getDefaultUncaughtExceptionHandler())
                 .uncaughtException(Thread.currentThread(), RuntimeException("original crash"))
             assertEquals(1, previousCalls)
         } finally {
