@@ -599,6 +599,16 @@ Android 15 / SDK 35 真机冷启动无闪退，日志确认完整链路：
 - **插件启停**：`PluginBootstrap.setPluginEnabled` 持久化到 `dockbox_plugins_state/disabled_plugin_ids`；禁用后 `SasaKernel` 隐藏该插件源、HOST 入口与扩展点绑定（含父插件禁用时子插件绑定暂停、子插件禁用时自身绑定暂停），重启仍禁用；控制台 `PluginCard` 开关可即时切换。
 - 真机人工验证清单见 `docs/ManualVerification.md`。
 
+### R2 落地（2027-01-02，P2 执行包）
+
+- **R1 审查修正（任务 0）**：`PluginSignature.canonicalDigest` / `verifyPackage` / `PluginInstaller.inspectDetailed` / `unzip` 拒绝 zip 重复条目与路径规范化后的重复目标；`CleartextPlatformBridge.install` 失败会写 `Log.e(DockBox/Net)`、状态经 `CleartextAllowlist.bridgeErrorFlow` 显示在通用页，emulator instrumented 新增 `cleartextAllowlistBridgeBlocksAndAllowsByHost`；`EncryptedTextFile` 加密降级登记 `EncryptionHealth`，通用页列出文件并可「重试加密」；TOFU FirstUse 确认页/批量页补来源渠道引导文案。
+- **permissions 声明式软隔离（任务 1）**：`PermissionScopedPluginContext` 包装每个插件 `onInstall` 传入的上下文：`http()` 需 `network`、`runtime("python")` 需 `runtime.python`，否则 `SecurityException`；`HostViewPolicy` 检查 `HostDockProvider`/`HostUiProvider` View 树是否含 `WebView`（需 `webview`）。边界：`pluginDataDir`/`cacheDir` 之外文件能力不做内核级承诺；同进程 DEX 插件直接 `new OkHttpClient()`/`androidContext()`/反射可绕过，不是安全沙箱；真正硬隔离（独立进程）是后续选项。
+- **分仓库（任务 2）**：主仓 tag `v0.1.0` 发布 `com.sasa.box:sasa-kernel:0.1.0`（GitHub Packages）；`plugin-comic` / `plugin-novel` 迁至 `TruE-aL/DockBox-plugins`（来源 `DockBox@aeb3cda`），主仓 `settings.gradle.kts` 移除模块、build.yml 移除其任务；插件仓库 CI 用 Secret `DOCKBOX_PLUGIN_SIGNING_KEY` 签名并发布 `v1.0.0` Release、自动更新 `market.json`；内核 apiVersion=1 冻结规范见 §2.10。
+- **stable 发布通道（任务 3）**：`build.yml` 支持 `push tags v*` 与 `workflow_dispatch(release=true, release_tag)`；正式 Release（非 prerelease，不覆盖 nightly）使用 `assembleRelease` 构建同版本、同签名的 `dockbox_<ver>_release.apk` 与 `dockbox_python_runtime_<ver>_release.apk`（`-PappVersionName=<tag>`），Release Notes 按 feat/fix/docs/其他分类。nightly 行为保持。
+- **备份导出/恢复（任务 4）**：`app/.../backup/`（`BackupModels` / `BackupArchive` / `BackupManager`）与 `LibraryStore.exportBackup/importBackup/clearAll`；`.dockbox-backup`（zip）含书架/历史/进度（schemaVersion + 迁移钩子）、源配置密文文件与记录、插件清单与启停、市场索引源、UI 设置、TOFU 信任库；导入预览后选合并/覆盖，损坏/版本不兼容拒绝；明确不导出私钥与 Cookie/登录态明文。
+- **downloader 扩展点消费（任务 5）**：`app/.../download/`（`OfflineDownloadStore` / `OfflineAwareContentSource` / `DefaultDownloader` / `DownloadCoordinator`）；`SourceRepository.sourcesOf/allSources/sourceById` 包装离线感知源；章节离线缓存（Images 通过 `resolveImage`+`ImagePage.loader`，Text 存正文）写入所属 HOST 插件数据目录 `plugin-data/<hostId>/downloads/`；详情页单章缓存/删除与占用、聚合页总占用与清除；优先使用绑定在 HOST `downloader` 扩展点的插件实现，否则回退内置默认实现。
+- **国际化（任务 6）**：app 主要界面文案抽至 `res/values/strings.xml` / `res/values-en/strings.xml`；权限说明、通用设置、加密/备份、市场、安装/卸载确认、离线缓存等已接入 `stringResource`；市场索引支持可选 `i18n.<lang>` 与扁平 `xxxEn` 覆盖（向后兼容，缺省回退中文）；内核权限/签名状态用 `KernelStrings` 按系统 Locale 选择中/英文。`docs/ManualVerification.md` 已增补 R2 验证项。
+
 ### UI / 安全 / 升级 / 消费闭环改造（2027-01-01，main@d86454b）
 
 - 顶层导航已从 `VerticalPager(userScrollEnabled=false)` + 顶栏下拉/底栏上滑，改为 **`HorizontalPager` 整页横向跟手翻页**（`beyondViewportPageCount=1`、页间距 56dp、松手吸附 `PagerSnapDistance.atMost(1)`）；抽屉仅第一页启用边缘手势；`UiSettings.edgeOnlyPageSwipe` 为「仅左右边缘 24dp 切页」兜底模式。

@@ -116,7 +116,52 @@ object MarketIndexParser {
             group = str(obj, "group"),
             icon = str(obj, "icon"),
             abis = stringList(obj, "abis"),
+            i18n = parseLocalized(obj),
         )
+    }
+
+    /** 支持 `i18n.en.{name,description,userTitle,userBenefit,userSteps,userNeed}` 与扁平 `xxxEn` 两种写法。 */
+    private fun parseLocalized(obj: JsonObject): Map<String, MarketLocalizedText> {
+        val result = LinkedHashMap<String, MarketLocalizedText>()
+        obj.get("i18n")?.takeIf { it.isJsonObject }?.asJsonObject?.entrySet()?.forEach { (lang, el) ->
+            val localized = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
+            result[lang.lowercase()] = MarketLocalizedText(
+                name = str(localized, "name"),
+                description = str(localized, "description"),
+                userTitle = str(localized, "userTitle"),
+                userBenefit = str(localized, "userBenefit"),
+                userSteps = str(localized, "userSteps"),
+                userNeed = str(localized, "userNeed"),
+            )
+        }
+        val flatEn = MarketLocalizedText(
+            name = str(obj, "nameEn"),
+            description = str(obj, "descriptionEn"),
+            userTitle = str(obj, "userTitleEn"),
+            userBenefit = str(obj, "userBenefitEn"),
+            userSteps = str(obj, "userStepsEn"),
+            userNeed = str(obj, "userNeedEn"),
+        )
+        val hasFlatEn = listOf(
+            flatEn.name, flatEn.description, flatEn.userTitle,
+            flatEn.userBenefit, flatEn.userSteps, flatEn.userNeed,
+        ).any { it != null }
+        if (hasFlatEn) {
+            val existing = result["en"]
+            result["en"] = if (existing == null) {
+                flatEn
+            } else {
+                MarketLocalizedText(
+                    name = existing.name ?: flatEn.name,
+                    description = existing.description ?: flatEn.description,
+                    userTitle = existing.userTitle ?: flatEn.userTitle,
+                    userBenefit = existing.userBenefit ?: flatEn.userBenefit,
+                    userSteps = existing.userSteps ?: flatEn.userSteps,
+                    userNeed = existing.userNeed ?: flatEn.userNeed,
+                )
+            }
+        }
+        return result
     }
 
     private fun resolveUrl(baseDir: String, raw: String): String {

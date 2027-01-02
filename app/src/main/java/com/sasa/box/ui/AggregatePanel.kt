@@ -44,12 +44,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sasa.box.R
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.Capability
 import com.sasa.box.kernel.model.MediaItem
@@ -178,14 +180,17 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "离线缓存占用：${OfflineDownloadStore.formatBytes(offlineTotal)}",
+                    text = stringResource(
+                        R.string.offline_total,
+                        OfflineDownloadStore.formatBytes(offlineTotal),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 if (offlineTotal > 0L) {
                     TextButton(onClick = { OfflineDownloadStore.clearAll(context) }) {
-                        Text("清除全部缓存")
+                        Text(stringResource(R.string.offline_clear_all))
                     }
                 }
             }

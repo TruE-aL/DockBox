@@ -33,6 +33,18 @@ class MarketCatalogTest {
     }
 
     @Test
+    fun `parser supports optional english overrides and falls back to defaults`() {
+        val result = MarketIndexParser.parse(mockJson, indexUrl)
+        val comic = result.index.plugins.first { it.id == "host.comic" }
+        assertEquals("看漫画", comic.displayTitle("zh"))
+        assertEquals("Read Comics", comic.displayTitle("en"))
+        assertTrue(comic.localizedBenefit("en")!!.contains("Mihon"))
+        // 没有 en 覆盖时回退默认中文字段
+        val filter = result.index.plugins.first { it.id == "addon.comic.filter" }
+        assertEquals("去广告", filter.displayTitle("en"))
+    }
+
+    @Test
     fun `parser resolves relative download urls against index directory`() {
         val json = """
             {

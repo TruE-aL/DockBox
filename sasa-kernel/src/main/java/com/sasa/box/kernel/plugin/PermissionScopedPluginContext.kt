@@ -20,10 +20,13 @@ class PermissionScopedPluginContext(
     private val manifest: PluginManifest,
 ) : PluginContext {
 
-    private fun requirePermission(permission: PluginPermission, action: String) {
+    private fun requirePermission(permission: PluginPermission, action: String, actionEn: String) {
         if (permission.id !in manifest.permissions) {
             throw SecurityException(
-                "插件 ${manifest.id} 未声明 ${permission.id} 权限，无法$action",
+                KernelStrings.text(
+                    "插件 ${manifest.id} 未声明 ${permission.id} 权限，无法$action",
+                    "Plugin ${manifest.id} does not declare permission ${permission.id}; cannot $actionEn",
+                ),
             )
         }
     }
@@ -35,7 +38,7 @@ class PermissionScopedPluginContext(
     override fun log(pluginId: String, message: String) = base.log(pluginId, message)
 
     override fun http(): PluginHttp {
-        requirePermission(PluginPermission.NETWORK, "访问网络")
+        requirePermission(PluginPermission.NETWORK, "访问网络", "access the network")
         return base.http()
     }
 
@@ -58,7 +61,7 @@ class PermissionScopedPluginContext(
 
     override fun runtime(id: String): RuntimeService? {
         if (id == "python") {
-            requirePermission(PluginPermission.RUNTIME_PYTHON, "使用 Python 运行时")
+            requirePermission(PluginPermission.RUNTIME_PYTHON, "使用 Python 运行时", "use the Python runtime")
         }
         return base.runtime(id)
     }

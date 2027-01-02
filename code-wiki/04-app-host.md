@@ -287,7 +287,10 @@ UI 结构：
 | `market/*.kt` | 索引解析、兼容/更新过滤、依赖闭包、HTTP 缓存、下载校验、索引源配置 |
 | `network/CleartextAllowlist.kt` / `CleartextPlatformBridge.java` | 明文白名单存储与 OkHttp Platform 桥接 |
 | `plugin/PluginTrustStore.kt` | 签名公钥 TOFU 信任库 |
-| `sasa-kernel/.../security/*.kt` | 权限枚举、Ed25519 签名校验、AES/GCM SecretBox/EncryptedTextFile |
+| `sasa-kernel/.../security/*.kt` | 权限枚举、Ed25519 签名校验、AES/GCM SecretBox/EncryptedTextFile、EncryptionHealth |
+| `backup/*.kt` | `.dockbox-backup` 归档（BackupArchive）与 Android 导出/导入（BackupManager） |
+| `download/*.kt` | downloader 扩展点消费方、内置离线下载、离线感知源包装 |
+| `res/values-en/strings.xml` | 英文界面资源（默认中文在 `values/strings.xml`） |
 | `ui/content/HostContent.kt` | 发现 / 搜索 / 源管理 / 详情 |
 | `ui/content/ContentViewer.kt` | 统一查看器（文本/视频/Web 与 HOST 自定义内容 View 入口；无插件的图片兜底） |
 | `ui/content/SourceSettingsDialog.kt` | 源设置与登录（密码/Cookie/WebView） |

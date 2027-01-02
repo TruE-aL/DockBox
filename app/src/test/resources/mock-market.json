@@ -23,6 +23,13 @@
       "author": "DockBox",
       "userTitle": "看漫画",
       "userBenefit": "装上后可以导入 Mihon 与 Venera 漫画源",
+      "i18n": {
+        "en": {
+          "userTitle": "Read Comics",
+          "userBenefit": "Import Mihon and Venera comic sources with a built-in reader"
+        }
+      },
+      "userTitleEn": "Read Comics",
       "group": "recommend",
       "abis": ["arm64-v8a", "x86_64"]
     },

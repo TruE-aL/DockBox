@@ -52,9 +52,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sasa.box.R
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.security.PluginSignature
 import com.sasa.box.market.MarketCatalog
@@ -66,6 +68,7 @@ import com.sasa.box.market.MarketSettings
 import com.sasa.box.plugin.PluginBootstrap
 import com.sasa.box.plugin.PluginTrustDecision
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * 应用内插件市场：多索引抓取 + 缓存、按内核/ABI 过滤、依赖闭包解析、
@@ -77,6 +80,7 @@ internal fun MarketPanel(
     manifests: List<PluginManifest>,
 ) {
     val context = LocalContext.current
+    val language = remember { Locale.getDefault().language }
     val scope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val kernelVersion = ready.kernel.kernelVersion
@@ -153,17 +157,18 @@ internal fun MarketPanel(
             return
         }
         preparing = true
-        progressText = "准备下载 ${resolution.items.size} 个插件…"
+        progressText = context.getString(R.string.market_prepare_progress, resolution.items.size)
         scope.launch {
             val prepared = mutableListOf<PluginBootstrap.PreparedPackage>()
             var failure: String? = null
             for ((index, item) in resolution.items.withIndex()) {
-                progressText = "下载 ${index + 1}/${resolution.items.size}：${item.displayTitle}"
+                val title = item.displayTitle(language)
+                progressText = "下载 ${index + 1}/${resolution.items.size}：$title"
                 val fileResult = MarketRepository.downloadPackage(context, item) { done, total ->
                     val text = if (total > 0) {
-                        "下载 ${index + 1}/${resolution.items.size}：${item.displayTitle} ${done * 100 / total}%"
+                        "下载 ${index + 1}/${resolution.items.size}：$title ${done * 100 / total}%"
                     } else {
-                        "下载 ${index + 1}/${resolution.items.size}：${item.displayTitle} ${done / 1024}KB"
+                        "下载 ${index + 1}/${resolution.items.size}：$title ${done / 1024}KB"
                     }
                     mainHandler.post { progressText = text }
                 }
@@ -172,7 +177,7 @@ internal fun MarketPanel(
                     failure = fileResult.exceptionOrNull()?.message ?: "下载失败"
                     break
                 }
-                progressText = "校验并准备：${item.displayTitle}"
+                progressText = "校验并准备：$title"
                 val prepResult = PluginBootstrap.prepareDownloadedPackage(
                     context = context,
                     packageFile = file,
@@ -210,7 +215,7 @@ internal fun MarketPanel(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "插件市场",
+                        text = stringResource(R.string.market_title),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
@@ -230,22 +235,42 @@ internal fun MarketPanel(
                     if (loading) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Default.Refresh, contentDescription = "刷新市场索引")
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = stringResource(R.string.market_refresh_desc),
+                        )
                     }
                 }
                 IconButton(onClick = { showSettings = true }, enabled = !preparing) {
-                    Icon(Icons.Default.Settings, contentDescription = "市场索引设置")
+                    Icon(
+                        Icons.Default.Settings,
+                        contentDescription = stringResource(R.string.market_settings_desc),
+                    )
                 }
             }
             TabRow(selectedTabIndex = tab) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("推荐") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("全部") })
+                Tab(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    text = { Text(stringResource(R.string.market_tab_recommend)) },
+                )
+                Tab(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    text = { Text(stringResource(R.string.market_tab_all)) },
+                )
                 Tab(
                     selected = tab == 2,
                     onClick = { tab = 2 },
                     text = {
                         val updateCount = installedEntries.count { it.hasUpdate }
-                        Text(if (updateCount > 0) "已装（$updateCount 更新）" else "已装")
+                        Text(
+                            if (updateCount > 0) {
+                                stringResource(R.string.market_tab_installed_updates, updateCount)
+                            } else {
+                                stringResource(R.string.market_tab_installed)
+                            },
+                        )
                     },
                 )
             }
@@ -257,7 +282,7 @@ internal fun MarketPanel(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator()
                         Spacer(Modifier.size(12.dp))
-                        Text("正在加载插件市场…")
+                        Text(stringResource(R.string.market_loading))
                     }
                 }
                 else -> {
@@ -284,11 +309,13 @@ internal fun MarketPanel(
                             }
                         }
                         if (tab == 0 && visibleEntries.isEmpty()) {
-                            item { HintCard("还没有推荐插件，切换到「全部」查看或刷新索引") }
+                            item { HintCard(stringResource(R.string.market_no_recommend)) }
                         } else if (visibleEntries.isEmpty()) {
                             item {
                                 HintCard(
-                                    if (tab == 2) "还没有安装插件" else "索引里还没有插件",
+                                    stringResource(
+                                        if (tab == 2) R.string.market_no_installed else R.string.market_no_plugins,
+                                    ),
                                 )
                             }
                         } else {
@@ -309,7 +336,7 @@ internal fun MarketPanel(
         if (preparing) {
             AlertDialog(
                 onDismissRequest = {},
-                title = { Text("正在准备插件包") },
+                title = { Text(stringResource(R.string.market_prepare_title)) },
                 text = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -404,6 +431,8 @@ private fun MarketEntryCard(
     onInstall: (MarketPlugin) -> Unit,
 ) {
     val plugin = entry.plugin
+    val context = LocalContext.current
+    val language = remember { Locale.getDefault().language }
     val unsigned = plugin.signature.isNullOrBlank()
     val known = plugin.kind == "HOST" || plugin.kind == "ADDON"
     Card(
@@ -416,7 +445,7 @@ private fun MarketEntryCard(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = plugin.displayTitle,
+                    text = plugin.displayTitle(language),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
@@ -430,13 +459,13 @@ private fun MarketEntryCard(
                 Spacer(Modifier.width(6.dp))
                 if (unsigned) {
                     MarketBadge(
-                        text = "未签名",
+                        text = stringResource(R.string.market_badge_unsigned),
                         container = MaterialTheme.colorScheme.errorContainer,
                         content = MaterialTheme.colorScheme.onErrorContainer,
                     )
                 } else {
                     MarketBadge(
-                        text = "已签名",
+                        text = stringResource(R.string.market_badge_signed),
                         container = MaterialTheme.colorScheme.primaryContainer,
                         content = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
@@ -448,14 +477,13 @@ private fun MarketEntryCard(
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.primary,
             )
-            val summary = plugin.userBenefit?.takeIf { it.isNotBlank() }
-                ?: plugin.description?.takeIf { it.isNotBlank() }
+            val summary = plugin.localizedBenefit(language)
             if (summary != null) {
                 Text(text = summary, style = MaterialTheme.typography.bodyMedium)
             }
-            plugin.userNeed?.takeIf { it.isNotBlank() }?.let { need ->
+            plugin.localizedNeed(language)?.takeIf { it.isNotBlank() }?.let { need ->
                 Text(
-                    text = "需要：$need",
+                    text = stringResource(R.string.market_need_prefix, need),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -464,9 +492,9 @@ private fun MarketEntryCard(
             if (installedVersion != null) {
                 Text(
                     text = if (entry.hasUpdate) {
-                        "已安装 v$installedVersion → 可更新 v${plugin.version}"
+                        stringResource(R.string.market_update_available, installedVersion, plugin.version)
                     } else {
-                        "已安装 v$installedVersion"
+                        stringResource(R.string.market_installed_version, installedVersion)
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = if (entry.hasUpdate) {
@@ -485,7 +513,8 @@ private fun MarketEntryCard(
             }
             if (plugin.permissions.isNotEmpty()) {
                 Text(
-                    text = "权限：" + plugin.permissions.joinToString("、") { permissionInfo(it).title },
+                    text = context.getString(R.string.market_permissions_prefix) +
+                        plugin.permissions.joinToString("、") { permissionInfo(context, it).title },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -496,25 +525,31 @@ private fun MarketEntryCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 when {
-                    !known -> TextButton(onClick = {}, enabled = false) { Text("索引中无此插件") }
-                    !entry.compatible -> TextButton(onClick = {}, enabled = false) { Text("不兼容") }
+                    !known -> TextButton(onClick = {}, enabled = false) {
+                        Text(stringResource(R.string.market_action_index_missing))
+                    }
+                    !entry.compatible -> TextButton(onClick = {}, enabled = false) {
+                        Text(stringResource(R.string.market_action_not_compatible))
+                    }
                     showUpdateAction && entry.installed && entry.hasUpdate -> Button(
                         onClick = { onInstall(plugin) },
                         enabled = !busy,
-                    ) { Text("更新") }
-                    showUpdateAction && entry.installed -> TextButton(onClick = {}, enabled = false) { Text("已是最新") }
+                    ) { Text(stringResource(R.string.market_action_update)) }
+                    showUpdateAction && entry.installed -> TextButton(onClick = {}, enabled = false) {
+                        Text(stringResource(R.string.market_action_installed_latest))
+                    }
                     entry.installed && !entry.hasUpdate -> TextButton(
                         onClick = { onInstall(plugin) },
                         enabled = !busy,
-                    ) { Text("已安装 · 重装") }
+                    ) { Text(stringResource(R.string.market_action_reinstall)) }
                     entry.hasUpdate -> Button(
                         onClick = { onInstall(plugin) },
                         enabled = !busy,
-                    ) { Text("更新") }
+                    ) { Text(stringResource(R.string.market_action_update)) }
                     else -> Button(
                         onClick = { onInstall(plugin) },
                         enabled = !busy,
-                    ) { Text("安装") }
+                    ) { Text(stringResource(R.string.market_action_install)) }
                 }
             }
         }
@@ -545,13 +580,14 @@ private fun BatchInstallDialog(
     onDismiss: () -> Unit,
     onConfirm: (allowKeyChange: Boolean) -> Unit,
 ) {
+    val context = LocalContext.current
     val keyChanged = packages.any { it.trustDecision is PluginTrustDecision.KeyChanged }
     val hasUnsigned = packages.any { it.signature !is PluginSignature.VerifyResult.Verified }
     var acknowledged by remember(packages) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (!installing) onDismiss() },
         icon = { Icon(Icons.Default.Warning, contentDescription = null) },
-        title = { Text("将安装/更新 ${packages.size} 个插件") },
+        title = { Text(stringResource(R.string.market_batch_title, packages.size)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -591,7 +627,10 @@ private fun BatchInstallDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = "签名：${pkg.signature.displayStatus}",
+                                text = stringResource(
+                                    R.string.market_batch_signature_prefix,
+                                    pkg.signature.displayStatus,
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (pkg.signature is PluginSignature.VerifyResult.Verified) {
                                     MaterialTheme.colorScheme.primary
@@ -600,28 +639,31 @@ private fun BatchInstallDialog(
                                 },
                             )
                             Text(
-                                text = "权限：" + if (manifest.permissions.isEmpty()) {
-                                    "未声明额外权限"
-                                } else {
-                                    manifest.permissions.joinToString("、") { permissionInfo(it).title }
-                                },
+                                text = stringResource(R.string.market_batch_permissions_prefix) +
+                                    if (manifest.permissions.isEmpty()) {
+                                        stringResource(R.string.market_batch_no_permissions)
+                                    } else {
+                                        manifest.permissions.joinToString("、") {
+                                            permissionInfo(context, it).title
+                                        }
+                                    },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             when (val trust = pkg.trustDecision) {
                                 PluginTrustDecision.Unsigned -> Text(
-                                    text = "未签名：无法验证来源与完整性",
+                                    text = stringResource(R.string.market_batch_unsigned_detail),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.error,
                                 )
                                 is PluginTrustDecision.Trusted -> Unit
                                 is PluginTrustDecision.FirstUse -> Text(
-                                    text = "首次使用公钥 ${trust.pubkeyId}（TOFU）：请确认来源渠道可信，首次信任后同密钥不再提示",
+                                    text = stringResource(R.string.market_batch_first_use, trust.pubkeyId),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 is PluginTrustDecision.KeyChanged -> Text(
-                                    text = "公钥变更：${trust.pubkeyId}",
+                                    text = stringResource(R.string.market_batch_key_changed, trust.pubkeyId),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.error,
                                     fontWeight = FontWeight.SemiBold,
@@ -638,7 +680,7 @@ private fun BatchInstallDialog(
                             enabled = !installing,
                         )
                         Text(
-                            text = "我确认签名公钥已更换，并信任新公钥",
+                            text = stringResource(R.string.market_batch_key_change_ack),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -646,11 +688,10 @@ private fun BatchInstallDialog(
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
-                    text = if (hasUnsigned) {
-                        "包含未签名插件：插件代码会在 DockBox 进程内执行，请确认来源可信。"
-                    } else {
-                        "插件代码会在 DockBox 进程内执行，并按依赖顺序安装。"
-                    },
+                    text = stringResource(
+                        if (hasUnsigned) R.string.market_batch_unsigned_warning
+                        else R.string.market_batch_install_warning,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (hasUnsigned) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -660,10 +701,18 @@ private fun BatchInstallDialog(
             TextButton(
                 enabled = !installing && (!keyChanged || acknowledged),
                 onClick = { onConfirm(acknowledged) },
-            ) { Text(if (installing) "安装中…" else "同意并安装") }
+            ) {
+                Text(
+                    stringResource(
+                        if (installing) R.string.market_batch_installing else R.string.market_batch_agree,
+                    ),
+                )
+            }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !installing) { Text("取消") }
+            TextButton(onClick = onDismiss, enabled = !installing) {
+                Text(stringResource(R.string.market_batch_cancel))
+            }
         },
     )
 }
@@ -674,12 +723,13 @@ private fun MarketIndexSettingsDialog(
     onDismiss: () -> Unit,
     onSave: (List<String>) -> Unit,
 ) {
+    val context = LocalContext.current
     var urls by remember(initial) { mutableStateOf(initial) }
     var newUrl by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("市场索引源") },
+        title = { Text(stringResource(R.string.market_index_settings_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -706,17 +756,17 @@ private fun MarketIndexSettingsDialog(
                             error = null
                         },
                         modifier = Modifier.weight(1f),
-                        label = { Text("新增索引 URL") },
-                        placeholder = { Text("https://…/market.json") },
+                        label = { Text(stringResource(R.string.market_index_new_label)) },
+                        placeholder = { Text(stringResource(R.string.market_index_new_placeholder)) },
                         singleLine = true,
                     )
                     IconButton(
                         onClick = {
                             val trimmed = newUrl.trim()
                             if (!MarketSettings.isValidIndexUrl(trimmed)) {
-                                error = "请输入 http:// 或 https:// 开头的地址"
+                                error = context.getString(R.string.market_index_invalid)
                             } else if (trimmed in urls) {
-                                error = "该索引源已存在"
+                                error = context.getString(R.string.market_index_duplicate)
                             } else {
                                 urls = urls + trimmed
                                 newUrl = ""
@@ -728,20 +778,20 @@ private fun MarketIndexSettingsDialog(
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                 }
                 Text(
-                    text = "默认索引：${MarketSettings.DEFAULT_INDEX_URL}",
+                    text = stringResource(R.string.market_index_default, MarketSettings.DEFAULT_INDEX_URL),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 TextButton(onClick = { urls = listOf(MarketSettings.DEFAULT_INDEX_URL) }) {
-                    Text("恢复默认索引")
+                    Text(stringResource(R.string.market_index_reset))
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(urls) }) { Text("保存并刷新") }
+            TextButton(onClick = { onSave(urls) }) { Text(stringResource(R.string.market_index_save)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.market_index_cancel)) }
         },
     )
 }

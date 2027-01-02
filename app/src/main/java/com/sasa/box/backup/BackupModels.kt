@@ -60,7 +60,7 @@ data class BackupLibrary(
 data class BackupSourceConfigs(
     val recordsJson: String? = null,
     val disabledJson: String? = null,
-    /** zip 内源配置文件条目（source-configs/*.cfg 与 mihon-sources/*），内容为原样密文/文件字节。 */
+    /** zip 内源配置文件条目（source-configs/ 与 mihon-sources/ 下的文件），内容为原样密文/文件字节。 */
     val files: List<String> = emptyList(),
 )
 
@@ -95,6 +95,6 @@ data class BackupBundle(
     val sourceConfigs: BackupSourceConfigs = BackupSourceConfigs(),
     val plugins: BackupPlugins = BackupPlugins(),
     val settings: BackupSettings = BackupSettings(),
-    /** 仅 TOFU 公钥信任库：pubkeyId -> SPKI DER Base64。 */
+    /** 仅 TOFU 公钥信任库：pubkeyId 到 SPKI DER Base64 的映射。 */
     val trust: Map<String, String> = emptyMap(),
 )

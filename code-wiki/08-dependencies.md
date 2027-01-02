@@ -120,11 +120,17 @@
 | `VideoHostPlugin` / `ZeroSourceFactory` / `ZeroSource` | `plugin-video-zero/...` | 影视 HOST 与 CatVod/hipy 适配 |
 | `TestFilterPlugin` / `TestHostPlugin` | `plugin-test-filter` / `plugin-test-host` | DEX 链路与热插拔验证插件 |
 
-## 8.4 已知限制与待办
+## 8.4 R2 架构补充
+
+- **分仓库与内核冻结**：主仓发布 tag `v0.1.0` -> GitHub Packages `com.sasa.box:sasa-kernel:0.1.0`；`DockBox-plugins` 通过 `compileOnly("com.sasa.box:sasa-kernel:0.1.0")` 构建 `plugin-comic`/`plugin-novel`，CI 签名 `.sasap`、发布 `v1.0.0` Release 并自动更新 `market.json`。`apiVersion=1` 兼容承诺与发版流程见 `AGENTS.md` 2.10。
+- **新增 app 模块**：`backup/`（`.dockbox-backup` 归档与 Android 装配）、`download/`（离线下载存储、`OfflineAwareContentSource`、`DefaultDownloader`、`DownloadCoordinator`）、`market` 多语言字段、`res/values-en/strings.xml`。
+- **权限软隔离**：`PermissionScopedPluginContext` + `HostViewPolicy`；明确不是安全沙箱（同进程可绕过），真正硬隔离（独立进程）列为后续选项。
+
+## 8.5 已知限制与待办
 
 > 以下均来自源码/配置/注释的可见事实，供接手者参考。
 
-1. **漫画/小说插件不在主 APK 内**：`app` 未依赖 `plugin-comic` 与 `plugin-novel`，两者均需手动导入 `.sasap`；`host.novel` 升级后历史书源配置会在导入插件时由 `SourceRepository.onHostInstalled()` 恢复。
+1. **漫画/小说插件已迁出主仓**：源码在独立仓库 `TruE-aL/DockBox-plugins`（来源 `DockBox@aeb3cda`），依赖 `com.sasa.box:sasa-kernel:0.1.0`（GitHub Packages）；主仓 `settings.gradle.kts` 不再包含这两个模块，应用内「市场」从 `market.json` 安装其 `.sasap`。
 2. **`runtime-python/assets/python-assets` 缺少 hipy 资源**：当前仓库仅跟踪 `requirements.txt`；`zero_bridge.setup()` 依赖 `proxy_handler`、`spider_test` 等模块，缺失时运行时会启动失败。需在构建环境补齐（例如放入原版 pyc 资源），否则影视 Python 源不可用。
 3. **本地代理未实现完整链路**：`base.localProxy` / `t4_api` 仅提供端口与地址约定；仓库内未发现实际 HTTP 代理服务实现，`needProxy` 字段在 `ContentViewer` 中未消费。
 4. **Legado 引擎覆盖面**：现已支持 Rhino `@js`/`jsLib`、CSS/JSONPath/XPath/正则、变量、Cookie、多页目录/正文等；但无真实 WebView，`@webjs` 仅退回 Rhino（依赖 DOM 的脚本可能为空），`webJs`/`loginUrl`/`loginUi`/`coverDecodeJs` 等字段未完整实现；Cookie 域名归一化为最后两段；Legado 漫画源未实现（`host.comic` 注册 `mihon` 与 `venera` 两个工厂）。小说阅读器目前覆盖滚动阅读、章节 / 目录、字号 / 主题、进度与内存缓存 / 预取，分页、本地持久化缓存、书签与朗读尚未实现。

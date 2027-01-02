@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DockBox</string>
+
+    <!-- General -->
+    <string name="general_title">General</string>
+    <string name="general_body">Global DockBox settings: appearance, storage, and kernel information live here, independent of individual plugins.</string>
+    <string name="appearance_section">Appearance &amp; Gestures</string>
+    <string name="dynamic_color_title">Dynamic color</string>
+    <string name="dynamic_color_sub">Generate Material You colors from wallpaper (Android 12+)</string>
+    <string name="pure_black_title">Pure black</string>
+    <string name="pure_black_sub">Use pure black backgrounds in dark mode to save OLED power</string>
+    <string name="edge_swipe_title">Edge-only page swipe</string>
+    <string name="edge_swipe_sub">Off: swipe anywhere to change Dock pages. On: only swipes starting within ~24dp of either edge (fallback mode).</string>
+    <string name="general_hint">Reorder sidebar items with the pencil button in the drawer header. Swipe left/right anywhere to switch Dock pages; vertical scrolling never triggers a page change.</string>
+
+    <!-- Cleartext HTTP allowlist -->
+    <string name="http_whitelist_title">Cleartext HTTP allowlist</string>
+    <string name="http_whitelist_desc">Cleartext HTTP is blocked by default. When a source import detects an http:// domain, it is added to the pending list and only allowed domains are permitted after confirmation (WebView still follows the system cleartext policy).</string>
+    <string name="http_bridge_failed">Cleartext allowlist bridge failed to install: %1$s. Confirmed http domains will still be blocked by the system (see DockBox/Net logs).</string>
+    <string name="http_bridge_active">Cleartext allowlist bridge is active (only the allowed domains below are permitted).</string>
+    <string name="http_no_domains">No pending or allowed domains</string>
+    <string name="http_pending">Pending</string>
+    <string name="http_allowed">Allowed</string>
+    <string name="http_allow">Allow</string>
+    <string name="http_deny">Deny</string>
+    <string name="http_remove">Remove</string>
+
+    <!-- Sensitive data encryption -->
+    <string name="encryption_title">Sensitive data encryption</string>
+    <string name="encryption_ok">All sensitive data files are stored encrypted.</string>
+    <string name="encryption_failed_desc">The following sensitive data files failed to encrypt and are kept in plaintext to avoid losing login state. Retry encryption after fixing the issue:</string>
+    <string name="encryption_retry">Retry encryption</string>
+
+    <!-- Backup & restore -->
+    <string name="backup_title">Backup &amp; Restore</string>
+    <string name="backup_desc">Export a single .dockbox-backup (zip) containing library/history/progress, source config ciphertext, plugin list and enabled state, market indexes, UI settings, and TOFU trust store. Private keys and plaintext cookies/login state are never included; source configs usually require signing in again on another device.</string>
+    <string name="backup_export">Export backup</string>
+    <string name="backup_import">Import backup</string>
+    <string name="backup_processing">Working…</string>
+    <string name="backup_dialog_title">Import backup</string>
+    <string name="backup_preview_confirm_desc">Choose “Merge” (keep existing data) or “Overwrite” (clear existing library/history/progress first).</string>
+    <string name="backup_merge">Merge import</string>
+    <string name="backup_overwrite">Overwrite import</string>
+    <string name="backup_cancel">Cancel</string>
+    <string name="backup_export_ok">Exported: shelf %1$d / history %2$d / progress %3$d / source files %4$d / plugins %5$d</string>
+    <string name="backup_export_failed">Export failed: %1$s</string>
+    <string name="backup_read_failed">Failed to read backup: %1$s</string>
+    <string name="backup_import_failed">Import failed: %1$s</string>
+    <string name="backup_preview_line_time">Backup time: %1$s (schema v%2$d)</string>
+    <string name="backup_preview_line_version">Source version: %1$s</string>
+    <string name="backup_preview_line_library">Shelf %1$d · History %2$d · Progress %3$d</string>
+    <string name="backup_preview_line_sources">Source configs: %1$d files (encrypted ciphertext)</string>
+    <string name="backup_preview_line_plugins">Plugins: %1$d (enabled state only, plugin packages not included)</string>
+    <string name="backup_preview_line_settings">Market indexes: %1$d · TOFU keys: %2$d</string>
+    <string name="backup_preview_line_note">Not included: signing private keys, plaintext cookies/login state. Source config ciphertext usually cannot be decrypted on another device; sign in or import sources again.</string>
+    <string name="backup_result_apply">Imported (%1$s): shelf %2$d / history %3$d / progress %4$d / source files %5$d / disabled plugin records %6$d.\nNote: cookies/login state are not exported; source configs from other devices require signing in or importing sources again.</string>
+    <string name="backup_mode_merge">merge</string>
+    <string name="backup_mode_overwrite">overwrite</string>
+
+    <!-- About -->
+    <string name="about_title">About</string>
+    <string name="about_kernel">Kernel</string>
+    <string name="about_plugins">Installed plugins</string>
+    <string name="about_plugins_count">%1$d</string>
+    <string name="about_package">Package name</string>
+
+    <!-- Permissions -->
+    <string name="permission_network_title">Network access</string>
+    <string name="permission_network_desc">Allows the plugin to access the internet for sources, images, and updates</string>
+    <string name="permission_storage_title">Local storage</string>
+    <string name="permission_storage_desc">Allows the plugin to read and write its private data and cache files</string>
+    <string name="permission_python_title">Python runtime</string>
+    <string name="permission_python_desc">Allows the plugin to use the built-in Python runtime for video source scripts</string>
+    <string name="permission_webview_title">WebView</string>
+    <string name="permission_webview_desc">Allows the plugin to use WebView for login pages or web content</string>
+    <string name="permission_unknown_desc">The plugin declared an unknown permission; no extra capability is granted in this version</string>
+
+    <!-- Plugin market -->
+    <string name="market_title">Plugin Market</string>
+    <string name="market_tab_recommend">Recommended</string>
+    <string name="market_tab_all">All</string>
+    <string name="market_tab_installed">Installed</string>
+    <string name="market_tab_installed_updates">Installed (%1$d updates)</string>
+    <string name="market_refresh_desc">Refresh market indexes</string>
+    <string name="market_settings_desc">Market index settings</string>
+    <string name="market_loading">Loading plugin market…</string>
+    <string name="market_no_recommend">No recommended plugins yet. Switch to “All” or refresh indexes</string>
+    <string name="market_no_plugins">No plugins in the index yet</string>
+    <string name="market_no_installed">No plugins installed yet</string>
+    <string name="market_badge_unsigned">Unsigned</string>
+    <string name="market_badge_signed">Signed</string>
+    <string name="market_installed_version">Installed v%1$s</string>
+    <string name="market_update_available">Installed v%1$s → update to v%2$s</string>
+    <string name="market_permissions_prefix">Permissions: </string>
+    <string name="market_need_prefix">Requires: %1$s</string>
+    <string name="market_action_install">Install</string>
+    <string name="market_action_update">Update</string>
+    <string name="market_action_installed_latest">Up to date</string>
+    <string name="market_action_not_compatible">Incompatible</string>
+    <string name="market_action_index_missing">Not in index</string>
+    <string name="market_action_reinstall">Installed · Reinstall</string>
+    <string name="market_prepare_title">Preparing plugin packages</string>
+    <string name="market_prepare_progress">Preparing to download %1$d plugins…</string>
+    <string name="market_batch_title">Install/update %1$d plugins</string>
+    <string name="market_batch_signature_prefix">Signature: %1$s</string>
+    <string name="market_batch_permissions_prefix">Permissions: </string>
+    <string name="market_batch_no_permissions">No extra permissions declared</string>
+    <string name="market_batch_unsigned_detail">Unsigned: source and integrity cannot be verified</string>
+    <string name="market_batch_first_use">First use of public key %1$s (TOFU). Confirm the source channel is trustworthy; once trusted, the same key won’t prompt again.</string>
+    <string name="market_batch_key_changed">Public key changed: %1$s</string>
+    <string name="market_batch_key_change_ack">I confirm the signing public key changed and trust the new key</string>
+    <string name="market_batch_unsigned_warning">Includes unsigned plugins: plugin code runs inside the DockBox process. Only install from trusted sources.</string>
+    <string name="market_batch_install_warning">Plugin code runs inside the DockBox process and will be installed in dependency order.</string>
+    <string name="market_batch_agree">Agree &amp; install</string>
+    <string name="market_batch_installing">Installing…</string>
+    <string name="market_batch_cancel">Cancel</string>
+    <string name="market_index_settings_title">Market index sources</string>
+    <string name="market_index_new_label">Add index URL</string>
+    <string name="market_index_new_placeholder">https://…/market.json</string>
+    <string name="market_index_invalid">Enter an address starting with http:// or https://</string>
+    <string name="market_index_duplicate">This index source already exists</string>
+    <string name="market_index_default">Default index: %1$s</string>
+    <string name="market_index_reset">Restore default index</string>
+    <string name="market_index_save">Save &amp; refresh</string>
+    <string name="market_index_cancel">Cancel</string>
+
+    <!-- Offline download -->
+    <string name="offline_chapter_summary">Offline %1$d chapters · %2$s</string>
+    <string name="offline_action_cache">Cache</string>
+    <string name="offline_action_delete">Remove cache</string>
+    <string name="offline_caching">Caching: %1$s…</string>
+    <string name="offline_cached_ok">Cached (%1$s): %2$s</string>
+    <string name="offline_cached_failed">Cache failed (%1$s): %2$s</string>
+    <string name="offline_deleted">Deleted offline cache: %1$s</string>
+    <string name="offline_total">Offline cache size: %1$s</string>
+    <string name="offline_clear_all">Clear all cache</string>
+
+    <!-- Install / uninstall confirmation -->
+    <string name="import_title_install">Install external plugin?</string>
+    <string name="import_title_upgrade">Upgrade plugin?</string>
+    <string name="info_name">Name</string>
+    <string name="info_version">Version</string>
+    <string name="info_author">Author</string>
+    <string name="info_type">Type</string>
+    <string name="info_source">Source</string>
+    <string name="info_size">Size</string>
+    <string name="info_signature">Signature</string>
+    <string name="info_undeclared">Not declared</string>
+    <string name="info_version_upgrade">v%1$s → v%2$s</string>
+    <string name="info_version_single">v%1$s</string>
+    <string name="permission_section">Permissions</string>
+    <string name="permission_none">No extra permissions declared</string>
+    <string name="trust_unsigned">Unsigned plugin: source and integrity cannot be verified. Confirm carefully before installing.</string>
+    <string name="trust_trusted">Signature verified; public key fingerprint %1$s is trusted.</string>
+    <string name="trust_first_use">First use of public key %1$s; it will be recorded after installation (TOFU). Make sure the plugin source channel is trustworthy; once trusted, the same key won’t prompt again.</string>
+    <string name="trust_key_changed">Warning: the public key for pubkeyId=%1$s differs from the recorded key. This may be a key rotation or man-in-the-middle replacement.</string>
+    <string name="trust_abnormal">Abnormal signature status: %1$s</string>
+    <string name="trust_key_change_ack">I confirm the signing public key changed and trust the new key</string>
+    <string name="import_risk_text">Equivalent to installing an APK: DEX code runs inside the DockBox process with the host’s app permissions and access to your network and local data. Only install from sources you trust.</string>
+    <string name="import_sha_label">SHA-256 verification (optional)</string>
+    <string name="import_sha_placeholder">Leave blank to skip</string>
+    <string name="import_processing">Working…</string>
+    <string name="import_agree_upgrade">Agree &amp; upgrade</string>
+    <string name="import_agree_install">Agree &amp; install</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="uninstall_title">Uninstall %1$s?</string>
+    <string name="uninstall_desc">This cascades to child plugins and deletes the plugin directory and its data directory. You can import it again later.</string>
+    <string name="uninstall_action">Uninstall</string>
+    <string name="uninstalling">Uninstalling…</string>
+    <string name="host_sources_dialog_title">%1$s · Sources</string>
+    <string name="host_sources_no_type">This plugin does not declare a content type</string>
+    <string name="action_close">Close</string>
+</resources>

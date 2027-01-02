@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,12 +43,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sasa.box.R
 import com.sasa.box.download.DownloadCoordinator
 import com.sasa.box.download.OfflineDownloadStore
 import com.sasa.box.kernel.SasaKernel
@@ -290,7 +293,11 @@ fun ContentDetailDialog(
                                         modifier = Modifier.weight(1f),
                                     )
                                     Text(
-                                        text = "离线 ${downloadedChapters.size} 章 · ${OfflineDownloadStore.formatBytes(offlineSizeBytes)}",
+                                        text = stringResource(
+                                            R.string.offline_chapter_summary,
+                                            downloadedChapters.size,
+                                            OfflineDownloadStore.formatBytes(offlineSizeBytes),
+                                        ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -365,10 +372,16 @@ fun ContentDetailDialog(
                                                         OfflineDownloadStore.deleteChapter(
                                                             context, kernel, source, item.id, chapter.id,
                                                         )
-                                                        offlineNotice = "已删除离线缓存：${chapter.title}"
+                                                        offlineNotice = context.getString(
+                                                            R.string.offline_deleted,
+                                                            chapter.title,
+                                                        )
                                                     } else {
                                                         offlineBusyChapter = chapter.id
-                                                        offlineNotice = "正在缓存：${chapter.title}…"
+                                                        offlineNotice = context.getString(
+                                                            R.string.offline_caching,
+                                                            chapter.title,
+                                                        )
                                                         scope.launch {
                                                             val (ok, downloaderName) = DownloadCoordinator.download(
                                                                 context = context,
@@ -377,11 +390,11 @@ fun ContentDetailDialog(
                                                                 chapters = listOf(chapter),
                                                             )
                                                             offlineBusyChapter = null
-                                                            offlineNotice = if (ok) {
-                                                                "已缓存（$downloaderName）：${chapter.title}"
-                                                            } else {
-                                                                "缓存失败（$downloaderName）：${chapter.title}"
-                                                            }
+                                                            offlineNotice = context.getString(
+                                                                if (ok) R.string.offline_cached_ok else R.string.offline_cached_failed,
+                                                                downloaderName,
+                                                                chapter.title,
+                                                            )
                                                         }
                                                     }
                                                 },
@@ -393,7 +406,9 @@ fun ContentDetailDialog(
                                                     )
                                                 } else {
                                                     Text(
-                                                        text = if (cached) "删缓存" else "缓存",
+                                                        text = stringResource(
+                                                            if (cached) R.string.offline_action_delete else R.string.offline_action_cache,
+                                                        ),
                                                         style = MaterialTheme.typography.labelSmall,
                                                     )
                                                 }

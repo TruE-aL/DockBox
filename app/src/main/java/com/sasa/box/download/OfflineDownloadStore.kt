@@ -367,7 +367,7 @@ class DefaultDownloader(
     override val displayName: String = "内置离线下载"
 
     override suspend fun download(item: MediaItem, chapters: List<Chapter>): Boolean {
-        val source = findSource(kernel, item.sourceId) ?: return false
+        val source = DownloadCoordinator.findSource(kernel, item.sourceId) ?: return false
         if (chapters.isEmpty()) return false
         var allOk = true
         chapters.forEach { chapter ->
@@ -387,8 +387,8 @@ object DownloadCoordinator {
         item: MediaItem,
         chapters: List<Chapter>,
     ): Pair<Boolean, String> {
-        val source = findSource(kernel, item.sourceId)
-            ?: return false to "找不到内容源：${item.sourceId}"
+        val source = DownloadCoordinator.findSource(kernel, item.sourceId)
+            ?: return Pair(false, "找不到内容源：${item.sourceId}")
         val hostId = OfflineDownloadStore.ownerHostId(kernel, source)
         val pluginDownloader = kernel.extensionsOf(
             hostId,

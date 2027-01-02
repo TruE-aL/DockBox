@@ -6,6 +6,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonParser
 import com.sasa.box.BuildConfig
+import com.sasa.box.R
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.library.LibraryStore
 import com.sasa.box.market.MarketSettings
@@ -237,22 +238,45 @@ object BackupManager {
             }
             editor.apply()
 
-            val modeText = if (mode == BackupImportMode.OVERWRITE) "覆盖" else "合并"
-            "已${modeText}导入：书架 ${bundle.library.shelf.size} / 历史 ${bundle.library.history.size} / " +
-                "进度 ${bundle.library.progress.size} / 源配置 ${bundle.sourceConfigs.files.size} / " +
-                "插件启停 ${bundle.plugins.disabledIds.size} 个停用项。\n" +
-                "提示：Cookie/登录态未导出；源配置若来自其他设备需重新登录/导入源。"
+            val modeText = context.getString(
+                if (mode == BackupImportMode.OVERWRITE) R.string.backup_mode_overwrite else R.string.backup_mode_merge,
+            )
+            context.getString(
+                R.string.backup_result_apply,
+                modeText,
+                bundle.library.shelf.size,
+                bundle.library.history.size,
+                bundle.library.progress.size,
+                bundle.sourceConfigs.files.size,
+                bundle.plugins.disabledIds.size,
+            )
         }
     }
 
-    fun previewLines(bundle: BackupBundle): List<String> = listOf(
-        "备份时间：${bundle.manifest.createdAt.ifBlank { "未知" }}（schema v${bundle.manifest.schemaVersion}）",
-        "来源版本：${bundle.manifest.appVersion.ifBlank { "未知" }}",
-        "书架 ${bundle.library.shelf.size} 条 · 历史 ${bundle.library.history.size} 条 · 进度 ${bundle.library.progress.size} 条",
-        "源配置 ${bundle.sourceConfigs.files.size} 个文件（含加密密文）",
-        "插件清单 ${bundle.plugins.manifests.size} 个（仅恢复启停状态，不包含插件包）",
-        "市场索引源 ${bundle.settings.marketIndexUrls.size} 个 · TOFU 公钥 ${bundle.trust.size} 个",
-        "不包含：签名私钥、Cookie/登录态明文。换机后源配置密文通常无法解密，需要重新登录/导入源。",
+    fun previewLines(context: Context, bundle: BackupBundle): List<String> = listOf(
+        context.getString(
+            R.string.backup_preview_line_time,
+            bundle.manifest.createdAt.ifBlank { "?" },
+            bundle.manifest.schemaVersion,
+        ),
+        context.getString(
+            R.string.backup_preview_line_version,
+            bundle.manifest.appVersion.ifBlank { "?" },
+        ),
+        context.getString(
+            R.string.backup_preview_line_library,
+            bundle.library.shelf.size,
+            bundle.library.history.size,
+            bundle.library.progress.size,
+        ),
+        context.getString(R.string.backup_preview_line_sources, bundle.sourceConfigs.files.size),
+        context.getString(R.string.backup_preview_line_plugins, bundle.plugins.manifests.size),
+        context.getString(
+            R.string.backup_preview_line_settings,
+            bundle.settings.marketIndexUrls.size,
+            bundle.trust.size,
+        ),
+        context.getString(R.string.backup_preview_line_note),
     )
 
     private fun exportSourceFiles(context: Context): Map<String, ByteArray> {

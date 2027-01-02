@@ -82,6 +82,56 @@
 - [ ] 卸载 HOST 级联卸载子插件并清理目录、数据目录与停用记录。
 - [ ] 真机内存/流量无异常增长；自定义 Dock + WebView 页面反复进出无泄漏崩溃。
 
+## 8. R2 新功能验证（2027-01-02）
+
+### 8.1 审查修正项
+
+- [ ] 构造含重复同名条目（含 `./plugin.json` 路径变体）的 zip：SAF 导入或市场安装被拒绝并提示「重复条目」，不会落盘。
+- [ ] 日志页/控制台：`DockBox/Net` 无「明文白名单桥接安装失败」；通用页显示「明文白名单桥接已生效」。用 `adb logcat -s DockBox/Net` 验证。
+- [ ] emulator instrumented 冒烟包含 `cleartextAllowlistBridgeBlocksAndAllowsByHost` 且通过。
+- [ ] 通用页「敏感数据加密」：所有文件正常时显示已加密；模拟加密失败后列出文件名并可点「重试加密」恢复。
+
+### 8.2 permissions 软隔离
+
+- [ ] 安装一个未声明 `network` 的测试插件，其 `onInstall` 调用 `context.http()` 被 `SecurityException` 拒绝（安装失败/日志可见）；声明后恢复正常。
+- [ ] 未声明 `runtime.python` 的插件调用 `context.runtime("python")` 被拒绝；`host.video` 正常。
+- [ ] 未声明 `webview` 的 HOST 自定义 Dock/customScreen 包含 `WebView` 时被拒绝显示并提示原因；声明 `webview` 的 `host.comic` 正常。
+- [ ] 文档确认边界：直接用 `new OkHttpClient()` 或反射可绕过，不是安全沙箱。
+
+### 8.3 分仓库与市场
+
+- [ ] 主仓 CI（Build APK + emulator smoke）全绿；`DockBox-plugins` CI 全绿，Release `v1.0.0` 的 `.sasap` 含 `SIGNATURE` 且 `market.json` 自动更新（sha256/size/updatedAt）。
+- [ ] 卸载主仓旧 `host.comic`/`host.novel` 后，应用内「市场」从新索引安装迁出后构建的已签名 `host.comic` 1.6.0 与 `host.novel` 2.0.0，能正常打开并使用。
+- [ ] 主仓 `settings.gradle.kts` 不再包含 `plugin-comic`/`plugin-novel`。
+
+### 8.4 stable 发布通道
+
+- [ ] 推送 tag `v0.2.0`（或 Actions 手动 `release=true` + `release_tag=v0.2.0`）后生成正式 Release（非 prerelease，不覆盖 nightly），主 APK 与 runtime-python APK 版本号同为 `0.2.0` 且签名一致、可互相绑定。
+- [ ] Release Notes 按 feat/fix/docs/其他分类；`nightly` 通道仍随 main 更新。
+- [ ] 现有 ProGuard 规则在 release 包中仍保留 `CleartextPlatformBridge`/OkHttp Platform（安装 release 包后 `DockBox/Net` 显示桥接已生效）。
+
+### 8.5 备份导出 / 恢复
+
+- [ ] 通用页导出 `.dockbox-backup`：包含书架/历史/进度、源配置、插件启停、索引源、UI 设置、TOFU 公钥；确认文件内不含 Cookie/登录态明文与私钥。
+- [ ] 修改/清空数据后导入：出现预览清单（条目数量、来源版本、schemaVersion、不包含项提示），分别测试「合并导入」与「覆盖导入」。
+- [ ] 合并：保留现有数据并覆盖同名条目；覆盖：清空书架/历史/进度后恢复一致。
+- [ ] 损坏包（截断/随机文件/未来 schemaVersion/缺 manifest）被拒绝并给出明确错误。
+- [ ] 换机/清除应用数据后导入：源配置密文无法解密，提示需重新登录/导入源；插件需重新安装包（备份仅含启停状态）。
+
+### 8.6 downloader 扩展点与离线阅读
+
+- [ ] 详情页章节列表每章显示「缓存」按钮；缓存漫画章节时显示进度/结果；缓存完成后占用大小与已缓存章数更新。
+- [ ] 断网后打开已缓存漫画章节：阅读器显示离线图片；缓存小说章节：阅读器显示离线正文。
+- [ ] 缓存文件位于 `files/plugin-data/<hostId>/downloads/`；「删缓存」与聚合页「清除全部缓存」可释放占用。
+- [ ] 挂载第三方 `downloader` 子插件时优先使用插件实现；未挂载时回退「内置离线下载」。
+- [ ] 视频/音频等非图片/文本载荷缓存失败并给出提示，不留下半成品。
+
+### 8.7 国际化
+
+- [ ] 系统语言设为 English：通用/市场/权限/安装确认/备份/离线下载等界面显示英文，无未翻译中文残留（插件名称/源内容除外）。
+- [ ] 系统语言设为中文：默认中文显示正常。
+- [ ] 市场索引条目包含 `i18n.en` 或 `userTitleEn` 时，英文环境显示英文标题/简介，缺失字段回退中文，不破坏旧索引解析。
+
 ---
 
 ## 回传格式

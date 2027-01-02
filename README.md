@@ -25,8 +25,7 @@ app（宿主） ──→ sasa-kernel（内核）
 | `app` | 宿主：单 Activity + Compose，导入 / 安装 / 启停插件，导航由已装 HOST 动态生成 |
 | `runtime-python-api` | Python 运行时轻量契约：`PythonRuntimeService` 接口 + AIDL + JSON 编解码 |
 | `runtime-python` | **独立侧载运行时 APK**：唯一应用 Chaquopy 的模块（CPython 3.11 + pyc），通过 AIDL Service 向主 App 提供能力 |
-| `plugin-comic` | 漫画主插件（HOST）：Mihon 源兼容层 + Venera JS 源（QuickJS）+ 官方源仓库 + 源登录 + 新版阅读器 |
-| `plugin-novel` | 小说主插件（HOST，外部 `.sasap`）：完整 Legado 规则引擎（Rhino JS / JsonPath / XPath / 正则 / Cookie / 多页）+ 内置阅读器 |
+| `DockBox-plugins`（独立仓库） | 漫画 `host.comic` 与小说 `host.novel` 源码/CI/Release/`market.json`（本仓仅保留历史；插件 `compileOnly` 拉 `com.sasa.box:sasa-kernel:0.1.0`） |
 | `plugin-video-zero` | 影视主插件（HOST），CatVod / hipy Python 源适配；依赖内置 Python 运行时服务 |
 | `pyramid` | 归零box Python 层的明文重建源码，供 `runtime-python` 通过 Chaquopy 引入 |
 | `plugin-test-filter` | 子插件（ADDON），验证 DEX 跨 classloader 装载 |
@@ -225,13 +224,12 @@ ssh operit 'cd /root/work/avbox && git pull --ff-only && ./gradlew   :sasa-kerne
 > 容器里的 `-Pandroid.aapt2FromMavenOverride` 是**本机专属路径**，不要写进
 > `gradle.properties`；CI 是 x86-64，不需要它，Maven 自带的 aapt2 就能跑。
 
-### 云端 CI
+### 云端 CI 与发布通道
 
-推送到 `main` 自动构建，每次构建都会直接更新 tag `nightly` 的 Release 与 Actions 产物（无需 `[release]` 标记）：
-
-```
-https://github.com/TruE-aL/DockBox/releases/tag/nightly
-```
+- **nightly（保持现状）**：推送 `main` 或普通 `workflow_dispatch` 自动构建 debug APK 与 Python 运行时 APK，更新 tag `nightly` 的预发布：  
+  `https://github.com/TruE-aL/DockBox/releases/tag/nightly`
+- **stable 正式发布**：推送 `v*` tag（首个应用版本建议 `v0.2.0`；或在 Actions 中手动触发 `release=true` + `release_tag`）构建**同版本、同签名**的 release 主 APK 与 `runtime-python` APK，发布正式 Release（`prerelease=false`，不覆盖 nightly），Release Notes 按 `feat` / `fix` / `docs` / 其他自动分类。
+- **内核发布**：推送 `v*` tag 也会触发 `publish-kernel.yml`，将 `com.sasa.box:sasa-kernel:<tag>` 发布到 GitHub Packages；当前冻结版本 `v0.1.0`。插件仓库 `DockBox-plugins` 独立 CI 构建、签名 `.sasap`、发布 Release 并自动更新 `market.json`。
 
 ### Termux 原生构建
 
@@ -325,6 +323,17 @@ DockBox/
 - ⬜ 多插件打包 `.sasap`（`plugins[]` 数组）—— 市场批量安装已支持依赖闭包
 - ⬜ 影视主插件真实源验证（CatVod / hipy）
 - ⬜ 音乐（洛雪 ES module）
+
+---
+
+### R2 新功能（2027-01-02）
+
+- **分仓库**：`plugin-comic` / `plugin-novel` 迁至 `TruE-aL/DockBox-plugins`，主仓不再包含其源码/构建；插件仓库 CI 用 Secret `DOCKBOX_PLUGIN_SIGNING_KEY` 签名并自动更新 `market.json`。
+- **权限声明式软隔离**：`PermissionScopedPluginContext` 对 `http()`（需 `network`）与 `runtime("python")`（需 `runtime.python`）抛 `SecurityException`；`HostViewPolicy` 校验自定义 View 中的 WebView（需 `webview`）。不是安全沙箱，DEX 插件同进程可直接绕过。
+- **备份与恢复**：通用页导出/导入单个 `.dockbox-backup`（zip），含书架/历史/进度、源配置密文、插件清单与启停、索引源、UI 设置、TOFU 信任库；导入预览后可选合并/覆盖。不导出私钥与 Cookie/登录态明文。
+- **downloader 扩展点消费**：书架条目的章节可离线缓存（漫画图片 / 小说文本）到所属 HOST 插件数据目录 `downloads/`，离线阅读优先命中本地缓存；聚合页与详情页展示占用、提供单章/全部删除。
+- **国际化**：主要界面与确认/市场/备份/离线/权限文案抽至 `values/strings.xml` 与 `values-en/strings.xml`；市场索引支持 `i18n.en` 或 `userTitleEn` 等可选英文覆盖（向后兼容）。
+- **R1 审查修正**：zip 重复条目拒绝；明文桥接失败日志/UI/instrumented 断言；加密降级文件在通用页可见并可重试；TOFU 首用引导文案。
 
 ---
 

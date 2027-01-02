@@ -1,5 +1,17 @@
 package com.sasa.box.market
 
+import java.util.Locale
+
+/** 市场索引可选多语言覆盖（schema 向后兼容：缺省回退中文/通用字段）。 */
+data class MarketLocalizedText(
+    val name: String? = null,
+    val description: String? = null,
+    val userTitle: String? = null,
+    val userBenefit: String? = null,
+    val userSteps: String? = null,
+    val userNeed: String? = null,
+)
+
 /** 应用内插件市场索引模型。字段与 docs/PluginRepo.md 及 DockBox-plugins/market.json 对齐。 */
 data class MarketIndex(
     val schemaVersion: Int = 1,
@@ -36,8 +48,37 @@ data class MarketPlugin(
     val icon: String? = null,
     /** 可选：插件包支持 ABI 列表；空表示通用。 */
     val abis: List<String> = emptyList(),
+    /** 可选多语言覆盖：语言码（如 en）-> 字段；缺省回退默认字段。 */
+    val i18n: Map<String, MarketLocalizedText> = emptyMap(),
 ) {
-    val displayTitle: String get() = userTitle?.takeIf { it.isNotBlank() } ?: name
+    fun localized(languageTag: String? = null): MarketLocalizedText? {
+        val lang = (languageTag ?: Locale.getDefault().language).lowercase()
+        return i18n[lang] ?: i18n[lang.substringBefore('-')]
+    }
+
+    fun displayTitle(languageTag: String? = null): String {
+        val loc = localized(languageTag)
+        return loc?.userTitle?.takeIf { it.isNotBlank() }
+            ?: userTitle?.takeIf { it.isNotBlank() }
+            ?: loc?.name?.takeIf { it.isNotBlank() }
+            ?: name
+    }
+
+    val displayTitle: String get() = displayTitle(null)
+
+    fun localizedBenefit(languageTag: String? = null): String? {
+        val loc = localized(languageTag)
+        return loc?.userBenefit?.takeIf { it.isNotBlank() }
+            ?: userBenefit?.takeIf { it.isNotBlank() }
+            ?: loc?.description?.takeIf { it.isNotBlank() }
+            ?: description?.takeIf { it.isNotBlank() }
+    }
+
+    fun localizedNeed(languageTag: String? = null): String? {
+        val loc = localized(languageTag)
+        return loc?.userNeed?.takeIf { it.isNotBlank() }
+            ?: userNeed?.takeIf { it.isNotBlank() }
+    }
 }
 
 data class MarketEntry(

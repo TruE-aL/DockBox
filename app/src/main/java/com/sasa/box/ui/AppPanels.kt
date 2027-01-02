@@ -31,8 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.sasa.box.BuildConfig
+import com.sasa.box.R
 import com.sasa.box.backup.BackupArchive
 import com.sasa.box.backup.BackupImportMode
 import com.sasa.box.backup.BackupManager
@@ -69,10 +71,18 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                 backupBusy = false
                 backupStatus = result.fold(
                     onSuccess = { s ->
-                        "已导出：书架 ${s.shelfCount} / 历史 ${s.historyCount} / 进度 ${s.progressCount} / " +
-                            "源配置 ${s.sourceConfigCount} / 插件 ${s.pluginCount}"
+                        context.getString(
+                            R.string.backup_export_ok,
+                            s.shelfCount,
+                            s.historyCount,
+                            s.progressCount,
+                            s.sourceConfigCount,
+                            s.pluginCount,
+                        )
                     },
-                    onFailure = { "导出失败：${it.message ?: it.javaClass.simpleName}" },
+                    onFailure = {
+                        context.getString(R.string.backup_export_failed, it.message ?: it.javaClass.simpleName)
+                    },
                 )
             }
         }
@@ -86,7 +96,12 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                 val result = BackupManager.readFromUri(context, uri)
                 backupBusy = false
                 result.onSuccess { parsed -> pendingImport = parsed }
-                    .onFailure { backupStatus = "读取备份失败：${it.message ?: it.javaClass.simpleName}" }
+                    .onFailure {
+                        backupStatus = context.getString(
+                            R.string.backup_read_failed,
+                            it.message ?: it.javaClass.simpleName,
+                        )
+                    }
             }
         }
     }
@@ -99,7 +114,9 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
             pendingImport = null
             backupStatus = result.fold(
                 onSuccess = { it },
-                onFailure = { "导入失败：${it.message ?: it.javaClass.simpleName}" },
+                onFailure = {
+                    context.getString(R.string.backup_import_failed, it.message ?: it.javaClass.simpleName)
+                },
             )
         }
     }
@@ -109,12 +126,12 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
     ) {
         item {
             HeroCard(
-                title = "通用",
-                body = "DockBox 的总配置。外观、存储与内核信息都集中在这里，不跟具体插件绑定。",
+                title = stringResource(R.string.general_title),
+                body = stringResource(R.string.general_body),
                 count = manifests.size,
             )
         }
-        item { SectionTitle("外观与手势") }
+        item { SectionTitle(stringResource(R.string.appearance_section)) }
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -124,29 +141,29 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
             ) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     SettingSwitch(
-                        title = "动态取色",
-                        subtitle = "跟随壁纸生成 Material You 配色（Android 12+）",
+                        title = stringResource(R.string.dynamic_color_title),
+                        subtitle = stringResource(R.string.dynamic_color_sub),
                         checked = UiSettings.dynamicColor,
                         onCheckedChange = UiSettings::updateDynamicColor,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingSwitch(
-                        title = "纯黑模式",
-                        subtitle = "深色模式下用纯黑背景，OLED 省电",
+                        title = stringResource(R.string.pure_black_title),
+                        subtitle = stringResource(R.string.pure_black_sub),
                         checked = UiSettings.pureBlack,
                         onCheckedChange = UiSettings::updatePureBlack,
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     SettingSwitch(
-                        title = "仅边缘滑动切页",
-                        subtitle = "关闭时整页可左右拖动切换 Dock；开启后只响应左右边缘 ~24dp 起手（兜底模式）",
+                        title = stringResource(R.string.edge_swipe_title),
+                        subtitle = stringResource(R.string.edge_swipe_sub),
                         checked = UiSettings.edgeOnlyPageSwipe,
                         onCheckedChange = UiSettings::updateEdgeOnlyPageSwipe,
                     )
                 }
             }
         }
-        item { SectionTitle("HTTP 明文白名单") }
+        item { SectionTitle(stringResource(R.string.http_whitelist_title)) }
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -156,32 +173,32 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "默认禁止明文 HTTP。导入源检测到 http:// 域名时会进入待确认列表，确认后仅对这些域名放行（WebView 仍遵循系统禁止明文策略）。",
+                        text = stringResource(R.string.http_whitelist_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (bridgeError != null) {
                         Text(
-                            text = "明文白名单桥接未生效：$bridgeError。已确认的 http 域名仍会被系统拦截（详见日志 DockBox/Net）。",
+                            text = stringResource(R.string.http_bridge_failed, bridgeError.orEmpty()),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
                     } else if (bridgeInstalled) {
                         Text(
-                            text = "明文白名单桥接已生效（仅放行下方已允许的域名）。",
+                            text = stringResource(R.string.http_bridge_active),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
                     if (pendingHosts.isEmpty() && allowedHosts.isEmpty()) {
                         Text(
-                            text = "没有待确认或已允许的域名",
+                            text = stringResource(R.string.http_no_domains),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     if (pendingHosts.isNotEmpty()) {
-                        Text("待确认", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.http_pending), style = MaterialTheme.typography.labelMedium)
                         pendingHosts.forEach { host ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -193,13 +210,17 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(1f),
                                 )
-                                TextButton(onClick = { CleartextAllowlist.approve(host) }) { Text("允许") }
-                                TextButton(onClick = { CleartextAllowlist.deny(host) }) { Text("拒绝") }
+                                TextButton(onClick = { CleartextAllowlist.approve(host) }) {
+                                    Text(stringResource(R.string.http_allow))
+                                }
+                                TextButton(onClick = { CleartextAllowlist.deny(host) }) {
+                                    Text(stringResource(R.string.http_deny))
+                                }
                             }
                         }
                     }
                     if (allowedHosts.isNotEmpty()) {
-                        Text("已允许", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.http_allowed), style = MaterialTheme.typography.labelMedium)
                         allowedHosts.forEach { host ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -211,14 +232,16 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(1f),
                                 )
-                                TextButton(onClick = { CleartextAllowlist.revoke(host) }) { Text("移除") }
+                                TextButton(onClick = { CleartextAllowlist.revoke(host) }) {
+                                    Text(stringResource(R.string.http_remove))
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        item { SectionTitle("敏感数据加密") }
+        item { SectionTitle(stringResource(R.string.encryption_title)) }
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -233,13 +256,13 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (encryptionIssues.isEmpty()) {
                         Text(
-                            text = "所有敏感数据文件均已加密落盘。",
+                            text = stringResource(R.string.encryption_ok),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
                         Text(
-                            text = "以下敏感数据文件加密失败，目前以明文保留（避免丢失登录态）。请排查后重试加密：",
+                            text = stringResource(R.string.encryption_failed_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
@@ -252,13 +275,13 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                             )
                         }
                         TextButton(onClick = { EncryptionHealth.retryAll() }) {
-                            Text("重试加密")
+                            Text(stringResource(R.string.encryption_retry))
                         }
                     }
                 }
             }
         }
-        item { SectionTitle("备份与恢复") }
+        item { SectionTitle(stringResource(R.string.backup_title)) }
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -268,7 +291,7 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "导出单个 .dockbox-backup（zip）：书架/历史/进度、源配置密文、插件清单与启停、市场索引、界面设置、TOFU 信任库。不包含私钥与 Cookie/登录态明文；换机后源配置通常需重新登录。",
+                        text = stringResource(R.string.backup_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -283,13 +306,13 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                                 exportLauncher.launch("dockbox-backup-$stamp.dockbox-backup")
                             },
                             enabled = !backupBusy,
-                        ) { Text("导出备份") }
+                        ) { Text(stringResource(R.string.backup_export)) }
                         Button(
                             onClick = { importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
                             enabled = !backupBusy,
-                        ) { Text("导入备份") }
+                        ) { Text(stringResource(R.string.backup_import)) }
                         if (backupBusy) {
-                            Text("处理中…", style = MaterialTheme.typography.labelSmall)
+                            Text(stringResource(R.string.backup_processing), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     backupStatus?.let { status ->
@@ -302,7 +325,7 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                 }
             }
         }
-        item { SectionTitle("关于") }
+        item { SectionTitle(stringResource(R.string.about_title)) }
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -312,26 +335,29 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     MetaRow("DockBox", "v${BuildConfig.VERSION_NAME}")
-                    MetaRow("内核", kernelVersion)
-                    MetaRow("已装插件", "${manifests.size} 个")
-                    MetaRow("包名", BuildConfig.APPLICATION_ID)
+                    MetaRow(stringResource(R.string.about_kernel), kernelVersion)
+                    MetaRow(
+                        stringResource(R.string.about_plugins),
+                        stringResource(R.string.about_plugins_count, manifests.size),
+                    )
+                    MetaRow(stringResource(R.string.about_package), BuildConfig.APPLICATION_ID)
                 }
             }
         }
-        item { HintCard("侧边栏顺序可在抽屉右上角的铅笔按钮里调整；整页左右拖动切换 Dock，纵向滚动不会触发切页。") }
+        item { HintCard(stringResource(R.string.general_hint)) }
     }
 
     pendingImport?.let { parsed ->
         AlertDialog(
             onDismissRequest = { if (!backupBusy) pendingImport = null },
-            title = { Text("导入备份") },
+            title = { Text(stringResource(R.string.backup_dialog_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BackupManager.previewLines(parsed.bundle).forEach { line ->
+                    BackupManager.previewLines(context, parsed.bundle).forEach { line ->
                         Text(line, style = MaterialTheme.typography.bodySmall)
                     }
                     Text(
-                        text = "请选择「合并导入」（保留现有数据）或「覆盖导入」（清空现有书架/历史/进度后恢复）。",
+                        text = stringResource(R.string.backup_preview_confirm_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -340,15 +366,17 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(enabled = !backupBusy, onClick = { applyImport(parsed, BackupImportMode.MERGE) }) {
-                        Text("合并导入")
+                        Text(stringResource(R.string.backup_merge))
                     }
                     TextButton(enabled = !backupBusy, onClick = { applyImport(parsed, BackupImportMode.OVERWRITE) }) {
-                        Text("覆盖导入")
+                        Text(stringResource(R.string.backup_overwrite))
                     }
                 }
             },
             dismissButton = {
-                TextButton(enabled = !backupBusy, onClick = { pendingImport = null }) { Text("取消") }
+                TextButton(enabled = !backupBusy, onClick = { pendingImport = null }) {
+                    Text(stringResource(R.string.backup_cancel))
+                }
             },
         )
     }

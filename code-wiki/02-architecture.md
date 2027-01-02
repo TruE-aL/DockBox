@@ -74,6 +74,7 @@ flowchart LR
 - 外部导入只接受 `.sasap` 与 `.zip`（zip 容器 + `plugin.json`）；`PluginInstaller` / `PluginBootstrap` 均拒绝裸 `.dex` / `.apk`。
 - P1 新增：`sasa-kernel/.../security/`（`PluginPermission`、`PluginSignature` Ed25519/BouncyCastle、`SecretBox` AndroidKeyStore AES/GCM）；`app/.../market/`（索引解析/过滤/依赖闭包/HTTP 缓存与下载）；`app/.../network/`（明文白名单 + OkHttp `Platform` 桥接）；`app/src/main/java/com/sasa/box/ui/MarketPanel.kt`；`app/.../plugin/PluginTrustStore.kt`。
 - 插件市场是宿主固定页 `__market`（`DestinationKind.MARKET`）；安装走 `prepareDownloadedPackage` + 确认页 + `importPreparedPackages` 拓扑批量，强制 SHA-256。
+- R2 新增：分仓库（`plugin-comic`/`plugin-novel` 迁至 `DockBox-plugins`，内核 `v0.1.0` 发布 GitHub Packages）；`backup/`（`.dockbox-backup` 导出/恢复）；`download/`（downloader 扩展点消费 + 离线缓存 + `OfflineAwareContentSource`）；stable 发布通道（tag `v*`）；中英资源 `values-en` 与市场 `i18n` 覆盖。
 - 插件启停：`SasaKernel.disabledPlugins` 控制可见性（`sourcesOf`/`source`/`hostsOf`/`roots`/`extensionsOf`/`childrenOf`），持久化在 `dockbox_plugins_state/disabled_plugin_ids`。
 - `comic` 不在 `app` 的编译依赖中；它以 `.sasap` 运行时导入（与注释/README 图示存在差异，见 [01-overview.md](01-overview.md)）。
 

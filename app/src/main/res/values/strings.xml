@@ -1,4 +1,174 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DockBox</string>
+
+    <!-- 通用 -->
+    <string name="general_title">通用</string>
+    <string name="general_body">DockBox 的总配置。外观、存储与内核信息都集中在这里，不跟具体插件绑定。</string>
+    <string name="appearance_section">外观与手势</string>
+    <string name="dynamic_color_title">动态取色</string>
+    <string name="dynamic_color_sub">跟随壁纸生成 Material You 配色（Android 12+）</string>
+    <string name="pure_black_title">纯黑模式</string>
+    <string name="pure_black_sub">深色模式下用纯黑背景，OLED 省电</string>
+    <string name="edge_swipe_title">仅边缘滑动切页</string>
+    <string name="edge_swipe_sub">关闭时整页可左右拖动切换 Dock；开启后只响应左右边缘 ~24dp 起手（兜底模式）</string>
+    <string name="general_hint">侧边栏顺序可在抽屉右上角的铅笔按钮里调整；整页左右拖动切换 Dock，纵向滚动不会触发切页。</string>
+
+    <!-- HTTP 明文白名单 -->
+    <string name="http_whitelist_title">HTTP 明文白名单</string>
+    <string name="http_whitelist_desc">默认禁止明文 HTTP。导入源检测到 http:// 域名时会进入待确认列表，确认后仅对这些域名放行（WebView 仍遵循系统禁止明文策略）。</string>
+    <string name="http_bridge_failed">明文白名单桥接未生效：%1$s。已确认的 http 域名仍会被系统拦截（详见日志 DockBox/Net）。</string>
+    <string name="http_bridge_active">明文白名单桥接已生效（仅放行下方已允许的域名）。</string>
+    <string name="http_no_domains">没有待确认或已允许的域名</string>
+    <string name="http_pending">待确认</string>
+    <string name="http_allowed">已允许</string>
+    <string name="http_allow">允许</string>
+    <string name="http_deny">拒绝</string>
+    <string name="http_remove">移除</string>
+
+    <!-- 敏感数据加密 -->
+    <string name="encryption_title">敏感数据加密</string>
+    <string name="encryption_ok">所有敏感数据文件均已加密落盘。</string>
+    <string name="encryption_failed_desc">以下敏感数据文件加密失败，目前以明文保留（避免丢失登录态）。请排查后重试加密：</string>
+    <string name="encryption_retry">重试加密</string>
+
+    <!-- 备份与恢复 -->
+    <string name="backup_title">备份与恢复</string>
+    <string name="backup_desc">导出单个 .dockbox-backup（zip）：书架/历史/进度、源配置密文、插件清单与启停、市场索引、界面设置、TOFU 信任库。不包含私钥与 Cookie/登录态明文；换机后源配置通常需重新登录。</string>
+    <string name="backup_export">导出备份</string>
+    <string name="backup_import">导入备份</string>
+    <string name="backup_processing">处理中…</string>
+    <string name="backup_dialog_title">导入备份</string>
+    <string name="backup_preview_confirm_desc">请选择「合并导入」（保留现有数据）或「覆盖导入」（清空现有书架/历史/进度后恢复）。</string>
+    <string name="backup_merge">合并导入</string>
+    <string name="backup_overwrite">覆盖导入</string>
+    <string name="backup_cancel">取消</string>
+    <string name="backup_export_ok">已导出：书架 %1$d / 历史 %2$d / 进度 %3$d / 源配置 %4$d / 插件 %5$d</string>
+    <string name="backup_export_failed">导出失败：%1$s</string>
+    <string name="backup_read_failed">读取备份失败：%1$s</string>
+    <string name="backup_import_failed">导入失败：%1$s</string>
+    <string name="backup_preview_line_time">备份时间：%1$s（schema v%2$d）</string>
+    <string name="backup_preview_line_version">来源版本：%1$s</string>
+    <string name="backup_preview_line_library">书架 %1$d 条 · 历史 %2$d 条 · 进度 %3$d 条</string>
+    <string name="backup_preview_line_sources">源配置 %1$d 个文件（含加密密文）</string>
+    <string name="backup_preview_line_plugins">插件清单 %1$d 个（仅恢复启停状态，不包含插件包）</string>
+    <string name="backup_preview_line_settings">市场索引源 %1$d 个 · TOFU 公钥 %2$d 个</string>
+    <string name="backup_preview_line_note">不包含：签名私钥、Cookie/登录态明文。换机后源配置密文通常无法解密，需要重新登录/导入源。</string>
+    <string name="backup_result_apply">已%1$s导入：书架 %2$d / 历史 %3$d / 进度 %4$d / 源配置 %5$d / 插件启停 %6$d 个停用项。\n提示：Cookie/登录态未导出；源配置若来自其他设备需重新登录/导入源。</string>
+    <string name="backup_mode_merge">合并</string>
+    <string name="backup_mode_overwrite">覆盖</string>
+
+    <!-- 关于 -->
+    <string name="about_title">关于</string>
+    <string name="about_kernel">内核</string>
+    <string name="about_plugins">已装插件</string>
+    <string name="about_plugins_count">%1$d 个</string>
+    <string name="about_package">包名</string>
+
+    <!-- 权限说明 -->
+    <string name="permission_network_title">网络访问</string>
+    <string name="permission_network_desc">允许插件访问互联网，用于加载源内容、图片与更新数据</string>
+    <string name="permission_storage_title">本地存储</string>
+    <string name="permission_storage_desc">允许插件读写自己的私有目录与缓存文件</string>
+    <string name="permission_python_title">Python 运行时</string>
+    <string name="permission_python_desc">允许插件调用内置 Python 运行时执行影视源脚本</string>
+    <string name="permission_webview_title">网页视图</string>
+    <string name="permission_webview_desc">允许插件使用 WebView 打开登录页或网页内容</string>
+    <string name="permission_unknown_desc">插件声明了未识别的权限，当前版本不会赋予额外能力</string>
+
+    <!-- 插件市场 -->
+    <string name="market_title">插件市场</string>
+    <string name="market_tab_recommend">推荐</string>
+    <string name="market_tab_all">全部</string>
+    <string name="market_tab_installed">已装</string>
+    <string name="market_tab_installed_updates">已装（%1$d 更新）</string>
+    <string name="market_refresh_desc">刷新市场索引</string>
+    <string name="market_settings_desc">市场索引设置</string>
+    <string name="market_loading">正在加载插件市场…</string>
+    <string name="market_no_recommend">还没有推荐插件，切换到「全部」查看或刷新索引</string>
+    <string name="market_no_plugins">索引里还没有插件</string>
+    <string name="market_no_installed">还没有安装插件</string>
+    <string name="market_badge_unsigned">未签名</string>
+    <string name="market_badge_signed">已签名</string>
+    <string name="market_installed_version">已安装 v%1$s</string>
+    <string name="market_update_available">已安装 v%1$s → 可更新 v%2$s</string>
+    <string name="market_permissions_prefix">权限：</string>
+    <string name="market_need_prefix">需要：%1$s</string>
+    <string name="market_action_install">安装</string>
+    <string name="market_action_update">更新</string>
+    <string name="market_action_installed_latest">已是最新</string>
+    <string name="market_action_not_compatible">不兼容</string>
+    <string name="market_action_index_missing">索引中无此插件</string>
+    <string name="market_action_reinstall">已安装 · 重装</string>
+    <string name="market_prepare_title">正在准备插件包</string>
+    <string name="market_prepare_progress">准备下载 %1$d 个插件…</string>
+    <string name="market_batch_title">将安装/更新 %1$d 个插件</string>
+    <string name="market_batch_signature_prefix">签名：%1$s</string>
+    <string name="market_batch_permissions_prefix">权限：</string>
+    <string name="market_batch_no_permissions">未声明额外权限</string>
+    <string name="market_batch_unsigned_detail">未签名：无法验证来源与完整性</string>
+    <string name="market_batch_first_use">首次使用公钥 %1$s（TOFU）：请确认来源渠道可信，首次信任后同密钥不再提示</string>
+    <string name="market_batch_key_changed">公钥变更：%1$s</string>
+    <string name="market_batch_key_change_ack">我确认签名公钥已更换，并信任新公钥</string>
+    <string name="market_batch_unsigned_warning">包含未签名插件：插件代码会在 DockBox 进程内执行，请确认来源可信。</string>
+    <string name="market_batch_install_warning">插件代码会在 DockBox 进程内执行，并按依赖顺序安装。</string>
+    <string name="market_batch_agree">同意并安装</string>
+    <string name="market_batch_installing">安装中…</string>
+    <string name="market_batch_cancel">取消</string>
+    <string name="market_index_settings_title">市场索引源</string>
+    <string name="market_index_new_label">新增索引 URL</string>
+    <string name="market_index_new_placeholder">https://…/market.json</string>
+    <string name="market_index_invalid">请输入 http:// 或 https:// 开头的地址</string>
+    <string name="market_index_duplicate">该索引源已存在</string>
+    <string name="market_index_default">默认索引：%1$s</string>
+    <string name="market_index_reset">恢复默认索引</string>
+    <string name="market_index_save">保存并刷新</string>
+    <string name="market_index_cancel">取消</string>
+
+    <!-- 离线下载 -->
+    <string name="offline_chapter_summary">离线 %1$d 章 · %2$s</string>
+    <string name="offline_action_cache">缓存</string>
+    <string name="offline_action_delete">删缓存</string>
+    <string name="offline_caching">正在缓存：%1$s…</string>
+    <string name="offline_cached_ok">已缓存（%1$s）：%2$s</string>
+    <string name="offline_cached_failed">缓存失败（%1$s）：%2$s</string>
+    <string name="offline_deleted">已删除离线缓存：%1$s</string>
+    <string name="offline_total">离线缓存占用：%1$s</string>
+    <string name="offline_clear_all">清除全部缓存</string>
+
+    <!-- 安装/卸载确认 -->
+    <string name="import_title_install">确认安装外部插件？</string>
+    <string name="import_title_upgrade">确认升级插件？</string>
+    <string name="info_name">名称</string>
+    <string name="info_version">版本</string>
+    <string name="info_author">作者</string>
+    <string name="info_type">类型</string>
+    <string name="info_source">来源</string>
+    <string name="info_size">大小</string>
+    <string name="info_signature">签名</string>
+    <string name="info_undeclared">未声明</string>
+    <string name="info_version_upgrade">v%1$s → v%2$s</string>
+    <string name="info_version_single">v%1$s</string>
+    <string name="permission_section">权限声明</string>
+    <string name="permission_none">未声明额外权限</string>
+    <string name="trust_unsigned">未签名插件：无法验证来源与完整性，安装时请谨慎确认。</string>
+    <string name="trust_trusted">签名已验证，公钥指纹 %1$s 已受信。</string>
+    <string name="trust_first_use">首次使用公钥 %1$s，安装成功后将记录该公钥（TOFU）。请确认该插件来源渠道可信；首次信任后同密钥不再提示。</string>
+    <string name="trust_key_changed">警告：pubkeyId=%1$s 的公钥与已记录的不一致，可能是密钥更换或中间人替换。</string>
+    <string name="trust_abnormal">签名状态异常：%1$s</string>
+    <string name="trust_key_change_ack">我确认该签名公钥已更换，并信任新公钥</string>
+    <string name="import_risk_text">等价于安装 APK：插件包内的 DEX 代码会在 DockBox 进程内执行，拥有与宿主相同的应用权限，且可访问你的网络与本地数据。只安装你信任的来源。</string>
+    <string name="import_sha_label">SHA-256 校验（可选）</string>
+    <string name="import_sha_placeholder">留空则跳过校验</string>
+    <string name="import_processing">处理中…</string>
+    <string name="import_agree_upgrade">同意并升级</string>
+    <string name="import_agree_install">同意并安装</string>
+    <string name="action_cancel">取消</string>
+    <string name="uninstall_title">卸载 %1$s？</string>
+    <string name="uninstall_desc">会级联卸载挂在它下面的子插件，删除插件目录与插件数据目录。之后可以重新导入。</string>
+    <string name="uninstall_action">卸载</string>
+    <string name="uninstalling">卸载中…</string>
+    <string name="host_sources_dialog_title">%1$s · 源管理</string>
+    <string name="host_sources_no_type">该插件未声明内容类型</string>
+    <string name="action_close">关闭</string>
 </resources>

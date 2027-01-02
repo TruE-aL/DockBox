@@ -82,10 +82,19 @@ object PluginSignature {
 
         val displayStatus: String
             get() = when (this) {
-                Unsigned -> "未签名"
-                is Verified -> "已签名（$pubkeyId）"
-                is Invalid -> "签名无效：$reason"
-                is Malformed -> "签名格式错误：$reason"
+                Unsigned -> com.sasa.box.kernel.plugin.KernelStrings.text("未签名", "Unsigned")
+                is Verified -> com.sasa.box.kernel.plugin.KernelStrings.text(
+                    "已签名（$pubkeyId）",
+                    "Signed ($pubkeyId)",
+                )
+                is Invalid -> com.sasa.box.kernel.plugin.KernelStrings.text(
+                    "签名无效：$reason",
+                    "Invalid signature: $reason",
+                )
+                is Malformed -> com.sasa.box.kernel.plugin.KernelStrings.text(
+                    "签名格式错误：$reason",
+                    "Malformed signature: $reason",
+                )
             }
     }
 
