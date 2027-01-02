@@ -38,12 +38,6 @@ android {
         compose = true
     }
 
-    testOptions {
-        unitTests {
-            isIncludeAndroidResources = true
-        }
-    }
-
     publishing {
         singleVariant("release") {
             withSourcesJar()
@@ -68,7 +62,6 @@ dependencies {
     implementation(libs.okhttp)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
-    testImplementation(libs.robolectric)
     testImplementation(libs.okhttp.mockwebserver)
 }
 

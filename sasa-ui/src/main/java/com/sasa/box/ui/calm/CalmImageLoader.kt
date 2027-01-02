@@ -59,9 +59,47 @@ object CalmImageLoader {
             .coerceIn(8L * 1024L, 64L * 1024L)
             .toInt()
 
-    private val memory = object : android.util.LruCache<String, ImageBitmap>(maxMemoryCacheKb) {
-        override fun sizeOf(key: String, value: ImageBitmap): Int =
-            (value.width.toLong() * value.height.toLong() * 4L / 1024L).toInt().coerceAtLeast(1)
+    private val memory = MemoryLruCache(maxMemoryCacheKb) { bitmap ->
+        (bitmap.width.toLong() * bitmap.height.toLong() * 4L / 1024L).toInt().coerceAtLeast(1)
+    }
+
+    /** 解码入口：生产默认使用 BitmapFactory，测试可注入轻量实现避免依赖 Android 运行时。 */
+    internal fun interface Decoder {
+        fun decode(bytes: ByteArray): ImageBitmap?
+    }
+
+    internal var decoder: Decoder = Decoder { bytes ->
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    }
+
+    private class MemoryLruCache(
+        private val maxSizeKb: Int,
+        private val sizeOf: (ImageBitmap) -> Int,
+    ) {
+        private val map = object : LinkedHashMap<String, ImageBitmap>(16, 0.75f, true) {}
+        private var sizeKb = 0
+
+        @Synchronized
+        fun get(key: String): ImageBitmap? = map[key]
+
+        @Synchronized
+        fun put(key: String, value: ImageBitmap) {
+            map.remove(key)?.let { sizeKb -= sizeOf(it) }
+            map[key] = value
+            sizeKb += sizeOf(value)
+            val iterator = map.entries.iterator()
+            while (sizeKb > maxSizeKb && iterator.hasNext()) {
+                val entry = iterator.next()
+                sizeKb -= sizeOf(entry.value)
+                iterator.remove()
+            }
+        }
+
+        @Synchronized
+        fun evictAll() {
+            map.clear()
+            sizeKb = 0
+        }
     }
 
     /** 由 app 在 Application.onCreate 中注入共享 client 与封面缓存目录。 */
@@ -176,11 +214,8 @@ object CalmImageLoader {
             })
         }
 
-    private fun decode(bytes: ByteArray): ImageBitmap {
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            ?: error("Image decode failed")
-        return bitmap.asImageBitmap()
-    }
+    private fun decode(bytes: ByteArray): ImageBitmap =
+        decoder.decode(bytes) ?: error("Image decode failed")
 
     private fun diskFile(key: String): File? {
         val dir = diskDir ?: return null

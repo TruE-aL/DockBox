@@ -1,6 +1,9 @@
 package com.sasa.box.ui.calm
 
-import android.util.Base64
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
+import androidx.compose.ui.graphics.colorspace.ColorSpace
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -24,15 +27,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
 class CalmImageLoaderTest {
 
     @get:Rule
@@ -40,39 +38,60 @@ class CalmImageLoaderTest {
 
     private lateinit var server: MockWebServer
     private lateinit var coverDir: File
+    private lateinit var originalDecoder: CalmImageLoader.Decoder
 
-    // 4x4 RGBA PNG（合法 CRC，供 BitmapFactory 解码）
-    private val pngBytes: ByteArray = Base64.decode(
-        "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR42mP4z8DwHxkzkC4AADxAH+Ea86VIAAAAAElFTkSuQmCC",
-        Base64.DEFAULT,
-    )
+    private val fixtureBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3, 4)
+
+    private class FakeImageBitmap(
+        override val width: Int,
+        override val height: Int,
+    ) : ImageBitmap {
+        override val colorSpace: ColorSpace = ColorSpaces.Srgb
+        override val hasAlpha: Boolean = true
+        override val config: ImageBitmapConfig = ImageBitmapConfig.Argb8888
+
+        override fun readPixels(
+            buffer: IntArray,
+            startX: Int,
+            startY: Int,
+            width: Int,
+            height: Int,
+            bufferOffset: Int,
+            stride: Int,
+        ) = Unit
+
+        override fun prepareToDraw() = Unit
+    }
 
     @Before
     fun setUp() {
         server = MockWebServer()
         server.start()
         coverDir = tempFolder.newFolder("covers")
+        originalDecoder = CalmImageLoader.decoder
+        CalmImageLoader.decoder = CalmImageLoader.Decoder { FakeImageBitmap(4, 4) }
         CalmImageLoader.clearCache()
     }
 
     @After
     fun tearDown() {
         CalmImageLoader.clearCache()
+        CalmImageLoader.decoder = originalDecoder
         server.shutdown()
     }
 
-    private fun enqueuePng() {
+    private fun enqueueImage() {
         server.enqueue(
             MockResponse()
                 .setHeader("Content-Type", "image/png")
-                .setBody(Buffer().write(pngBytes)),
+                .setBody(Buffer().write(fixtureBytes)),
         )
     }
 
     @Test
     fun `same url concurrent ten times hits network once`() = runBlocking {
         CalmImageLoader.init(OkHttpClient.Builder().build(), coverDir)
-        enqueuePng()
+        enqueueImage()
         val url = server.url("/cover.png").toString()
         val results = coroutineScope {
             List(10) {
@@ -87,7 +106,7 @@ class CalmImageLoaderTest {
     @Test
     fun `second load after memory eviction is served from disk without network`() = runBlocking {
         CalmImageLoader.init(OkHttpClient.Builder().build(), coverDir)
-        enqueuePng()
+        enqueueImage()
         val url = server.url("/disk.png").toString()
         val first = CalmImageLoader.load(url)
         assertEquals(1, server.requestCount)
@@ -110,7 +129,7 @@ class CalmImageLoaderTest {
         server.enqueue(
             MockResponse()
                 .setHeadersDelay(1, TimeUnit.SECONDS)
-                .setBody(Buffer().write(pngBytes)),
+                .setBody(Buffer().write(fixtureBytes)),
         )
         val url = server.url("/slow.png").toString()
         val job = launch(Dispatchers.Default) {
@@ -131,7 +150,7 @@ class CalmImageLoaderTest {
         server.enqueue(
             MockResponse()
                 .setHeadersDelay(250, TimeUnit.MILLISECONDS)
-                .setBody(Buffer().write(pngBytes)),
+                .setBody(Buffer().write(fixtureBytes)),
         )
         val url = server.url("/shared.png").toString()
         val first = launch(Dispatchers.Default) {
