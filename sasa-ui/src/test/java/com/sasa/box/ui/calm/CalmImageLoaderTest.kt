@@ -43,9 +43,9 @@ class CalmImageLoaderTest {
     private lateinit var server: MockWebServer
     private lateinit var coverDir: File
 
-    // 1x1 PNG
+    // 4x4 RGBA PNG（合法 CRC，供 BitmapFactory 解码）
     private val pngBytes: ByteArray = Base64.decode(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2n0sAAAAASUVORK5CYII=",
+        "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR42mP4z8DwHxkzkC4AADxAH+Ea86VIAAAAAElFTkSuQmCC",
         Base64.DEFAULT,
     )
 
