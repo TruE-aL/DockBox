@@ -86,42 +86,7 @@ jobs:
           DOCKBOX_KEYSTORE_PASSWORD: ${{ secrets.DOCKBOX_KEYSTORE_PASSWORD }}
           DOCKBOX_KEY_ALIAS: ${{ secrets.DOCKBOX_KEY_ALIAS }}
           DOCKBOX_KEY_PASSWORD: ${{ secrets.DOCKBOX_KEY_PASSWORD }}
-        run: ./gradlew :sasa-kernel:testDebugUnitTest :plugin-comic:testDebugUnitTest :plugin-novel:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :runtime-python:assembleDebug :plugin-comic:packageSasap :plugin-novel:packageSasap --no-daemon --stacktrace
-
-      # 插件签名：若配置 Secret DOCKBOX_PLUGIN_SIGNING_KEY（PKCS#8 PEM Ed25519），
-      # 给产出的 .sasap 追加 SIGNATURE；未配置时构建未签名包（应用内会显示未签名警示）。
-      - name: Sign plugin packages
-        env:
-          PLUGIN_SIGNING_KEY: ${{ secrets.DOCKBOX_PLUGIN_SIGNING_KEY }}
-        run: |
-          set -euo pipefail
-          if [ -z "${PLUGIN_SIGNING_KEY:-}" ]; then
-            echo "未配置 DOCKBOX_PLUGIN_SIGNING_KEY，跳过插件签名"
-            exit 0
-          fi
-          umask 077
-          KEY_FILE="$RUNNER_TEMP/plugin_signing_key.pem"
-          printf '%s\n' "$PLUGIN_SIGNING_KEY" > "$KEY_FILE"
-          if ! grep -q "BEGIN PRIVATE KEY" "$KEY_FILE"; then
-            # 兼容 base64 包装的私钥
-            if printf '%s' "$PLUGIN_SIGNING_KEY" | base64 -d > "$KEY_FILE.dec" 2>/dev/null \
-              && grep -q "BEGIN PRIVATE KEY" "$KEY_FILE.dec"; then
-              mv "$KEY_FILE.dec" "$KEY_FILE"
-            else
-              rm -f "$KEY_FILE" "$KEY_FILE.dec"
-              echo "::error::DOCKBOX_PLUGIN_SIGNING_KEY 不是 PKCS#8 PEM 私钥"
-              exit 1
-            fi
-          fi
-          for sasap in plugin-comic/build/outputs/sasap/plugin-comic.sasap \
-                       plugin-novel/build/outputs/sasap/plugin-novel.sasap; do
-            if [ -f "$sasap" ]; then
-              python3 tools/sign-sasap "$KEY_FILE" "$sasap" -o "$sasap.signed"
-              mv "$sasap.signed" "$sasap"
-              echo "已签名插件包：$sasap"
-            fi
-          done
-          rm -f "$KEY_FILE"
+        run: ./gradlew :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :runtime-python:assembleDebug --no-daemon --stacktrace
 
       - name: Collect APK
         id: collect
@@ -136,12 +101,6 @@ jobs:
           # 独立侧载的 Python 运行时 APK（与主程序同一次构建，签名一致）
           cp runtime-python/build/outputs/apk/debug/dockbox_python_runtime_debug.apk \
              "out/dockbox_python_runtime_${DATE}_${SHA}_debug.apk"
-          # 漫画主插件（外部 .sasap，需在控制台手动导入）
-          cp plugin-comic/build/outputs/sasap/plugin-comic.sasap \
-             "out/plugin-comic_${DATE}_${SHA}.sasap"
-          # 小说主插件（外部 .sasap，需在控制台手动导入）
-          cp plugin-novel/build/outputs/sasap/plugin-novel.sasap \
-             "out/plugin-novel_${DATE}_${SHA}.sasap"
           ls -lh out/
 
           # 输出给后续步骤用
@@ -158,7 +117,6 @@ jobs:
           name: DockBox-debug
           path: |
             out/*.apk
-            out/*.sasap
           if-no-files-found: error
           retention-days: 30
 
@@ -195,20 +153,15 @@ jobs:
             echo "| \`host.video\` | HOST | 影视模块（内置，需要 Python 运行时 APK） |"
             echo "| \`addon.video.testfilter\` | ADDON | DEX 加载链路验证（内置） |"
             echo ""
-            echo "可选插件包："
-            echo ""
-            echo "| 包 | 说明 |"
-            echo "|---|---|"
-            echo "| \`plugin-comic_*_debug.sasap\` | 漫画主插件 \`host.comic\`，在「插件」页导入后生效（含 Mihon 兼容层） |"
-            echo "| \`plugin-novel_*_debug.sasap\` | 小说主插件 \`host.novel\`，在「插件」页导入后生效（完整 Legado 规则引擎） |"
+            echo "内容主插件（\`host.comic\` / \`host.novel\`）已迁至独立仓库 \`TruE-aL/DockBox-plugins\`，"
+            echo "应用内「市场」默认索引会自动获取已签名插件包；也可在插件仓库 Releases 下载 \`.sasap\`。"
             echo ""
             echo "### 安装说明"
             echo ""
             echo "1. 下载并安装 \`dockbox_*_debug.apk\`（主程序）"
             echo "2. 需要影视 Python 源时，再安装 \`dockbox_python_runtime_*_debug.apk\`（独立运行时，同签名）"
-            echo "3. 需要漫画模块时，下载 \`plugin-comic_*_debug.sasap\` 并在应用内导入"
-            echo "4. 需要小说模块时，下载 \`plugin-novel_*_debug.sasap\` 并在应用内导入"
-            echo "5. 允许「安装未知来源应用」后打开应用"
+            echo "3. 需要漫画/小说模块时，在应用内「市场」安装，或到 \`TruE-aL/DockBox-plugins\` Releases 下载 \`.sasap\` 导入"
+            echo "4. 允许「安装未知来源应用」后打开应用"
             echo ""
             echo "> 这是自动构建的 debug 包，未签名正式发布；两个 APK 需来自同一次构建才能绑定。"
           } > release_notes.md
@@ -223,7 +176,6 @@ jobs:
           body_path: release_notes.md
           files: |
             out/*.apk
-            out/*.sasap
           prerelease: true
           make_latest: true
           # tag 已存在时强制更新，让 nightly 始终指向最新构建

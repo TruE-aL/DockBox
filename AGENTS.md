@@ -237,6 +237,21 @@ Python 运行时已从主 App 拆出，不再是内置编译模块，也不是�
 
 ---
 
+### 2.10 内核冻结与发版流程（v0.1.0 起）
+
+- **兼容承诺（`PluginManifest.apiVersion = 1`）**：
+  - 新增**可选**清单字段（带默认值或可空）、新增扩展点常量、新增带默认实现的接口方法：**不升 `apiVersion`**；清单字段必须在 `PluginManifestDeserializer` 中显式归一化默认值。
+  - 破坏性变更（删除/改名/改签名/改语义/二进制布局变化）必须升 `apiVersion`，并在 `PluginManifest.validate()` / `DexPluginLoader` 拒绝超出支持范围的清单；主仓与插件仓库同步记录迁移说明。
+- **分仓库边界**：主仓 `:sasa-kernel` 是唯一内核来源；`plugin-comic` / `plugin-novel` 已迁至 `TruE-aL/DockBox-plugins`，通过 `compileOnly("com.sasa.box:sasa-kernel:<ver>")` 引入内核，不得依赖 `app`；插件包仍为 `.sasap`/`.zip`（`plugin.json` + `plugin.apk`/`classes.dex` + 可选 `SIGNATURE`）。
+- **发版流程**：
+  1. 主仓内核变更合并 `main`，CI 全绿（`:sasa-kernel:testDebugUnitTest` 必须通过）。
+  2. 打 tag `v<semver>`（当前首个冻结版本 `v0.1.0`）；`publish-kernel.yml` 以 `-PsasaVersion=<tag>` 执行 `:sasa-kernel:publish` 发布到 GitHub Packages（`com.sasa.box:sasa-kernel`，`packages: write`）。
+  3. 插件仓库 `DockBox-plugins` 将 `gradle.properties` 的 `sasaKernelVersion` 升级到同一版本并运行 CI；构建、测试、用 Secret `DOCKBOX_PLUGIN_SIGNING_KEY` 签名 `.sasap`、发布 Release、自动更新 `market.json`。
+  4. 应用内市场索引沿用 `https://raw.githubusercontent.com/TruE-aL/DockBox-plugins/main/market.json`；插件包 `sha256` 强校验与 Ed25519 签名规范（`code-wiki/05-plugins.md` 5.5）随 apiVersion=1 一并冻结，变更签名/摘要规范需升签名规范版本并保留旧验签路径。
+- **签名私钥纪律**：`DOCKBOX_PLUGIN_SIGNING_KEY` 只存 GitHub Actions Secrets（主仓与插件仓库各一份），CI 仅写入临时文件并在步骤结束删除；禁止打印、禁止提交到仓库或文档。
+
+---
+
 ## 3. 关键 API 速查
 
 ### 3.1 `ContentSource`（插件实现的核心接口）

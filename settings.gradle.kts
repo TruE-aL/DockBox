@@ -54,9 +54,9 @@ include(":runtime-python")
 // 主程序：插件宿主 + UI 骨架
 include(":app")
 
-// 内容模块插件
-include(":plugin-comic")
-include(":plugin-novel")
+// 内容主插件（host.comic / host.novel）已迁出到独立仓库 TruE-aL/DockBox-plugins，
+// 从 GitHub Packages 拉取 com.sasa.box:sasa-kernel:0.1.0 构建，不再随主仓编译。
+
 // 影视模块：归零box (peekpro) 逆向还原，依赖内置 Python 运行时服务跑 hipy 源
 include(":plugin-video-zero")
 // Python 运行时源码：归零box 明文重建（不含 Chaquopy 插件，见其 build.gradle.kts）
