@@ -476,5 +476,5 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
     }
 }
 
-private val CalmShapesDialog = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+internal val CalmShapesDialog = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
 
