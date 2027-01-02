@@ -115,7 +115,11 @@ internal fun AggregatePanel(
     }
 
     fun openRecord(record: LibraryItem, chapterId: String? = null) {
-        val source = SourceRepository.sourceById(record.sourceId) ?: return
+        val source = SourceRepository.sourceById(record.sourceId) ?: run {
+            android.util.Log.w("DockBox/Detail", "openRecord missing source=${record.sourceId}")
+            return
+        }
+        android.util.Log.i("DockBox/Detail", "openRecord item=${record.itemId} chapter=$chapterId source=${source.id}")
         detailTarget = Triple(
             source,
             MediaItem(
@@ -195,7 +199,7 @@ internal fun AggregatePanel(
                         onClick = { searchActive = true },
                     )
                 }
-                if (searched) {
+                if (searched && !searchActive) {
                     aggregateSearchItems(
                         searching = searching,
                         searched = searched,
