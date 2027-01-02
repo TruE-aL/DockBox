@@ -41,7 +41,7 @@ class BottomNavHandleTest {
     val composeRule = createComposeRule()
 
     private fun setHandle(
-        onOpen: () -> Unit = {},
+        onOpen: ((PullDrawerState) -> Unit)? = null,
         state: PullDrawerState = PullDrawerState(),
     ) {
         composeRule.setContent {
@@ -50,7 +50,7 @@ class BottomNavHandleTest {
                     val scope = rememberCoroutineScope()
                     BottomNavHandle(
                         currentTitle = "通用",
-                        onOpen = onOpen,
+                        onOpen = { if (onOpen != null) onOpen(state) else state.open(scope) },
                         state = state,
                         scope = scope,
                         drawerHeightPx = 600f,
@@ -81,6 +81,15 @@ class BottomNavHandleTest {
     }
 
     @Test
+    fun clickOnHandle_opensDrawerThroughRealCallback() {
+        val state = PullDrawerState()
+        setHandle(state = state)
+        composeRule.onNodeWithTag("nav_handle").performClick()
+        composeRule.waitForIdle()
+        assertTrue(state.isOpen)
+    }
+
+    @Test
     fun dragUpOnHandle_opensDrawer() {
         val state = PullDrawerState()
         setHandle(state = state)
@@ -93,9 +102,22 @@ class BottomNavHandleTest {
 
     @Test
     fun horizontalDragOnHandle_doesNotOpenDrawer() {
+        // 真实接线：onOpen 会真的 open()；横滑整条手柄不应因 clickable 误判成点击而打开抽屉。
         val state = PullDrawerState()
         setHandle(state = state)
         composeRule.onNodeWithTag("nav_handle").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertFalse(state.isOpen)
+        assertEquals(0f, state.progress, 0.0001f)
+    }
+
+    @Test
+    fun diagonalDragOnHandle_doesNotOpenDrawer() {
+        val state = PullDrawerState()
+        setHandle(state = state)
+        composeRule.onNodeWithTag("nav_handle").performTouchInput {
+            swipe(start = center, end = center + Offset(180f, -150f), durationMillis = 200)
+        }
         composeRule.waitForIdle()
         assertFalse(state.isOpen)
         assertEquals(0f, state.progress, 0.0001f)

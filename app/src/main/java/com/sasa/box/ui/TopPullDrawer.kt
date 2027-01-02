@@ -164,6 +164,10 @@ internal fun Modifier.pullDrawerGesture(
                     change.consume()
                     val along = if (edge == DrawerEdge.TOP) totalY else -totalY
                     state.dragTo(along / drawerHeightPx.coerceAtLeast(1f))
+                } else if (canceled) {
+                    // 非纵向拉抽屉的拖动：消费移动以取消子 clickable 的按压，
+                    // 避免整条横滑/斜滑在松手时被当成点击（横向滑过手柄不应打开抽屉）。
+                    change.consume()
                 }
             }
             val along = if (edge == DrawerEdge.TOP) totalY else -totalY
