@@ -193,6 +193,8 @@ host.test (HOST, MUSIC, HostUiProvider)       外部 DEX 测试主插件
 
 生命周期并发模型（P1）：预检、拓扑与 id 预留（状态 `INSTALLING`）在锁内完成；`prepareBinding`（`provide()`）、`onInstall`、`onEnable`、`onUninstall` 全部在锁外执行；成功后在锁内一次性发布插件/树边/绑定并置 `INSTALLED`，失败回滚并清理资源。`uninstall()` 先预留整棵子树为 `UNINSTALLING`，拒绝并发装卸同 id；查询方法在回调期间不会长时间阻塞且不暴露半安装插件。`setEnabled`/`isEnabled` 维护停用集合，停用时隐藏源、HOST 入口与扩展点绑定，但保留实例/数据/升级路径。
 
+权限软隔离（R2）：内核在 `onInstall` 向每个插件传入按清单包装的 `PermissionScopedPluginContext`——`http()` 未声明 `network` 抛 `SecurityException`，`runtime("python")` 未声明 `runtime.python` 抛 `SecurityException`；宿主 `HostViewPolicy` 检查 `HostDockProvider` / `HostUiProvider` 返回的 View 树是否含 `WebView`，未声明 `webview` 则拒绝显示并回退/提示。**边界**：`pluginDataDir`/`cacheDir` 之外的文件能力不做内核级承诺；DEX 插件与宿主同进程，直接 `new OkHttpClient()`、使用 `androidContext()` 或反射仍可绕过——以上只是「声明式软隔离 + 意外防护」，不是安全沙箱。真正硬隔离需要独立进程（多进程插件宿主 + Binder/Socket），列为后续选项，本轮不做。
+
 ## 2.5 扩展点体系
 
 `StandardExtensions` 定义 7 个标准扩展点，主插件在 `PluginManifest.extensionPoints` 中声明，子插件实现对应接口并通过 `provide()` 返回：

@@ -40,6 +40,7 @@ import com.sasa.box.kernel.plugin.HostDockViewLifecycle
 import com.sasa.box.kernel.plugin.HostUiProvider
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginManifest
+import com.sasa.box.plugin.HostViewPolicy
 import com.sasa.box.ui.content.HostDiscoverTab
 import com.sasa.box.ui.content.HostSearchTab
 import com.sasa.box.ui.content.HostSourcesTab
@@ -81,14 +82,24 @@ internal fun HostModule(
     // 可选：插件提供整页自定义 Dock（返回 null 或异常回退默认骨架）
     val dockView = remember(kernel, hostId, revision) {
         val provider = kernel.plugin(hostId) as? HostDockProvider ?: return@remember null
-        runCatching { provider.createDockView(context, kernel.pluginContext) }
+        val created = runCatching { provider.createDockView(context, kernel.pluginContext) }
             .onFailure { error ->
                 kernel.pluginContext.log(
                     hostId,
                     "HostDockProvider 创建失败，回退默认骨架：${error.message ?: error.javaClass.simpleName}",
                 )
             }
-            .getOrNull()
+            .getOrNull() ?: return@remember null
+        val blocked = HostViewPolicy.webViewBlockedReason(
+            kernel.manifest(hostId),
+            containsWebView(created),
+        )
+        if (blocked != null) {
+            kernel.pluginContext.log(hostId, blocked)
+            null
+        } else {
+            created
+        }
     }
     if (dockView != null) {
         AndroidView(
@@ -114,7 +125,7 @@ internal fun HostModule(
         Box(Modifier.weight(1f)) {
             val customIndex = subTab - BASE_HOST_TABS
             if (customIndex in customScreens.indices) {
-                HostCustomScreenView(customScreens[customIndex], kernel.pluginContext, hostId)
+                HostCustomScreenView(customScreens[customIndex], kernel.pluginContext, hostId, host)
                 return@Box
             }
             val effectiveSubTab = if (subTab >= BASE_HOST_TABS) 0 else subTab
@@ -213,16 +224,27 @@ private fun HostCustomScreenView(
     screen: HostCustomScreen,
     pluginContext: PluginContext,
     hostId: String,
+    host: PluginManifest?,
 ) {
     AndroidView(
         factory = { context ->
-            runCatching { screen.createView(context, pluginContext) }
+            val view = runCatching { screen.createView(context, pluginContext) }
                 .getOrElse { error ->
                     android.widget.TextView(context).apply {
                         text = "自定义界面创建失败：${error.message ?: error.javaClass.simpleName}"
                         setPadding(48, 48, 48, 48)
                     }
                 }
+            val blocked = HostViewPolicy.webViewBlockedReason(host, containsWebView(view))
+            if (blocked != null) {
+                pluginContext.log(hostId, blocked)
+                android.widget.TextView(context).apply {
+                    text = blocked
+                    setPadding(48, 48, 48, 48)
+                }
+            } else {
+                view
+            }
         },
         onRelease = { view ->
             runCatching { (view as? HostDockViewLifecycle)?.onRelease() }
@@ -235,6 +257,17 @@ private fun HostCustomScreenView(
         },
         modifier = Modifier.fillMaxSize(),
     )
+}
+
+private fun containsWebView(view: android.view.View?): Boolean {
+    if (view == null) return false
+    if (view is android.webkit.WebView) return true
+    if (view is android.view.ViewGroup) {
+        for (i in 0 until view.childCount) {
+            if (containsWebView(view.getChildAt(i))) return true
+        }
+    }
+    return false
 }
 
 @Composable

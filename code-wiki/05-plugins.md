@@ -330,7 +330,8 @@ JSON 字段映射（`toMediaItem`）：
 
 ### 5.5.1 清单字段
 
-- `permissions`: `List<String>`，可选，取值范围 `network` / `storage` / `runtime.python` / `webview`；未知或重复项会被 `PluginManifest.validate()` 拒绝。当前用于安装确认页/批量确认页展示，能力硬隔离（按声明白名单拦截）留到下一轮；拦截点应在 `PluginContext` 的 `http()` / `runtime()` / WebView 入口按插件 id 校验。
+- `permissions`: `List<String>`，可选，取值范围 `network` / `storage` / `runtime.python` / `webview`；未知或重复项会被 `PluginManifest.validate()` 拒绝。用于安装确认页/批量确认页展示，并已接入**声明式软隔离**（R2）：内核 `PermissionScopedPluginContext` 对 `http()`（需 `network`）与 `runtime("python")`（需 `runtime.python`）抛 `SecurityException`；宿主 `HostViewPolicy` 对 `HostDockProvider`/`HostUiProvider` 返回的 View 树检测 `WebView`（需 `webview`）。
+  **边界**：`pluginDataDir`/`cacheDir` 之外的文件能力不做内核级承诺；DEX 插件与宿主同进程，直接 `new OkHttpClient()` / `androidContext()` / 反射仍可绕过，不是安全沙箱。真正硬隔离是独立进程方案，留待后续。
 - `signature` / `pubkeyId`: 可选元数据，不升 `apiVersion`。`pubkeyId` 若在清单中出现，必须与包内 `SIGNATURE` 的有效签名 `pubkeyId` 一致；清单声明 `pubkeyId` 但包未签名会被拒绝。
 
 ### 5.5.2 签名规范（可复现）

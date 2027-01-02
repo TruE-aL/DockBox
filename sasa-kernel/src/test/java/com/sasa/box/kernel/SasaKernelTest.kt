@@ -614,6 +614,78 @@ class SasaKernelTest {
     }
 
     // ────────────────────────────────────────────
+    // permissions 软隔离
+    // ────────────────────────────────────────────
+
+    @Test
+    fun `http requires network permission`() {
+        val deniedKernel = kernel()
+        val denied = object : HostPlugin {
+            override val manifest = manifest(
+                "host.no-network",
+                kind = PluginKind.HOST,
+                contentType = ContentType.COMIC,
+            )
+            override val sourceFactories: List<SourceFactory> = emptyList()
+            override fun onInstall(context: PluginContext) {
+                context.http()
+            }
+        }
+        val deniedReport = deniedKernel.installAll(listOf(denied))
+        assertTrue(deniedReport.failures.any { it.reason.contains("network") })
+        assertNull(deniedKernel.plugin("host.no-network"))
+
+        val allowedKernel = kernel()
+        val allowed = object : HostPlugin {
+            override val manifest = manifest(
+                "host.network",
+                kind = PluginKind.HOST,
+                contentType = ContentType.COMIC,
+            ).copy(permissions = listOf("network"))
+            override val sourceFactories: List<SourceFactory> = emptyList()
+            override fun onInstall(context: PluginContext) {
+                context.http()
+            }
+        }
+        assertTrue(allowedKernel.installAll(listOf(allowed)).isSuccess)
+        assertNotNull(allowedKernel.plugin("host.network"))
+    }
+
+    @Test
+    fun `python runtime requires runtime_python permission`() {
+        val deniedKernel = kernel()
+        val denied = object : HostPlugin {
+            override val manifest = manifest(
+                "host.no-python",
+                kind = PluginKind.HOST,
+                contentType = ContentType.VIDEO,
+            )
+            override val sourceFactories: List<SourceFactory> = emptyList()
+            override fun onInstall(context: PluginContext) {
+                context.runtime("python")
+            }
+        }
+        val report = deniedKernel.installAll(listOf(denied))
+        assertTrue(report.failures.any { it.reason.contains("runtime.python") })
+        assertNull(deniedKernel.plugin("host.no-python"))
+
+        val allowedKernel = kernel()
+        val allowed = object : HostPlugin {
+            override val manifest = manifest(
+                "host.python",
+                kind = PluginKind.HOST,
+                contentType = ContentType.VIDEO,
+            ).copy(permissions = listOf("runtime.python"))
+            override val sourceFactories: List<SourceFactory> = emptyList()
+            override fun onInstall(context: PluginContext) {
+                context.runtime("python")
+            }
+        }
+        assertTrue(allowedKernel.installAll(listOf(allowed)).isSuccess)
+        assertNotNull(allowedKernel.plugin("host.python"))
+    }
+
+    // ────────────────────────────────────────────
     // 测试脚手架
     // ────────────────────────────────────────────
 

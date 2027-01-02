@@ -163,7 +163,7 @@ host.video                              HOST
 | `minKernel` | — | 最低内核版本，默认 `1.0.0` |
 | `engine` | — | `dex` / `builtin` / `js`，默认 `dex` |
 | `entryClass` | dex 必填 | 全限定类名，反射实例化 |
-| `permissions` | — | 可选权限声明：`network` / `storage` / `runtime.python` / `webview`；安装确认页展示（能力硬隔离在后续版本） |
+| `permissions` | — | 可选权限声明：`network` / `storage` / `runtime.python` / `webview`；确认页展示，并对 `http()` / `runtime("python")` / 自定义 View 中的 WebView 做声明式软隔离（非安全沙箱，同进程可绕过） |
 | `pubkeyId` | — | 可选签名公钥标识；若声明必须与包内 `SIGNATURE` 一致 |
 | `signature` | — | 可选签名元数据（市场索引/展示）；实际完整性以 `SIGNATURE` 文件为准 |
 

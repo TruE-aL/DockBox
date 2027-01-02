@@ -7,6 +7,7 @@ import com.sasa.box.kernel.plugin.HostContentViewProvider
 import com.sasa.box.kernel.plugin.HostPlugin
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginKind
+import com.sasa.box.kernel.plugin.PermissionScopedPluginContext
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.plugin.SasaPlugin
 import com.sasa.box.kernel.runtime.RuntimeService
@@ -314,9 +315,9 @@ class SasaKernel(
             // 1. 准备绑定（调用第三方 provide()），不在锁内
             prepared = prepareBinding(plugin)
 
-            // 2. 安装回调，不在锁内
+            // 2. 安装回调，不在锁内；按清单 permissions 包装上下文做声明式软隔离
             installStarted = true
-            plugin.onInstall(context)
+            plugin.onInstall(PermissionScopedPluginContext(context, m))
 
             // 3. 原子发布：树边、绑定与插件身份一起写入
             val binding = prepared
