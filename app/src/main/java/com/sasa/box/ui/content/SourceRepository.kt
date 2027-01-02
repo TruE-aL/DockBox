@@ -670,10 +670,11 @@ object SourceRepository {
         val context = appContext ?: return
         val (currentRecords, currentDisabled) = loadPrefs()
         val (records, disabled) = transform(currentRecords, currentDisabled)
+        // 同步落盘：源配置导入后用户可能立刻退出/强杀进程，异步 apply 可能丢失记录导致重启后无法恢复
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_RECORDS, gson.toJson(records))
             .putString(KEY_DISABLED, gson.toJson(disabled))
-            .apply()
+            .commit()
     }
 }
 
