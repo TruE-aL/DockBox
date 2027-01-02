@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -55,11 +56,13 @@ internal fun DockTopAppBar(
     onOpenSearch: () -> Unit,
     onImport: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
     LargeTopAppBar(
         modifier = Modifier
             .testTag("dock_top_bar")
             .topPullGesture(
                 state = drawerState,
+                scope = scope,
                 drawerHeightPx = drawerHeightPx,
                 openThresholdPx = openThresholdPx,
                 enabled = pullEnabled,

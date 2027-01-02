@@ -61,6 +61,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.sasa.box.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -69,25 +71,39 @@ import kotlin.math.roundToInt
 @Stable
 internal class TopPullDrawerState {
     private val anim = Animatable(0f)
+    private var job: Job? = null
+    private var dragProgress by mutableStateOf<Float?>(null)
 
     var isOpen by mutableStateOf(false)
         private set
 
-    val progress: Float get() = anim.value
+    val progress: Float get() = dragProgress ?: anim.value
 
-    suspend fun open() {
+    fun open(scope: CoroutineScope) {
+        val start = progress
         isOpen = true
-        anim.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+        job?.cancel()
+        job = scope.launch {
+            anim.snapTo(start)
+            dragProgress = null
+            anim.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+        }
     }
 
-    suspend fun close() {
-        anim.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
-        isOpen = false
+    fun close(scope: CoroutineScope) {
+        val start = progress
+        job?.cancel()
+        job = scope.launch {
+            anim.snapTo(start)
+            dragProgress = null
+            anim.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+            isOpen = false
+        }
     }
 
-    suspend fun dragTo(fraction: Float) {
+    fun dragTo(fraction: Float) {
         if (isOpen) isOpen = false
-        anim.snapTo(fraction.coerceIn(0f, 1f))
+        dragProgress = fraction.coerceIn(0f, 1f)
     }
 }
 
@@ -97,13 +113,14 @@ internal class TopPullDrawerState {
  */
 internal fun Modifier.topPullGesture(
     state: TopPullDrawerState,
+    scope: CoroutineScope,
     drawerHeightPx: Float,
     openThresholdPx: Float,
     enabled: Boolean = true,
 ): Modifier = if (!enabled) {
     this
 } else {
-    pointerInput(state, drawerHeightPx, openThresholdPx) {
+    pointerInput(state, scope, drawerHeightPx, openThresholdPx) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val slop = viewConfiguration.touchSlop
@@ -128,9 +145,9 @@ internal fun Modifier.topPullGesture(
                 }
             }
             if (vertical && totalY >= openThresholdPx && totalY > abs(totalX) * 1.5f) {
-                state.open()
+                state.open(scope)
             } else if (vertical) {
-                state.close()
+                state.close(scope)
             }
         }
     }
@@ -155,7 +172,7 @@ internal fun TopPullDrawer(
     val density = LocalDensity.current
     val heightPx = with(density) { drawerHeight.toPx() }
     BackHandler(enabled = state.isOpen || progress > 0.01f) {
-        scope.launch { state.close() }
+        state.close(scope)
     }
     Box(Modifier.fillMaxSize().testTag("top_pull_drawer_root")) {
         Box(
@@ -165,7 +182,7 @@ internal fun TopPullDrawer(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = { scope.launch { state.close() } },
+                    onClick = { state.close(scope) },
                 )
                 .testTag("drawer_scrim"),
         )

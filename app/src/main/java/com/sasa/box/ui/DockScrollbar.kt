@@ -45,6 +45,7 @@ internal fun DockScrollbar(state: LazyListState, modifier: Modifier = Modifier) 
             }
         }
         val thumbHeight = maxHeight * thumbFraction
+        val trackHeight = maxHeight - thumbHeight
         val boxHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val thumbHeightPx = boxHeightPx * thumbFraction
         Box(
@@ -65,7 +66,7 @@ internal fun DockScrollbar(state: LazyListState, modifier: Modifier = Modifier) 
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .offset { IntOffset(0, ((maxHeight - thumbHeight) * ratio).roundToPx()) }
+                    .offset { IntOffset(0, (trackHeight * ratio).roundToPx()) }
                     .width(4.dp)
                     .height(thumbHeight)
                     .background(color.copy(alpha = 0.4f), CircleShape),

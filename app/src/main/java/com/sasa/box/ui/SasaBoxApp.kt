@@ -211,7 +211,7 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
                     ready = ready != null,
                     busyImporting = busyImporting,
                     scrollBehavior = scrollBehavior,
-                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onOpenDrawer = { drawerState.open(scope) },
                     onOpenSearch = openGlobalSearch,
                     onImport = openImport,
                 )
@@ -300,7 +300,7 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
                     drawerHeight = drawerHeight,
                     onSelect = { dest ->
                         viewModel.selectDestination(dest.id)
-                        scope.launch { drawerState.close() }
+                        drawerState.close(scope)
                     },
                     onToggleEditing = { viewModel.setEditingOrder(!ui.editingOrder) },
                     onMove = moveDestination,
