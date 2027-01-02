@@ -131,3 +131,6 @@ app/src/androidTest/assets/fixtures/mangadex-v1.6.9.apk
 .tools/
 # sasaBox: 排除上游文档图, 减小仓库体积
 images/
+
+# 用户上传的临时任务书/文件
+.uploads/
