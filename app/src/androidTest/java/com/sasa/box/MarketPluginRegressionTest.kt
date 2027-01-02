@@ -268,7 +268,10 @@ class MarketPluginRegressionTest {
             initialIndex = 0,
         )
 
-        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java))
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val activity = instrumentation.startActivitySync(launchIntent)
         try {
             instrumentation.waitForIdleSync()
             val contentRoot = activity.findViewById<ViewGroup>(android.R.id.content)
