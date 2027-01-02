@@ -560,7 +560,12 @@ fun CalmFastScroller(
                 .pointerInput(listState) {
                     detectVerticalDragGestures { change, dragAmount ->
                         change.consume()
-                        scope.launch { listState.scrollBy(dragAmount * 4f) }
+                        val total = listState.layoutInfo.totalItemsCount
+                        if (total > 0) {
+                            val target = (listState.firstVisibleItemIndex + (dragAmount / 12f).toInt())
+                                .coerceIn(0, total - 1)
+                            scope.launch { listState.scrollToItem(target) }
+                        }
                     }
                 },
         )
