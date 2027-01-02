@@ -167,7 +167,14 @@ class MarketPluginRegressionTest {
     }
 
     private suspend fun prepareFromMarket(pin: PinnedPlugin): PluginBootstrap.PreparedPackage {
-        val load = MarketRepository.load(context, forceRefresh = true)
+        // 模拟器刚启动时 DNS 偶发不可用：对真实市场索引/下载做有限重试，不放宽校验
+        var load = MarketRepository.load(context, forceRefresh = true)
+        var attempt = 0
+        while ((load.plugins.isEmpty() || load.sourceErrors.isNotEmpty()) && attempt < 5) {
+            Thread.sleep(2_000L * (attempt + 1))
+            load = MarketRepository.load(context, forceRefresh = true)
+            attempt++
+        }
         assertEquals(
             "市场索引加载失败：${load.sourceErrors}",
             0,
@@ -179,8 +186,14 @@ class MarketPluginRegressionTest {
         assertEquals("固定版本校验失败 ${pin.id}", pin.version, plugin.version)
         assertEquals("市场索引 sha256 不一致 ${pin.id}", pin.sha256, plugin.sha256.lowercase())
 
-        val file = MarketRepository.downloadPackage(context, plugin)
-            .getOrElse { throw AssertionError("下载 ${pin.id} 失败：${it.message}", it) }
+        var fileResult = MarketRepository.downloadPackage(context, plugin)
+        attempt = 0
+        while (fileResult.isFailure && attempt < 4) {
+            Thread.sleep(2_000L * (attempt + 1))
+            fileResult = MarketRepository.downloadPackage(context, plugin)
+            attempt++
+        }
+        val file = fileResult.getOrElse { throw AssertionError("下载 ${pin.id} 失败：${it.message}", it) }
         val prepared = PluginBootstrap.prepareDownloadedPackage(
             context = context,
             packageFile = file,
