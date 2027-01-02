@@ -84,11 +84,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class AggregateRow(
-    val source: ContentSource,
-    val items: List<MediaItem>,
-)
-
 @Composable
 internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
     val context = LocalContext.current
@@ -180,38 +175,13 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
         rows = emptyList()
         sourceErrors = emptyList()
         scope.launch {
-            val outcomes = try {
-                coroutineScope {
-                    searchable.map { source ->
-                        async(Dispatchers.IO) {
-                            try {
-                                Triple(source, source.search(keyword, 1).items, null as String?)
-                            } catch (ce: CancellationException) {
-                                throw ce
-                            } catch (t: Throwable) {
-                                Diagnostics.warn(
-                                    "source",
-                                    "aggregate-search",
-                                    "聚合搜索失败 source=${source.id}：${ExceptionFormatter.summary(t)}",
-                                    t,
-                                    pluginId = source.id,
-                                )
-                                Triple(source, emptyList<MediaItem>(), SourceErrors.userMessage(t))
-                            }
-                        }
-                    }.awaitAll()
-                }
-            } catch (ce: CancellationException) {
+            try {
+                val result = runAggregateSearch(searchable, keyword)
+                rows = result.rows
+                sourceErrors = result.errors
+            } finally {
                 searching = false
-                throw ce
             }
-            rows = outcomes
-                .filter { it.second.isNotEmpty() }
-                .map { AggregateRow(it.first, it.second) }
-            sourceErrors = outcomes.mapNotNull { outcome ->
-                outcome.third?.let { outcome.first.name to it }
-            }
-            searching = false
         }
     }
 
@@ -315,71 +285,16 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
                 }
             }
 
-            item {
-                CalmCard {
-                    Text(
-                        "跨源聚合搜索",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Calm.colors.text,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CalmTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            modifier = Modifier.weight(1f),
-                            placeholder = "输入关键词，并发查询所有源",
-                            singleLine = true,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        CalmButton(
-                            text = if (searching) "搜索中" else "搜索",
-                            onClick = { runAggregateSearch() },
-                            enabled = query.isNotBlank() && !searching,
-                            loading = searching,
-                            variant = CalmButtonVariant.Primary,
-                        )
-                    }
-                    if (searching) {
-                        Spacer(Modifier.height(10.dp))
-                        CalmSkeletonGrid(count = 3)
-                    }
-                    sourceErrors.forEach { (sourceName, message) ->
-                        Spacer(Modifier.height(8.dp))
-                        CalmBanner(text = "$sourceName：$message", tone = CalmTone.Warning)
-                    }
-                    if (searched && !searching && rows.isEmpty() && sourceErrors.isEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        CalmEmptyState(
-                            icon = Icons.Default.MenuBook,
-                            title = "没有搜索到结果",
-                            description = "换个关键词试试，或确认已安装并启用内容源",
-                        )
-                    }
-                }
-            }
-
-            rows.forEach { row ->
-                item(key = "search_header_${row.source.id}") {
-                    CalmSectionHeader(
-                        title = row.source.name,
-                        countText = "${row.items.size}",
-                    )
-                }
-                items(
-                    items = row.items,
-                    key = { item -> "search_${row.source.id}_${item.id}" },
-                ) { item ->
-                    AggregateItemRow(
-                        title = item.title,
-                        subtitle = item.subtitle ?: row.source.name,
-                        cover = item.cover,
-                        coverHeaders = item.coverHeaders,
-                        sourceName = row.source.name,
-                        onClick = { detailTarget = Triple(row.source, item, null) },
-                    )
-                }
-            }
+            aggregateSearchItems(
+                query = query,
+                onQueryChange = { query = it },
+                searching = searching,
+                searched = searched,
+                rows = rows,
+                sourceErrors = sourceErrors,
+                onSearch = { runAggregateSearch() },
+                onItemClick = { source, item -> detailTarget = Triple(source, item, null) },
+            )
 
             item {
                 CalmSectionHeader(title = "最近阅读", countText = "${history.size}")
