@@ -9,19 +9,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -43,10 +41,6 @@ import com.sasa.box.kernel.plugin.HostUiProvider
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.HostViewPolicy
-import com.sasa.box.ui.calm.Calm
-import com.sasa.box.ui.calm.CalmCard
-import com.sasa.box.ui.calm.CalmNavBar
-import com.sasa.box.ui.calm.CalmNavItem
 import com.sasa.box.ui.content.HostDiscoverTab
 import com.sasa.box.ui.content.HostSearchTab
 import com.sasa.box.ui.content.HostSourcesTab
@@ -181,7 +175,6 @@ internal fun HostModule(
             revision = revision,
             contentType = contentType,
             selected = subTab,
-            accentColor = destination.accentColor,
             onSelect = onSelectSubTab,
         )
     }
@@ -194,7 +187,6 @@ private fun HostBottomBar(
     revision: Long,
     contentType: ContentType?,
     selected: Int,
-    accentColor: String?,
     onSelect: (Int) -> Unit,
 ) {
     val customScreens = remember(kernel, hostId, revision) {
@@ -205,13 +197,22 @@ private fun HostBottomBar(
         hostSubTabs(contentType ?: ContentType.COMIC, customScreens)
     }
     val safeSelected = selected.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
-    val accent = parseAccentColor(accentColor)
-    CalmNavBar(
-        items = tabs.map { CalmNavItem(title = it.title, icon = it.icon) },
-        selectedIndex = safeSelected,
-        onSelect = onSelect,
-        accentColor = accent,
-    )
+    NavigationBar {
+        tabs.forEachIndexed { index, tab ->
+            NavigationBarItem(
+                selected = index == safeSelected,
+                onClick = { onSelect(index) },
+                icon = { Icon(tab.icon, contentDescription = tab.title) },
+                label = {
+                    Text(
+                        text = tab.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -302,13 +303,15 @@ private fun HostSettingsTab(
             item { HintCard("没有子插件挂在这个主插件上") }
         } else {
             items(children, key = { it }) { id ->
-                CalmCard(padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text(
-                        text = id,
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Calm.colors.text,
-                    )
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(
+                            text = id,
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
         }

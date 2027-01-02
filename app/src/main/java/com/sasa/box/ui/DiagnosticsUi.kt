@@ -1,8 +1,5 @@
 package com.sasa.box.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -13,18 +10,29 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -44,29 +51,13 @@ import com.sasa.box.R
 import com.sasa.box.diagnostics.DiagnosticEntry
 import com.sasa.box.diagnostics.DiagnosticLevel
 import com.sasa.box.diagnostics.Diagnostics
-import com.sasa.box.diagnostics.ErrorReport
-import com.sasa.box.diagnostics.ErrorReports
 import com.sasa.box.diagnostics.ExceptionFormatter
-import com.sasa.box.ui.calm.Calm
-import com.sasa.box.ui.calm.CalmBadge
-import com.sasa.box.ui.calm.CalmBanner
-import com.sasa.box.ui.calm.CalmButton
-import com.sasa.box.ui.calm.CalmButtonVariant
-import com.sasa.box.ui.calm.CalmCard
-import com.sasa.box.ui.calm.CalmChip
-import com.sasa.box.ui.calm.CalmConfirmDialog
-import com.sasa.box.ui.calm.CalmDivider
-import com.sasa.box.ui.calm.CalmEmptyState
-import com.sasa.box.ui.calm.CalmIconButton
-import com.sasa.box.ui.calm.CalmSectionHeader
-import com.sasa.box.ui.calm.CalmSheet
-import com.sasa.box.ui.calm.CalmTextButton
-import com.sasa.box.ui.calm.CalmTone
-import com.sasa.box.ui.calm.CalmTopBar
+import com.sasa.box.ui.common.EmptyState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DiagnosticsDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -125,51 +116,55 @@ internal fun DiagnosticsDialog(onDismiss: () -> Unit) {
                 (categoryFilter == null || entry.category == categoryFilter)
         }
     }
+    val colors = MaterialTheme.colorScheme
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = Calm.colors.bg) {
+        Surface(Modifier.fillMaxSize(), color = colors.background) {
             Column(Modifier.fillMaxSize()) {
-                CalmTopBar(
+                TopAppBar(
                     navigationIcon = {
-                        CalmButton(
-                            text = stringResource(R.string.action_close),
-                            onClick = onDismiss,
-                            variant = CalmButtonVariant.Ghost,
-                        )
+                        TextButton(onClick = onDismiss) {
+                            Text(stringResource(R.string.action_close))
+                        }
                     },
                     title = {
                         Column {
                             Text(
                                 text = stringResource(R.string.diag_title),
                                 style = MaterialTheme.typography.titleLarge,
-                                color = Calm.colors.text,
+                                color = colors.onSurface,
                             )
                             Text(
                                 text = stringResource(R.string.diag_count, entries.size),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Calm.colors.text3,
+                                color = colors.onSurfaceVariant,
                             )
                         }
                     },
                     actions = {
-                        CalmIconButton(
-                            icon = androidx.compose.material.icons.Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.diag_refresh),
-                            onClick = { refreshTick++ },
-                            tint = Calm.colors.accent,
-                        )
-                        CalmIconButton(
-                            icon = Icons.Default.Delete,
-                            contentDescription = stringResource(R.string.diag_clear),
-                            onClick = { confirmClear = true },
-                            tint = Calm.colors.danger,
-                        )
+                        IconButton(onClick = { refreshTick++ }) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = stringResource(R.string.diag_refresh),
+                                tint = colors.primary,
+                            )
+                        }
+                        IconButton(onClick = { confirmClear = true }) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = stringResource(R.string.diag_clear),
+                                tint = colors.error,
+                            )
+                        }
                     },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = colors.background,
+                    ),
                 )
-                CalmDivider()
+                HorizontalDivider()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -177,16 +172,16 @@ internal fun DiagnosticsDialog(onDismiss: () -> Unit) {
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    CalmChip(
-                        text = stringResource(R.string.diag_filter_all_levels),
+                    FilterChip(
                         selected = levelFilter == null,
                         onClick = { levelFilter = null },
+                        label = { Text(stringResource(R.string.diag_filter_all_levels)) },
                     )
                     DiagnosticLevel.entries.forEach { level ->
-                        CalmChip(
-                            text = level.name,
+                        FilterChip(
                             selected = levelFilter == level,
                             onClick = { levelFilter = if (levelFilter == level) null else level },
+                            label = { Text(level.name) },
                         )
                     }
                 }
@@ -198,18 +193,18 @@ internal fun DiagnosticsDialog(onDismiss: () -> Unit) {
                             .padding(horizontal = 16.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        CalmChip(
-                            text = stringResource(R.string.diag_filter_all_categories),
+                        FilterChip(
                             selected = categoryFilter == null,
                             onClick = { categoryFilter = null },
+                            label = { Text(stringResource(R.string.diag_filter_all_categories)) },
                         )
                         categories.forEach { category ->
-                            CalmChip(
-                                text = category,
+                            FilterChip(
                                 selected = categoryFilter == category,
                                 onClick = {
                                     categoryFilter = if (categoryFilter == category) null else category
                                 },
+                                label = { Text(category) },
                             )
                         }
                     }
@@ -219,7 +214,7 @@ internal fun DiagnosticsDialog(onDismiss: () -> Unit) {
                         text = it,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Calm.colors.accent,
+                        color = colors.primary,
                     )
                 }
                 errorText?.let {
@@ -227,14 +222,14 @@ internal fun DiagnosticsDialog(onDismiss: () -> Unit) {
                         text = it,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Calm.colors.danger,
+                        color = colors.error,
                     )
                 }
                 Text(
                     text = stringResource(R.string.diag_privacy_notice),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Calm.colors.text3,
+                    color = colors.onSurfaceVariant,
                 )
                 Row(
                     modifier = Modifier
@@ -243,26 +238,30 @@ internal fun DiagnosticsDialog(onDismiss: () -> Unit) {
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CalmButton(
-                        text = stringResource(R.string.diag_export_text),
+                    OutlinedButton(
                         onClick = { textLauncher.launch("dockbox-diagnostics-${diagnosticStamp()}.txt") },
-                        variant = CalmButtonVariant.Secondary,
-                    )
-                    CalmButton(
-                        text = stringResource(R.string.diag_export_zip),
+                    ) {
+                        Text(stringResource(R.string.diag_export_text))
+                    }
+                    OutlinedButton(
                         onClick = { zipLauncher.launch("dockbox-diagnostics-${diagnosticStamp()}.zip") },
-                        variant = CalmButtonVariant.Secondary,
-                    )
-                    CalmButton(
-                        text = stringResource(R.string.diag_clear),
+                    ) {
+                        Text(stringResource(R.string.diag_export_zip))
+                    }
+                    Button(
                         onClick = { confirmClear = true },
-                        variant = CalmButtonVariant.Danger,
-                    )
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.error,
+                            contentColor = colors.onError,
+                        ),
+                    ) {
+                        Text(stringResource(R.string.diag_clear))
+                    }
                 }
-                CalmDivider()
+                HorizontalDivider()
                 if (filtered.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CalmEmptyState(
+                        EmptyState(
                             icon = Icons.Default.Warning,
                             title = stringResource(R.string.diag_empty),
                             description = "完成操作后可回到这里刷新查看",
@@ -284,20 +283,31 @@ internal fun DiagnosticsDialog(onDismiss: () -> Unit) {
     }
 
     if (confirmClear) {
-        CalmConfirmDialog(
-            title = stringResource(R.string.diag_clear_title),
-            message = stringResource(R.string.diag_clear_confirm),
-            confirmLabel = stringResource(R.string.diag_clear_confirm_action),
-            dismissLabel = stringResource(R.string.action_cancel),
-            onConfirm = {
-                Diagnostics.clear()
-                confirmClear = false
-                status = context.getString(R.string.diag_cleared)
-                errorText = null
-                refreshTick++
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.diag_clear_title)) },
+            text = { Text(stringResource(R.string.diag_clear_confirm)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        Diagnostics.clear()
+                        confirmClear = false
+                        status = context.getString(R.string.diag_cleared)
+                        errorText = null
+                        refreshTick++
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.diag_clear_confirm_action),
+                        color = colors.error,
+                    )
+                }
             },
-            onDismiss = { confirmClear = false },
-            danger = true,
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
         )
     }
 }

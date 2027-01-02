@@ -134,7 +134,6 @@ androidComponents {
 
 dependencies {
     implementation(project(":sasa-kernel"))
-    implementation(project(":sasa-ui"))
     // Python 运行时服务契约（AIDL + 接口），实际运行时在独立侧载 APK 中
     implementation(project(":runtime-python-api"))
     implementation(project(":plugin-video-zero"))

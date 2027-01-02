@@ -13,6 +13,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -34,10 +37,8 @@ import com.sasa.box.ui.HostModule
 import com.sasa.box.ui.MarketEntryCard
 import com.sasa.box.ui.PluginDashboard
 import com.sasa.box.ui.buildDestinations
-import com.sasa.box.ui.calm.Calm
-import com.sasa.box.ui.calm.CalmSectionHeader
 import com.sasa.box.ui.content.SourceRepository
-import com.sasa.box.ui.theme.SasaBoxTheme
+import com.sasa.box.ui.theme.DockBoxTheme
 import com.sasa.box.ui.theme.UiSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -86,8 +87,8 @@ class AppScreenshotTest {
         UiSettings.attach(context)
         LibraryStore.attach(context)
         CleartextAllowlist.init(context)
-        UiSettings.updateThemeSource("sky")
-        UiSettings.updateDensity("comfortable")
+        UiSettings.updateThemeSource("custom")
+        UiSettings.updateCustomAccent("#2B8CEE")
         UiSettings.updateLibraryLayout("comfortable")
         hostManifest = testHostManifest()
         kernel = SasaKernel(TestPluginContext(context), context.classLoader)
@@ -165,14 +166,13 @@ class AppScreenshotTest {
 
         composeRule.setContent {
             val mode = modeState.value
-            SasaBoxTheme(
+            DockBoxTheme(
                 darkTheme = mode.dark,
                 pureBlack = mode.amoled,
-                themeSource = "sky",
+                themeSource = "custom",
                 customAccent = "#2B8CEE",
-                density = "comfortable",
             ) {
-                Box(Modifier.fillMaxSize().background(Calm.colors.bg)) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     when (screenState) {
                     "aggregate" -> AggregatePanel(
                         kernel = kernel,
@@ -197,7 +197,15 @@ class AppScreenshotTest {
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        item { CalmSectionHeader(title = "推荐插件", countText = "2") }
+                        item {
+                            androidx.compose.foundation.layout.Row(
+                                Modifier.fillMaxSize(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("推荐插件", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                                Text("2", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         items(marketEntries) { entry ->
                             MarketEntryCard(
                                 entry = entry,

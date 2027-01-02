@@ -32,9 +32,8 @@ class BackupRollbackTest {
         UiSettings.updateDynamicColor(true)
         UiSettings.updatePureBlack(true)
         UiSettings.updateEdgeOnlyPageSwipe(true)
-        UiSettings.updateThemeSource("iris")
+        UiSettings.updateThemeSource("custom")
         UiSettings.updateCustomAccent("#123456")
-        UiSettings.updateDensity("comfortable")
         UiSettings.updateLibraryLayout("list")
         MarketSettings.setIndexUrls(context, listOf("https://old.example/market.json"))
         CleartextAllowlist.replaceAllowedHosts(listOf("old.example.com"))
@@ -51,9 +50,8 @@ class BackupRollbackTest {
                     pureBlack = false,
                     edgeOnlyPageSwipe = false,
                     cleartextAllowedHosts = listOf("new.example.com"),
-                    themeSource = "mint",
+                    themeSource = "custom",
                     customAccent = "#ABCDEF",
-                    density = "compact",
                     libraryLayout = "compact",
                 ),
                 trust = mapOf("new-key" to "new-key-value"),
@@ -64,13 +62,12 @@ class BackupRollbackTest {
         val outcome = BackupManager.apply(context, parsed, BackupImportMode.OVERWRITE)
         assertTrue("导入应因书架数据版本不兼容而失败", outcome.isFailure)
 
-        // UiSettings 七个字段恢复为快照
+        // UiSettings 字段恢复为快照（旧 density 已移除）
         assertEquals(true, UiSettings.dynamicColor)
         assertEquals(true, UiSettings.pureBlack)
         assertEquals(true, UiSettings.edgeOnlyPageSwipe)
-        assertEquals("iris", UiSettings.themeSource)
+        assertEquals("custom", UiSettings.themeSource)
         assertEquals("#123456", UiSettings.customAccent)
-        assertEquals("comfortable", UiSettings.density)
         assertEquals("list", UiSettings.libraryLayout)
 
         // 市场索引与明文白名单恢复为快照

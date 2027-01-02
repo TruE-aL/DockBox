@@ -8,16 +8,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -26,24 +29,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sasa.box.R
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
-import com.sasa.box.ui.calm.Calm
-import com.sasa.box.ui.calm.CalmBadge
-import com.sasa.box.ui.calm.CalmButton
-import com.sasa.box.ui.calm.CalmButtonVariant
-import com.sasa.box.ui.calm.CalmCard
-import com.sasa.box.ui.calm.CalmDivider
-import com.sasa.box.ui.calm.CalmEmptyState
-import com.sasa.box.ui.calm.CalmErrorState
-import com.sasa.box.ui.calm.CalmSectionHeader
-import com.sasa.box.ui.calm.CalmSkeleton
-import com.sasa.box.ui.calm.CalmSwitch
-import com.sasa.box.ui.calm.CalmTone
+import com.sasa.box.ui.common.EmptyState
+import com.sasa.box.ui.common.ErrorState
 import kotlin.math.abs
 
 @Composable
@@ -54,13 +49,13 @@ internal fun BootStatus(state: PluginBootstrap.State) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                CircularProgressIndicator(color = Calm.colors.accent)
-                Text("正在装载 DockBox 内核…", color = Calm.colors.text2)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                Text("正在装载 DockBox 内核…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            is PluginBootstrap.State.Failed -> CalmErrorState(
-                title = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_kernel_start_failed),
-                retryLabel = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_retry),
+            is PluginBootstrap.State.Failed -> ErrorState(
                 message = state.message,
+                title = stringResource(R.string.ui_kernel_start_failed),
+                retryLabel = stringResource(R.string.ui_retry),
             )
             is PluginBootstrap.State.Ready -> Unit
         }
@@ -69,7 +64,14 @@ internal fun BootStatus(state: PluginBootstrap.State) {
 
 @Composable
 internal fun SectionTitle(text: String) {
-    CalmSectionHeader(title = text)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
 
 @Composable
@@ -81,75 +83,82 @@ internal fun PluginCard(
     onUninstall: (() -> Unit)? = null,
     onManageSources: (() -> Unit)? = null,
 ) {
-    val colors = Calm.colors
-    CalmCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = manifest.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.text,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
-            PluginKindBadge(manifest.kind)
-        }
-        Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = manifest.id,
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.accent,
-            )
-            CalmDivider(Modifier.padding(vertical = 6.dp))
-            MetaRow("版本", "v${manifest.version} · api ${manifest.apiVersion}")
-            MetaRow("关系", manifest.parentId?.let { "$it / ${manifest.extensionPointId ?: "?"}" } ?: "root")
-            MetaRow("引擎", manifest.engine)
-            if (manifest.extensionPoints.isNotEmpty()) {
-                MetaRow("扩展点", manifest.extensionPoints.joinToString { it.id })
-            }
-            manifest.description?.let {
+    val colors = MaterialTheme.colorScheme
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.text2,
-                    modifier = Modifier.padding(top = 4.dp),
+                    text = manifest.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
                 )
+                PluginKindBadge(manifest.kind)
             }
-            warnings.forEach { warning ->
-                CalmBadge(text = warning, tone = CalmTone.Danger)
-            }
-            if (onEnabledChange != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (enabled) "已启用" else "已停用（源与扩展点隐藏）",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (enabled) colors.text2 else colors.danger,
-                        modifier = Modifier.weight(1f),
-                    )
-                    CalmSwitch(checked = enabled, onCheckedChange = onEnabledChange)
+            Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = manifest.id,
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.primary,
+                )
+                HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                MetaRow("版本", "v${manifest.version} · api ${manifest.apiVersion}")
+                MetaRow("关系", manifest.parentId?.let { "$it / ${manifest.extensionPointId ?: "?"}" } ?: "root")
+                MetaRow("引擎", manifest.engine)
+                if (manifest.extensionPoints.isNotEmpty()) {
+                    MetaRow("扩展点", manifest.extensionPoints.joinToString { it.id })
                 }
-            }
-            if (onUninstall != null || onManageSources != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    if (onManageSources != null) {
-                        CalmButton(
-                            text = "源管理",
-                            onClick = onManageSources,
-                            variant = CalmButtonVariant.Ghost,
+                manifest.description?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                warnings.forEach { warning ->
+                    Surface(shape = CircleShape, color = colors.errorContainer) {
+                        Text(
+                            text = warning,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onErrorContainer,
                         )
                     }
-                    if (onUninstall != null) {
-                        CalmButton(
-                            text = "卸载",
-                            onClick = onUninstall,
-                            variant = CalmButtonVariant.Danger,
+                }
+                if (onEnabledChange != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (enabled) "已启用" else "已停用（源与扩展点隐藏）",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (enabled) colors.onSurfaceVariant else colors.error,
+                            modifier = Modifier.weight(1f),
                         )
+                        Switch(checked = enabled, onCheckedChange = onEnabledChange)
+                    }
+                }
+                if (onUninstall != null || onManageSources != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        if (onManageSources != null) {
+                            TextButton(onClick = onManageSources) { Text("源管理") }
+                        }
+                        if (onUninstall != null) {
+                            Button(
+                                onClick = onUninstall,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.error,
+                                    contentColor = colors.onError,
+                                ),
+                            ) { Text("卸载") }
+                        }
                     }
                 }
             }
@@ -159,10 +168,22 @@ internal fun PluginCard(
 
 @Composable
 internal fun PluginKindBadge(kind: PluginKind) {
-    CalmBadge(
-        text = kind.name,
-        tone = if (kind == PluginKind.HOST) CalmTone.Accent else CalmTone.Neutral,
-    )
+    val isHost = kind == PluginKind.HOST
+    Surface(
+        shape = CircleShape,
+        color = if (isHost) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+    ) {
+        Text(
+            text = kind.name,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isHost) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+    }
 }
 
 @Composable
@@ -171,14 +192,14 @@ internal fun MetaRow(label: String, value: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = Calm.colors.text3,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall,
             fontFamily = FontFamily.Monospace,
-            color = Calm.colors.text2,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -190,33 +211,35 @@ internal fun HeroCard(
     count: Int,
     countLabel: String = "个插件",
 ) {
-    val colors = Calm.colors
-    CalmCard(color = colors.surface) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.text,
-                )
-                Text(body, style = MaterialTheme.typography.bodyMedium, color = colors.text2)
-            }
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.padding(start = 12.dp),
-            ) {
-                Text(
-                    text = "$count",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.accent,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = countLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.text3,
-                )
+    val colors = MaterialTheme.colorScheme
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.onSurface,
+                    )
+                    Text(body, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(start = 12.dp),
+                ) {
+                    Text(
+                        text = "$count",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = countLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -224,15 +247,13 @@ internal fun HeroCard(
 
 @Composable
 internal fun HintCard(text: String) {
-    CalmEmptyState(title = text)
+    EmptyState(title = text)
 }
 
 @Composable
 internal fun LoadingListSkeleton() {
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        repeat(4) {
-            CalmSkeleton(Modifier.fillMaxWidth().height(72.dp))
-        }
+    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator()
     }
 }
 

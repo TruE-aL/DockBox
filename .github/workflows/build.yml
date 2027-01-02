@@ -2,7 +2,7 @@ name: Build DockBox
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, ui-m3-venera ]
     tags: [ 'v*' ]
     paths-ignore:
       - '**.md'
@@ -10,7 +10,7 @@ on:
   # PR 只跑只读门禁（pr-check）：不暴露 secrets、不发布 nightly/Release。
   # 不使用 pull_request_target，避免对不可信 fork 代码授予写权限。
   pull_request:
-    branches: [ main ]
+    branches: [ main, ui-m3-venera ]
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -75,7 +75,7 @@ jobs:
 
       - name: Unit tests and assembleDebug
         run: |
-          ./gradlew :sasa-ui:testDebugUnitTest :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest \
+          ./gradlew :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest \
             :app:assembleDebug --no-daemon --stacktrace
 
       - name: Upload PR test reports on failure
@@ -84,7 +84,6 @@ jobs:
         with:
           name: pr-check-reports
           path: |
-            sasa-ui/build/reports/**
             app/build/reports/**
             build/reports/**
           if-no-files-found: ignore
@@ -187,13 +186,13 @@ jobs:
           set -euo pipefail
           if [ "$STABLE" = "true" ]; then
             VERSION="${RELEASE_TAG#v}"
-            ./gradlew :sasa-kernel:testDebugUnitTest :sasa-ui:testDebugUnitTest :app:testDebugUnitTest \
+            ./gradlew :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest \
               :app:assembleRelease :app:assembleDebugAndroidTest :runtime-python:assembleRelease \
-              -PappVersionName="$VERSION" --no-daemon --stacktrace
+              -PappVersionName="$VERSION" -Pscreenshots.record=true --no-daemon --stacktrace
           else
-            ./gradlew :sasa-kernel:testDebugUnitTest :sasa-ui:testDebugUnitTest :app:testDebugUnitTest \
+            ./gradlew :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest \
               :app:assembleDebug :app:assembleDebugAndroidTest :runtime-python:assembleDebug \
-              --no-daemon --stacktrace
+              -Pscreenshots.record=true --no-daemon --stacktrace
           fi
 
       - name: UI color hardcode gate
@@ -202,6 +201,15 @@ jobs:
       - name: Check Release ABI descriptors
         if: steps.mode.outputs.stable == 'true'
         run: python3 tools/check-release-abi.py app/build/outputs/apk/release/dockbox_release.apk
+
+      - name: Upload screenshot outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-outputs
+          path: app/build/outputs/screenshots/**
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Collect APK
         id: collect

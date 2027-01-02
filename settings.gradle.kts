@@ -55,9 +55,6 @@ rootProject.name = "DockBox"
 // 内核：不含任何内容能力，可被多个前端复用
 include(":sasa-kernel")
 
-// 设计系统：Calm 令牌 + 组件库（纯 Compose，无内核依赖）
-include(":sasa-ui")
-
 // Python 运行时：轻量 API/AIDL 契约模块
 include(":runtime-python-api")
 // 独立侧载的 Python 运行时 APK（Chaquopy 只在这里应用，不再打进主 App）

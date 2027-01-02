@@ -3,6 +3,12 @@ package com.sasa.box.ui
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.weight
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,10 +40,9 @@ import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.library.LibraryStore
 import com.sasa.box.network.DockBoxImageHttp
-import com.sasa.box.ui.calm.CalmCover
+import com.sasa.box.ui.common.DockBoxCover
 import com.sasa.box.ui.content.SourceRepository
-import com.sasa.box.ui.calm.CalmSectionHeader
-import com.sasa.box.ui.theme.SasaBoxTheme
+import com.sasa.box.ui.theme.DockBoxTheme
 import com.sasa.box.ui.theme.UiSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -67,7 +72,7 @@ class DockBoxAggregateUiTest {
         LibraryStore.attach(context)
         runBlocking(Dispatchers.IO) { LibraryStore.clearAll(context) }
         UiSettings.updateLibraryLayout("comfortable")
-        UiSettings.updateThemeSource("sky")
+        UiSettings.updateThemeSource("wallpaper")
         kernel = SasaKernel(FakePluginContext(context), context.classLoader)
         kernel.installAll(listOf(FakeHostPlugin(fakeHostManifest())))
     }
@@ -79,7 +84,7 @@ class DockBoxAggregateUiTest {
 
     private fun setAggregateContent() {
         composeRule.setContent {
-            SasaBoxTheme(darkTheme = false, themeSource = "sky") {
+            DockBoxTheme(darkTheme = false, themeSource = "wallpaper") {
                 AggregatePanel(kernel = kernel, revision = 1L, ioDispatcher = Dispatchers.Unconfined)
             }
         }
@@ -202,8 +207,8 @@ class DockBoxAggregateUiTest {
             DockBoxImageHttp.init(context)
             val url = "http://127.0.0.1:${server.localPort}/missing.png"
             composeRule.setContent {
-                SasaBoxTheme(darkTheme = false, themeSource = "sky") {
-                    CalmCover(
+                DockBoxTheme(darkTheme = false, themeSource = "wallpaper") {
+                    DockBoxCover(
                         modifier = Modifier.size(120.dp),
                         url = url,
                         contentDescription = "失败封面",
@@ -227,13 +232,17 @@ class DockBoxAggregateUiTest {
         composeRule.setContent {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.3f)) {
-                SasaBoxTheme(darkTheme = false, themeSource = "sky") {
+                DockBoxTheme(darkTheme = false, themeSource = "wallpaper") {
                     Box(Modifier.fillMaxSize().padding(16.dp)) {
-                        CalmSectionHeader(
-                            title = longTitle,
-                            actionLabel = "管理插件",
-                            onAction = {},
-                        )
+                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                longTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = {}) { Text("管理插件") }
+                        }
                     }
                 }
             }

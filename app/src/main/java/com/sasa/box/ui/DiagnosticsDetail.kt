@@ -7,26 +7,31 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,34 +43,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.sasa.box.R
 import com.sasa.box.diagnostics.DiagnosticEntry
-import com.sasa.box.diagnostics.DiagnosticLevel
 import com.sasa.box.diagnostics.Diagnostics
 import com.sasa.box.diagnostics.ErrorReport
 import com.sasa.box.diagnostics.ErrorReports
 import com.sasa.box.diagnostics.ExceptionFormatter
-import com.sasa.box.ui.calm.Calm
-import com.sasa.box.ui.calm.CalmBadge
-import com.sasa.box.ui.calm.CalmBanner
-import com.sasa.box.ui.calm.CalmButton
-import com.sasa.box.ui.calm.CalmButtonVariant
-import com.sasa.box.ui.calm.CalmCard
-import com.sasa.box.ui.calm.CalmChip
-import com.sasa.box.ui.calm.CalmConfirmDialog
-import com.sasa.box.ui.calm.CalmDivider
-import com.sasa.box.ui.calm.CalmEmptyState
-import com.sasa.box.ui.calm.CalmIconButton
-import com.sasa.box.ui.calm.CalmSectionHeader
-import com.sasa.box.ui.calm.CalmSheet
-import com.sasa.box.ui.calm.CalmTextButton
-import com.sasa.box.ui.calm.CalmTone
-import com.sasa.box.ui.calm.CalmTopBar
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ErrorReportCard(
@@ -74,53 +58,73 @@ internal fun ErrorReportCard(
     onClear: () -> Unit,
 ) {
     val context = LocalContext.current
-    CalmCard(color = Calm.colors.dangerSoft.copy(alpha = 0.55f)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CalmBadge(text = "错误", tone = CalmTone.Danger)
-            Text(
-                text = stringResource(R.string.error_detail_title),
-                style = MaterialTheme.typography.titleSmall,
-                color = Calm.colors.danger,
-                modifier = Modifier.padding(start = 8.dp).weight(1f),
-            )
-            CalmTextButton(text = stringResource(R.string.action_close), onClick = onClear)
-        }
-        Text(
-            text = report.summary,
-            style = MaterialTheme.typography.bodySmall,
-            color = Calm.colors.text,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        Text(
-            text = stringResource(R.string.error_report_id, report.reportId),
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = FontFamily.Monospace,
-            color = Calm.colors.text3,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        Row(
-            modifier = Modifier.padding(top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            CalmButton(
-                text = stringResource(R.string.error_view_details),
-                onClick = onView,
-                variant = CalmButtonVariant.Tonal,
-            )
-            CalmButton(
-                text = stringResource(R.string.error_copy_report),
-                onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    clipboard?.setPrimaryClip(
-                        ClipData.newPlainText("DockBox error report", ErrorReports.copyText(report)),
+    val colors = MaterialTheme.colorScheme
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = colors.errorContainer.copy(alpha = 0.55f),
+        ),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.errorContainer,
+                    contentColor = colors.onErrorContainer,
+                ) {
+                    Text(
+                        text = "错误",
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
                     )
-                },
-                variant = CalmButtonVariant.Secondary,
+                }
+                Text(
+                    text = stringResource(R.string.error_detail_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.error,
+                    modifier = Modifier.padding(start = 8.dp).weight(1f),
+                )
+                TextButton(onClick = onClear) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
+            Text(
+                text = report.summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurface,
+                modifier = Modifier.padding(top = 6.dp),
             )
+            Text(
+                text = stringResource(R.string.error_report_id, report.reportId),
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Row(
+                modifier = Modifier.padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FilledTonalButton(onClick = onView) {
+                    Text(stringResource(R.string.error_view_details))
+                }
+                OutlinedButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText("DockBox error report", ErrorReports.copyText(report)),
+                        )
+                    },
+                ) {
+                    Text(stringResource(R.string.error_copy_report))
+                }
+            }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ErrorDetailDialog(
     report: ErrorReport,
@@ -176,121 +180,159 @@ internal fun ErrorDetailDialog(
         }
     }
 
-    CalmSheet(onDismiss = onDismiss, title = dialogTitle) {
+    val colors = MaterialTheme.colorScheme
+    ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            CalmBanner(text = report.summary, tone = CalmTone.Danger)
             Text(
-                text = stringResource(R.string.error_report_id, report.reportId),
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = FontFamily.Monospace,
-                color = Calm.colors.text3,
+                text = dialogTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.onSurface,
             )
-            if (!report.pluginId.isNullOrBlank()) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = colors.errorContainer,
+                    contentColor = colors.onErrorContainer,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.Warning, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = report.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
                 Text(
-                    text = stringResource(
-                        R.string.error_plugin_line,
-                        report.pluginId.orEmpty(),
-                        report.pluginVersion.orEmpty(),
-                    ),
+                    text = stringResource(R.string.error_report_id, report.reportId),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
-                    color = Calm.colors.text3,
+                    color = colors.onSurfaceVariant,
                 )
-            }
-            if (report.successItems.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.batch_success_items) + report.successItems.joinToString("、"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Calm.colors.text2,
-                )
-            }
-            if (report.failedItems.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.batch_failed_items) + report.failedItems.joinToString("；"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Calm.colors.danger,
-                )
-            }
-            if (report.remainingItems.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.batch_remaining_items) + report.remainingItems.joinToString("、"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Calm.colors.text3,
-                )
-            }
-            CalmTextButton(
-                text = stringResource(
-                    if (expanded) R.string.error_hide_details else R.string.error_view_details,
-                ),
-                onClick = { expanded = !expanded },
-            )
-            if (expanded) {
-                CalmCard(color = Calm.colors.surface2, padding = PaddingValues(10.dp)) {
+                if (!report.pluginId.isNullOrBlank()) {
                     Text(
-                        text = report.technicalDetail,
-                        modifier = Modifier
-                            .heightIn(max = 260.dp)
-                            .verticalScroll(rememberScrollState()),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = stringResource(
+                            R.string.error_plugin_line,
+                            report.pluginId.orEmpty(),
+                            report.pluginVersion.orEmpty(),
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
                         fontFamily = FontFamily.Monospace,
-                        color = Calm.colors.text2,
+                        color = colors.onSurfaceVariant,
                     )
                 }
-            }
-            CalmDivider()
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                CalmButton(
-                    text = stringResource(R.string.error_copy_report),
-                    onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        clipboard?.setPrimaryClip(
-                            ClipData.newPlainText("DockBox error report", ErrorReports.copyText(report)),
-                        )
-                        copied = true
-                    },
-                    variant = CalmButtonVariant.Secondary,
-                )
-                CalmButton(
-                    text = stringResource(R.string.diag_export_text),
-                    onClick = { textLauncher.launch("dockbox-diagnostics-${report.reportId}.txt") },
-                    variant = CalmButtonVariant.Secondary,
-                )
-                CalmButton(
-                    text = stringResource(R.string.diag_export_zip),
-                    onClick = { zipLauncher.launch("dockbox-diagnostics-${report.reportId}.zip") },
-                    variant = CalmButtonVariant.Secondary,
-                )
-            }
-            if (copied) {
+                if (report.successItems.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.batch_success_items) + report.successItems.joinToString("、"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                if (report.failedItems.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.batch_failed_items) + report.failedItems.joinToString("；"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.error,
+                    )
+                }
+                if (report.remainingItems.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.batch_remaining_items) + report.remainingItems.joinToString("、"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(
+                        stringResource(
+                            if (expanded) R.string.error_hide_details else R.string.error_view_details,
+                        ),
+                    )
+                }
+                if (expanded) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = colors.surfaceVariant),
+                    ) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text(
+                                text = report.technicalDetail,
+                                modifier = Modifier
+                                    .heightIn(max = 260.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(
+                                ClipData.newPlainText("DockBox error report", ErrorReports.copyText(report)),
+                            )
+                            copied = true
+                        },
+                    ) {
+                        Text(stringResource(R.string.error_copy_report))
+                    }
+                    OutlinedButton(
+                        onClick = { textLauncher.launch("dockbox-diagnostics-${report.reportId}.txt") },
+                    ) {
+                        Text(stringResource(R.string.diag_export_text))
+                    }
+                    OutlinedButton(
+                        onClick = { zipLauncher.launch("dockbox-diagnostics-${report.reportId}.zip") },
+                    ) {
+                        Text(stringResource(R.string.diag_export_zip))
+                    }
+                }
+                if (copied) {
+                    Text(
+                        text = stringResource(R.string.error_report_copied),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.primary,
+                    )
+                }
+                exportStatus?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                }
+                exportError?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = colors.error)
+                }
                 Text(
-                    text = stringResource(R.string.error_report_copied),
+                    text = stringResource(R.string.diag_privacy_notice),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Calm.colors.accent,
+                    color = colors.onSurfaceVariant,
                 )
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.action_close))
+                }
             }
-            exportStatus?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = Calm.colors.accent)
-            }
-            exportError?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = Calm.colors.danger)
-            }
-            Text(
-                text = stringResource(R.string.diag_privacy_notice),
-                style = MaterialTheme.typography.labelSmall,
-                color = Calm.colors.text3,
-            )
-            CalmButton(
-                text = stringResource(R.string.action_close),
-                onClick = onDismiss,
-                variant = CalmButtonVariant.Ghost,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
     }
 }

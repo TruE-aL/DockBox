@@ -1,7 +1,6 @@
 package com.sasa.box.ui.content
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,16 +16,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkRemove
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,27 +66,14 @@ import com.sasa.box.kernel.model.MediaDetail
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.library.LibraryStore
-import com.sasa.box.ui.calm.Calm
-import com.sasa.box.ui.calm.CalmBadge
-import com.sasa.box.ui.calm.CalmBanner
-import com.sasa.box.ui.calm.CalmButton
-import com.sasa.box.ui.calm.CalmButtonVariant
-import com.sasa.box.ui.calm.CalmCard
-import com.sasa.box.ui.calm.CalmCover
-import com.sasa.box.ui.calm.CalmDivider
-import com.sasa.box.ui.calm.CalmErrorState
-import com.sasa.box.ui.calm.CalmIconButton
-import com.sasa.box.ui.calm.CalmSectionHeader
-import com.sasa.box.ui.calm.CalmSkeleton
-import com.sasa.box.ui.calm.CalmSurface
-import com.sasa.box.ui.calm.CalmTextButton
-import com.sasa.box.ui.calm.CalmTone
-import com.sasa.box.ui.calm.CalmTopBar
+import com.sasa.box.ui.common.DockBoxCover
+import com.sasa.box.ui.common.ErrorState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContentDetailDialog(
     kernel: SasaKernel,
@@ -151,37 +148,39 @@ fun ContentDetailDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
-        androidx.compose.material3.Surface(
+        Surface(
             modifier = Modifier.fillMaxSize(),
-            color = Calm.colors.bg,
+            color = MaterialTheme.colorScheme.background,
         ) {
             Column(Modifier.fillMaxSize()) {
-                CalmTopBar(
+                TopAppBar(
                     navigationIcon = {
-                        CalmIconButton(
-                            icon = Icons.Default.ArrowBack,
-                            contentDescription = "返回",
-                            onClick = onDismiss,
-                        )
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowBack,
+                                contentDescription = "返回",
+                                tint = LocalContentColor.current,
+                            )
+                        }
                     },
                     title = {
                         Text(
                             text = "详情",
                             style = MaterialTheme.typography.titleMedium,
-                            color = Calm.colors.text,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     },
                 )
-                CalmDivider()
+                HorizontalDivider()
 
                 when {
                     loading -> DetailSkeleton()
-                    error != null && detail == null -> CalmErrorState(
-                        title = stringResource(R.string.ui_load_detail_failed),
-                        retryLabel = stringResource(R.string.ui_retry),
+                    error != null && detail == null -> ErrorState(
                         message = error.orEmpty(),
-                        onRetry = { reload += 1 },
                         modifier = Modifier.fillMaxSize(),
+                        title = stringResource(R.string.ui_load_detail_failed),
+                        onRetry = { reload += 1 },
+                        retryLabel = stringResource(R.string.ui_retry),
                     )
                     else -> {
                         val shown = detail?.item ?: item
@@ -195,47 +194,70 @@ fun ContentDetailDialog(
                             }
 
                             item {
+                                val toggleShelf: () -> Unit = {
+                                    val target = !onShelf
+                                    onShelf = target
+                                    scope.launch(Dispatchers.IO) {
+                                        runCatching {
+                                            LibraryStore.setOnShelf(
+                                                context = context,
+                                                item = shown,
+                                                sourceId = source.id,
+                                                contentType = source.contentType,
+                                                sourceName = source.name,
+                                                onShelf = target,
+                                            )
+                                        }
+                                    }
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    CalmButton(
-                                        text = if (onShelf) "移出书架" else "加入书架",
-                                        onClick = {
-                                            val target = !onShelf
-                                            onShelf = target
-                                            scope.launch(Dispatchers.IO) {
-                                                runCatching {
-                                                    LibraryStore.setOnShelf(
-                                                        context = context,
-                                                        item = shown,
-                                                        sourceId = source.id,
-                                                        contentType = source.contentType,
-                                                        sourceName = source.name,
-                                                        onShelf = target,
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        icon = if (onShelf) Icons.Default.BookmarkRemove else Icons.Default.BookmarkAdd,
-                                        variant = if (onShelf) CalmButtonVariant.Secondary else CalmButtonVariant.Primary,
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    if (onShelf) {
+                                        OutlinedButton(
+                                            onClick = toggleShelf,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.BookmarkRemove,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("移出书架")
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = toggleShelf,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.BookmarkAdd,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("加入书架")
+                                        }
+                                    }
                                 }
                             }
 
                             val description = shown.description
                             if (!description.isNullOrBlank()) {
                                 item {
-                                    CalmCard {
-                                        Text(
-                                            text = "简介",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = Calm.colors.text,
-                                        )
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = description,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = Calm.colors.text2,
-                                        )
+                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(16.dp)) {
+                                            Text(
+                                                text = "简介",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                text = description,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -244,7 +266,18 @@ fun ContentDetailDialog(
                                 item {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         shown.tags.take(8).forEach { tag ->
-                                            CalmBadge(text = tag, tone = CalmTone.Neutral)
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                            ) {
+                                                Text(
+                                                    text = tag,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -252,10 +285,22 @@ fun ContentDetailDialog(
 
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    CalmSectionHeader(
-                                        title = "章节",
-                                        countText = "${chapters.size}",
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "章节",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = "${chapters.size}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = stringResource(
@@ -264,22 +309,46 @@ fun ContentDetailDialog(
                                                 OfflineDownloadStore.formatBytes(offlineSizeBytes),
                                             ),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Calm.colors.text3,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                     offlineNotice?.let { notice ->
-                                        CalmBanner(text = notice, tone = CalmTone.Accent)
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = MaterialTheme.shapes.medium,
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Warning,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    text = notice,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
 
                             if (chapters.isEmpty()) {
                                 item {
-                                    CalmCard {
-                                        Text(
-                                            text = "没有可用的章节列表",
-                                            color = Calm.colors.text2,
-                                        )
+                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(16.dp)) {
+                                            Text(
+                                                text = "没有可用的章节列表",
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                             } else {
@@ -288,8 +357,7 @@ fun ContentDetailDialog(
                                     key = { idx, chapter -> "${chapter.id}#$idx" },
                                 ) { idx, chapter ->
                                     val cached = chapter.id in downloadedChapters
-                                    CalmSurface(
-                                        modifier = Modifier.fillMaxWidth(),
+                                    Card(
                                         onClick = {
                                             scope.launch(Dispatchers.IO) {
                                                 runCatching {
@@ -306,6 +374,7 @@ fun ContentDetailDialog(
                                             }
                                             viewerIndex = idx
                                         },
+                                        modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -315,14 +384,14 @@ fun ContentDetailDialog(
                                                 text = "${idx + 1}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontFamily = FontFamily.Monospace,
-                                                color = Calm.colors.text3,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.width(30.dp),
                                             )
                                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Text(
                                                     text = chapter.title,
                                                     style = MaterialTheme.typography.bodyMedium,
-                                                    color = Calm.colors.text,
+                                                    color = MaterialTheme.colorScheme.onSurface,
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
@@ -330,27 +399,32 @@ fun ContentDetailDialog(
                                                     Text(
                                                         text = it,
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = Calm.colors.text3,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
                                                 }
                                             }
                                             if (cached) {
-                                                CalmBadge(text = "已缓存", tone = CalmTone.Success)
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                                ) {
+                                                    Text(
+                                                        text = "已缓存",
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                        maxLines = 1,
+                                                    )
+                                                }
                                             }
                                             if (offlineBusyChapter == chapter.id) {
                                                 CircularProgressIndicator(
                                                     modifier = Modifier.size(16.dp),
                                                     strokeWidth = 2.dp,
-                                                    color = Calm.colors.accent,
+                                                    color = MaterialTheme.colorScheme.primary,
                                                 )
                                             } else {
-                                                CalmIconButton(
-                                                    icon = if (cached) Icons.Default.Delete else Icons.Default.Download,
-                                                    contentDescription = stringResource(
-                                                        if (cached) R.string.offline_action_delete else R.string.offline_action_cache,
-                                                    ),
-                                                    tint = if (cached) Calm.colors.danger else Calm.colors.accent,
-                                                    enabled = offlineBusyChapter == null,
+                                                IconButton(
                                                     onClick = {
                                                         if (cached) {
                                                             OfflineDownloadStore.deleteChapter(
@@ -382,7 +456,20 @@ fun ContentDetailDialog(
                                                             }
                                                         }
                                                     },
-                                                )
+                                                    enabled = offlineBusyChapter == null,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (cached) Icons.Default.Delete else Icons.Default.Download,
+                                                        contentDescription = stringResource(
+                                                            if (cached) R.string.offline_action_delete else R.string.offline_action_cache,
+                                                        ),
+                                                        tint = if (cached) {
+                                                            MaterialTheme.colorScheme.error
+                                                        } else {
+                                                            MaterialTheme.colorScheme.primary
+                                                        },
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -412,34 +499,24 @@ fun ContentDetailDialog(
 
 @Composable
 private fun DetailSkeleton() {
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            CalmSkeleton(Modifier.width(110.dp).aspectRatio(3f / 4f))
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                CalmSkeleton(Modifier.fillMaxWidth(0.8f).height(20.dp))
-                CalmSkeleton(Modifier.fillMaxWidth(0.5f).height(14.dp))
-                CalmSkeleton(Modifier.fillMaxWidth(0.6f).height(12.dp))
-                CalmSkeleton(Modifier.fillMaxWidth().height(42.dp))
-            }
-        }
-        repeat(4) { CalmSkeleton(Modifier.fillMaxWidth().height(56.dp)) }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator()
     }
 }
 
 @Composable
 private fun DetailHeader(item: MediaItem, sourceName: String, metadata: Map<String, String>) {
-    val colors = Calm.colors
+    val scheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .clip(CalmShapesCard)
-                .background(colors.accentSoft.copy(alpha = 0.55f))
+                .clip(MaterialTheme.shapes.medium)
+                .background(scheme.primaryContainer.copy(alpha = 0.55f))
                 .padding(14.dp),
         ) {
             Row(verticalAlignment = Alignment.Top) {
-                CalmCover(
+                DockBoxCover(
                     modifier = Modifier.width(108.dp).aspectRatio(3f / 4f),
                     url = item.cover,
                     headers = item.coverHeaders,
@@ -453,7 +530,7 @@ private fun DetailHeader(item: MediaItem, sourceName: String, metadata: Map<Stri
                     Text(
                         text = item.title,
                         style = MaterialTheme.typography.titleLarge,
-                        color = colors.text,
+                        color = scheme.onSurface,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
@@ -462,21 +539,45 @@ private fun DetailHeader(item: MediaItem, sourceName: String, metadata: Map<Stri
                         Text(
                             text = it,
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.text2,
+                            color = scheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CalmBadge(text = sourceName, tone = CalmTone.Accent)
-                        item.tags.firstOrNull()?.let { CalmBadge(text = it, tone = CalmTone.Neutral) }
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.primaryContainer,
+                        ) {
+                            Text(
+                                text = sourceName,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onPrimaryContainer,
+                                maxLines = 1,
+                            )
+                        }
+                        item.tags.firstOrNull()?.let {
+                            Surface(
+                                shape = CircleShape,
+                                color = scheme.surfaceVariant,
+                            ) {
+                                Text(
+                                    text = it,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                     metadata.forEach { (key, value) ->
                         if (key != "作者" && value.isNotBlank()) {
                             Text(
                                 text = "$key：$value",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colors.text3,
+                                color = scheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -487,5 +588,3 @@ private fun DetailHeader(item: MediaItem, sourceName: String, metadata: Map<Stri
         }
     }
 }
-
-private val CalmShapesCard = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)

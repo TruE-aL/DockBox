@@ -21,10 +21,10 @@ import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -35,6 +35,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
@@ -61,12 +62,6 @@ import com.sasa.box.diagnostics.Diagnostics
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
-import com.sasa.box.ui.calm.Calm
-import com.sasa.box.ui.calm.CalmBadge
-import com.sasa.box.ui.calm.CalmIconButton
-import com.sasa.box.ui.calm.CalmSnackbarHost
-import com.sasa.box.ui.calm.CalmTopBar
-import com.sasa.box.ui.calm.CalmTone
 import com.sasa.box.ui.theme.UiSettings
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
@@ -189,8 +184,8 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
         gesturesEnabled = pagerState.currentPage == 0,
         drawerContent = {
             ModalDrawerSheet(
-                drawerContainerColor = Calm.colors.bg,
-                drawerContentColor = Calm.colors.text,
+                drawerContainerColor = MaterialTheme.colorScheme.background,
+                drawerContentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 SidebarContent(
                     destinations = destinations,
@@ -215,24 +210,25 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
         },
     ) {
         Scaffold(
-            containerColor = Calm.colors.bg,
-            contentColor = Calm.colors.text,
-            snackbarHost = { CalmSnackbarHost(snackbarHostState) },
+            containerColor = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 val accent = parseAccentColor(previewDestination.accentColor)
-                CalmTopBar(
+                TopAppBar(
                     navigationIcon = {
-                        CalmIconButton(
-                            icon = Icons.Default.Menu,
-                            contentDescription = "打开侧边栏",
-                            onClick = { scope.launch { drawerState.open() } },
-                        )
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "打开侧边栏",
+                            )
+                        }
                     },
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "DOCK",
-                                color = Calm.colors.accent,
+                                color = MaterialTheme.colorScheme.primary,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Black,
                             )
@@ -240,23 +236,41 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
                                 text = "BOX",
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Light,
-                                color = Calm.colors.text,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(Modifier.width(12.dp))
-                            CalmBadge(
-                                text = previewDestination.title,
-                                tone = if (accent != null) CalmTone.Accent else CalmTone.Neutral,
-                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = if (accent != null) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                            ) {
+                                Text(
+                                    text = previewDestination.title,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (accent != null) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
                         }
                     },
                     actions = {
-                        CalmIconButton(
-                            icon = Icons.Default.Add,
-                            contentDescription = "导入插件包",
+                        IconButton(
                             onClick = openImport,
                             enabled = ready != null && !busyImporting,
-                            tint = Calm.colors.accent,
-                        )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "导入插件包",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     },
                 )
             },

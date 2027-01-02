@@ -115,7 +115,6 @@ object BackupManager {
                         cleartextAllowedHosts = CleartextAllowlist.allowedHosts().sorted(),
                         themeSource = UiSettings.themeSource,
                         customAccent = UiSettings.customAccent,
-                        density = UiSettings.density,
                         libraryLayout = UiSettings.libraryLayout,
                     ),
                     trust = trust,
@@ -198,7 +197,6 @@ object BackupManager {
             val existingEdgeSwipe = UiSettings.edgeOnlyPageSwipe
             val existingThemeSource = UiSettings.themeSource
             val existingCustomAccent = UiSettings.customAccent
-            val existingDensity = UiSettings.density
             val existingLibraryLayout = UiSettings.libraryLayout
             val uiPrefs = context.getSharedPreferences("dockbox_ui", Context.MODE_PRIVATE)
             val existingSidebarOrder = uiPrefs.getString("sidebar_order", null)
@@ -270,10 +268,9 @@ object BackupManager {
                     dynamicColor = existingDynamicColor,
                     pureBlack = bundle.settings.pureBlack,
                     edgeOnlyPageSwipe = bundle.settings.edgeOnlyPageSwipe,
-                    // 旧备份缺字段时尊重当前安装的现有值；全新安装的现有值默认 wallpaper/sky 已由 UiSettings 决定
+                    // 旧备份缺字段时尊重当前安装的现有值；旧种子/density 由 UiSettings 归一化或忽略
                     themeSource = bundle.settings.themeSource ?: existingThemeSource,
                     customAccent = bundle.settings.customAccent ?: existingCustomAccent,
-                    density = bundle.settings.density ?: existingDensity,
                     libraryLayout = bundle.settings.libraryLayout ?: existingLibraryLayout,
                 )
                 val order = bundle.settings.sidebarOrder
@@ -346,7 +343,6 @@ object BackupManager {
                         existingEdgeSwipe,
                         existingThemeSource,
                         existingCustomAccent,
-                        existingDensity,
                         existingLibraryLayout,
                     )
                     uiPrefs.edit().apply {

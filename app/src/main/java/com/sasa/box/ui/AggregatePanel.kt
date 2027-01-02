@@ -1,9 +1,6 @@
 package com.sasa.box.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,11 +14,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material3.Icon
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,7 +36,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -42,50 +45,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sasa.box.R
-import com.sasa.box.diagnostics.Diagnostics
-import com.sasa.box.diagnostics.ExceptionFormatter
 import com.sasa.box.download.OfflineDownloadStore
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.Capability
-import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.library.HistoryRecord
 import com.sasa.box.library.LibraryItem
 import com.sasa.box.library.LibraryStore
 import com.sasa.box.library.ShelfRecord
-import com.sasa.box.ui.calm.Calm
-import com.sasa.box.ui.calm.CalmBadge
-import com.sasa.box.ui.calm.CalmBanner
-import com.sasa.box.ui.calm.CalmButton
-import com.sasa.box.ui.calm.CalmButtonVariant
-import com.sasa.box.ui.calm.CalmCard
-import com.sasa.box.ui.calm.CalmCover
-import com.sasa.box.ui.calm.CalmEmptyState
-import com.sasa.box.ui.calm.CalmIconButton
-import com.sasa.box.ui.calm.CalmProgress
-import com.sasa.box.ui.calm.CalmListItem
-import com.sasa.box.ui.calm.CalmPullRefresh
-import com.sasa.box.ui.calm.CalmSectionHeader
-import com.sasa.box.ui.calm.CalmSegmented
-import com.sasa.box.ui.calm.CalmSkeletonGrid
-import com.sasa.box.ui.calm.CalmSurface
-import com.sasa.box.ui.calm.CalmTextField
-import com.sasa.box.ui.calm.CalmTone
+import com.sasa.box.ui.common.DockBoxCover
+import com.sasa.box.ui.common.EmptyState
 import com.sasa.box.ui.content.ContentDetailDialog
-import com.sasa.box.ui.content.CoverImage
-import com.sasa.box.ui.content.SourceErrors
 import com.sasa.box.ui.content.SourceRepository
 import com.sasa.box.ui.theme.UiSettings
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AggregatePanel(
     kernel: SasaKernel,
@@ -191,8 +170,8 @@ internal fun AggregatePanel(
         }
     }
 
-    CalmPullRefresh(
-        refreshing = false,
+    PullToRefreshBox(
+        isRefreshing = false,
         onRefresh = { refreshTick += 1 },
         modifier = Modifier.fillMaxSize(),
     ) {
@@ -202,45 +181,59 @@ internal fun AggregatePanel(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                CalmCard(color = Calm.colors.surface) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("内容聚合", style = MaterialTheme.typography.titleLarge, color = Calm.colors.text)
-                            Text(
-                                "书架、继续阅读与跨内容源搜索",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Calm.colors.text2,
-                            )
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "内容聚合",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    "书架、继续阅读与跨内容源搜索",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    "${sources.size}",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    "个内容源",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                "${sources.size}",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Calm.colors.accent,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text("个内容源", style = MaterialTheme.typography.labelSmall, color = Calm.colors.text3)
-                        }
-                    }
-                    if (offlineTotal > 0L) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CalmBadge(
-                                text = stringResource(
-                                    R.string.offline_total,
-                                    OfflineDownloadStore.formatBytes(offlineTotal),
-                                ),
-                                tone = CalmTone.Success,
-                                modifier = Modifier.weight(1f),
-                            )
-                            CalmButton(
-                                text = stringResource(R.string.offline_clear_all),
-                                onClick = { OfflineDownloadStore.clearAll(context) },
-                                variant = CalmButtonVariant.Ghost,
-                            )
+                        if (offlineTotal > 0L) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AggregateBadge(
+                                    text = stringResource(
+                                        R.string.offline_total,
+                                        OfflineDownloadStore.formatBytes(offlineTotal),
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                                TextButton(onClick = { OfflineDownloadStore.clearAll(context) }) {
+                                    Text(stringResource(R.string.offline_clear_all))
+                                }
+                            }
                         }
                     }
                 }
@@ -250,30 +243,37 @@ internal fun AggregatePanel(
             val lastRead = history.firstOrNull()
             if (lastRead != null) {
                 item {
-                    CalmCard(
-                        modifier = Modifier.testTag("continue_big_card"),
+                    Card(
                         onClick = { openRecord(lastRead.item, lastRead.chapterId) },
+                        modifier = Modifier.fillMaxWidth().testTag("continue_big_card"),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CalmCover(
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DockBoxCover(
                                 modifier = Modifier.width(72.dp).aspectRatio(3f / 4f),
                                 url = lastRead.item.cover,
                                 contentDescription = lastRead.item.title,
                             )
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                CalmBadge("继续阅读", tone = CalmTone.Accent)
+                                AggregateBadge(
+                                    text = "继续阅读",
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
                                 Text(
                                     text = lastRead.item.title,
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = Calm.colors.text,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = lastRead.chapterTitle,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Calm.colors.text2,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -281,11 +281,14 @@ internal fun AggregatePanel(
                                     Text(
                                         "第 ${lastRead.page + 1}/${lastRead.total} 页",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Calm.colors.accent,
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
-                                    CalmProgress(
-                                        progress = ((lastRead.page + 1).toFloat() / lastRead.total.toFloat())
-                                            .coerceIn(0f, 1f),
+                                    LinearProgressIndicator(
+                                        progress = {
+                                            ((lastRead.page + 1).toFloat() / lastRead.total.toFloat())
+                                                .coerceIn(0f, 1f)
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
                             }
@@ -306,11 +309,11 @@ internal fun AggregatePanel(
             )
 
             item {
-                CalmSectionHeader(title = "最近阅读", countText = "${history.size}")
+                AggregateSectionHeader(title = "最近阅读", countText = "${history.size}")
             }
             if (history.isEmpty()) {
                 item {
-                    CalmEmptyState(
+                    EmptyState(
                         icon = Icons.Default.MenuBook,
                         title = "还没有阅读记录",
                         description = "打开任意章节阅读后会自动记录进度。",
@@ -326,26 +329,32 @@ internal fun AggregatePanel(
             }
 
             item {
-                CalmSectionHeader(
-                    title = "书架",
-                    countText = "${shelf.size}",
-                )
+                AggregateSectionHeader(title = "书架", countText = "${shelf.size}")
             }
             item {
-                CalmSegmented(
-                    options = listOf(
-                        "compact" to "紧凑",
-                        "comfortable" to "舒适",
-                        "list" to "列表",
-                    ),
-                    selectedKey = libraryLayout,
-                    onSelect = UiSettings::updateLibraryLayout,
-                    modifier = Modifier.fillMaxWidth(),
+                val options = listOf(
+                    "compact" to "紧凑",
+                    "comfortable" to "舒适",
+                    "list" to "列表",
                 )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    options.forEachIndexed { index, (key, label) ->
+                        SegmentedButton(
+                            selected = key == libraryLayout,
+                            onClick = { UiSettings.updateLibraryLayout(key) },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = options.size,
+                            ),
+                        ) {
+                            Text(label)
+                        }
+                    }
+                }
             }
             if (shelf.isEmpty()) {
                 item {
-                    CalmEmptyState(
+                    EmptyState(
                         icon = Icons.Default.MenuBook,
                         title = "书架为空",
                         description = "在内容详情页点击「加入书架」即可收藏。",
@@ -414,7 +423,7 @@ internal fun AggregatePanel(
 
             if (history.isNotEmpty()) {
                 item {
-                    CalmSectionHeader(title = "阅读历史", countText = "${history.size}")
+                    AggregateSectionHeader(title = "阅读历史", countText = "${history.size}")
                 }
                 items(
                     items = history,

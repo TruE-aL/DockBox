@@ -3,6 +3,7 @@ package com.sasa.box.ui.content
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,15 +14,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,16 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.source.ContentSource
-import com.sasa.box.ui.calm.Calm
-import com.sasa.box.ui.calm.CalmBadge
-import com.sasa.box.ui.calm.CalmButton
-import com.sasa.box.ui.calm.CalmButtonVariant
-import com.sasa.box.ui.calm.CalmCard
-import com.sasa.box.ui.calm.CalmEmptyState
-import com.sasa.box.ui.calm.CalmIconButton
-import com.sasa.box.ui.calm.CalmSectionHeader
-import com.sasa.box.ui.calm.CalmSurface
-import com.sasa.box.ui.calm.CalmTone
+import com.sasa.box.ui.common.EmptyState
 import kotlinx.coroutines.launch
 
 @Composable
@@ -136,15 +129,15 @@ fun HostSourcesTab(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                CalmCard {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.padding(16.dp).fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
                             text = "导入内容源",
                             style = MaterialTheme.typography.titleMedium,
-                            color = Calm.colors.text,
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.SemiBold,
                         )
                         if (factories.isEmpty()) {
@@ -169,10 +162,11 @@ fun HostSourcesTab(
                                 "hipy" -> "输入源地址 / 本地脚本路径 / 内联代码"
                                 else -> "输入 ${factory.engine} 源配置"
                             }
-                            CalmSurface(
+                            Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                color = Calm.colors.surface2,
-                                shadow = false,
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -182,42 +176,39 @@ fun HostSourcesTab(
                                         Text(
                                             text = label,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = Calm.colors.text,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             fontWeight = FontWeight.Medium,
                                         )
                                         Text(
                                             text = hint,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Calm.colors.text2,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                     if (importing) {
                                         CircularProgressIndicator(
                                             Modifier.size(18.dp),
                                             strokeWidth = 2.dp,
-                                            color = Calm.colors.accent,
+                                            color = MaterialTheme.colorScheme.primary,
                                         )
                                     } else if (factory.engine == "mihon" ||
                                         factory.engine == "legado" ||
                                         factory.engine == "venera"
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            CalmButton(
-                                                text = "文件",
-                                                onClick = { startImport(factory.engine) },
-                                                variant = CalmButtonVariant.Tonal,
-                                            )
-                                            CalmButton(
-                                                text = "网络",
+                                            FilledTonalButton(onClick = { startImport(factory.engine) }) {
+                                                Text("文件")
+                                            }
+                                            TextButton(
                                                 onClick = {
                                                     urlValue = ""
                                                     urlEngine = factory.engine
                                                 },
-                                                variant = CalmButtonVariant.Ghost,
-                                            )
+                                            ) {
+                                                Text("网络")
+                                            }
                                             if (defaultRepo != null) {
-                                                CalmButton(
-                                                    text = "仓库",
+                                                TextButton(
                                                     onClick = {
                                                         repoOpen = true
                                                         repoQuery = ""
@@ -229,16 +220,15 @@ fun HostSourcesTab(
                                                             loadRepository(defaultRepo.indexUrl, defaultRepo.mirrorUrl)
                                                         }
                                                     },
-                                                    variant = CalmButtonVariant.Ghost,
-                                                )
+                                                ) {
+                                                    Text("仓库")
+                                                }
                                             }
                                         }
                                     } else {
-                                        CalmButton(
-                                            text = "导入",
-                                            onClick = { startImport(factory.engine) },
-                                            variant = CalmButtonVariant.Tonal,
-                                        )
+                                        FilledTonalButton(onClick = { startImport(factory.engine) }) {
+                                            Text("导入")
+                                        }
                                     }
                                 }
                             }
@@ -252,27 +242,37 @@ fun HostSourcesTab(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CalmSectionHeader(
-                        title = "已导入的源",
-                        countText = "${sources.size}",
-                        actionLabel = if (sources.isNotEmpty()) "去发现" else null,
-                        onAction = onOpenDiscover,
+                    Text(
+                        text = "已导入的源",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f),
                     )
+                    Text(
+                        text = "${sources.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (sources.isNotEmpty()) {
+                        TextButton(onClick = onOpenDiscover) {
+                            Text("去发现", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
             }
 
             if (sources.isEmpty()) {
                 item {
-                    CalmEmptyState(
+                    EmptyState(
                         title = "还没有导入内容源",
                         description = "从上方选择文件、网络地址或官方仓库导入",
                     )
                 }
             } else {
                 items(sources, key = { it.id }) { source ->
-                    CalmCard(padding = androidx.compose.foundation.layout.PaddingValues(14.dp)) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
                         Row(
+                            modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(
@@ -282,36 +282,54 @@ fun HostSourcesTab(
                                 Text(
                                     text = source.name,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Calm.colors.text,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    CalmBadge(text = source.meta.engine, tone = CalmTone.Accent)
-                                    CalmBadge(
-                                        text = "${source.capabilities.size} 项能力",
-                                        tone = CalmTone.Neutral,
-                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                    ) {
+                                        Text(
+                                            text = source.meta.engine,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                    ) {
+                                        Text(
+                                            text = "${source.capabilities.size} 项能力",
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                                 Text(
                                     text = source.id,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = FontFamily.Monospace,
-                                    color = Calm.colors.text3,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            CalmIconButton(
-                                icon = Icons.Default.Settings,
-                                contentDescription = "源设置与登录",
-                                onClick = { settingsSource = source },
-                            )
-                            CalmIconButton(
-                                icon = Icons.Default.Delete,
-                                contentDescription = "移除源",
-                                tint = Calm.colors.danger,
+                            IconButton(onClick = { settingsSource = source }) {
+                                Icon(
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = "源设置与登录",
+                                    tint = LocalContentColor.current,
+                                )
+                            }
+                            IconButton(
                                 onClick = {
                                     SourceRepository.remove(source.id)
                                     Toast.makeText(
@@ -320,7 +338,13 @@ fun HostSourcesTab(
                                         Toast.LENGTH_SHORT,
                                     ).show()
                                 },
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "移除源",
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            }
                         }
                     }
                 }

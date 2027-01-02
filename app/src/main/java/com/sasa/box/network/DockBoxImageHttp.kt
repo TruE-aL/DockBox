@@ -1,7 +1,6 @@
 package com.sasa.box.network
 
 import android.content.Context
-import com.sasa.box.ui.calm.CalmImageLoader
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -11,7 +10,7 @@ import java.util.concurrent.TimeUnit
  *
  * 必须在 CleartextPlatformBridge.install() 之后初始化：这样 OkHttp 的全局 Platform
  * 已是明文白名单桥，http:// 封面源与其它网络请求遵循同一套 allowed/pending 策略。
- * 传入 CalmImageLoader 后由 sasa-ui 共享（含内存 LRU、磁盘缓存与取消）。
+ * 传入 DockBoxImageLoader 后由宿主共享（含内存 LRU、磁盘缓存与取消）。
  */
 object DockBoxImageHttp {
 
@@ -31,7 +30,7 @@ object DockBoxImageHttp {
                 .followRedirects(true)
                 .build()
             val coverDir = File(context.applicationContext.cacheDir, COVER_CACHE_DIR)
-            CalmImageLoader.init(
+            DockBoxImageLoader.init(
                 httpClient = created,
                 diskCacheDir = coverDir,
                 diskLimitBytes = COVER_CACHE_BYTES,

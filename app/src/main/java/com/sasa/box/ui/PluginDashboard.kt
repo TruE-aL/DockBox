@@ -3,7 +3,6 @@ package com.sasa.box.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,13 +10,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,17 +45,34 @@ import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
 import com.sasa.box.runtime.python.PythonRuntimeProbe
 import com.sasa.box.runtime.python.PythonRuntimeService
-import com.sasa.box.ui.calm.Calm
-import com.sasa.box.ui.calm.CalmBadge
-import com.sasa.box.ui.calm.CalmBanner
-import com.sasa.box.ui.calm.CalmButton
-import com.sasa.box.ui.calm.CalmButtonVariant
-import com.sasa.box.ui.calm.CalmCard
-import com.sasa.box.ui.calm.CalmDivider
-import com.sasa.box.ui.calm.CalmEmptyState
-import com.sasa.box.ui.calm.CalmSectionHeader
-import com.sasa.box.ui.calm.CalmTextButton
-import com.sasa.box.ui.calm.CalmTone
+import com.sasa.box.ui.common.EmptyState
+
+@Composable
+private fun DashboardSectionHeader(
+    title: String,
+    countText: String? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!countText.isNullOrBlank()) {
+            Text(
+                text = countText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
 
 @Composable
 internal fun PluginDashboard(
@@ -64,6 +91,7 @@ internal fun PluginDashboard(
     val pythonRuntimeStatus = remember(ready.revision, runtimeProbeTick) {
         PythonRuntimeProbe.inspect(context)
     }
+    val colors = MaterialTheme.colorScheme
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -77,93 +105,151 @@ internal fun PluginDashboard(
             )
         }
         item {
-            CalmButton(
-                text = if (importing) "正在导入…" else "导入 .sasap / .zip 插件包",
+            Button(
                 onClick = onImport,
                 enabled = !importing,
-                loading = importing,
-                icon = Icons.Default.Add,
-                variant = CalmButtonVariant.Primary,
                 modifier = Modifier.fillMaxWidth(),
-            )
+            ) {
+                if (importing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = LocalContentColor.current,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (importing) "正在导入…" else "导入 .sasap / .zip 插件包")
+            }
         }
         if (ready.warnings.isNotEmpty()) {
             item {
-                CalmBanner(
-                    text = "启动警告：" + ready.warnings.joinToString("；"),
-                    tone = CalmTone.Danger,
-                    icon = Icons.Default.Warning,
-                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = colors.errorContainer,
+                    contentColor = colors.onErrorContainer,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.Warning, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "启动警告：" + ready.warnings.joinToString("；"),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
         }
-        item { CalmSectionHeader(title = "内置运行时服务", countText = "${runtimes.size}") }
+        item { DashboardSectionHeader(title = "内置运行时服务", countText = "${runtimes.size}") }
         if (runtimes.isEmpty()) {
-            item { CalmEmptyState(title = "没有注册内置运行时服务", description = "插件运行所需的内置服务会显示在这里") }
+            item { EmptyState(title = "没有注册内置运行时服务", description = "插件运行所需的内置服务会显示在这里") }
         } else {
             item {
-                CalmCard {
-                    runtimes.forEachIndexed { index, runtime ->
-                        if (index > 0) CalmDivider(Modifier.padding(vertical = 10.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = runtime.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = Calm.colors.text,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                CalmBadge(
-                                    text = if (runtime.builtin) "内置 · 不可卸载" else "可更新",
-                                    tone = if (runtime.builtin) CalmTone.Neutral else CalmTone.Accent,
-                                )
-                            }
-                            Text(
-                                text = "${runtime.id} · ${runtime.version}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = Calm.colors.text3,
-                            )
-                            runtime.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                                Text(
-                                    text = desc,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Calm.colors.text2,
-                                )
-                            }
-                            if (runtime.id == PythonRuntimeService.RUNTIME_ID) {
-                                CalmBanner(
-                                    text = if (pythonRuntimeStatus.compatible) {
-                                        "外部组件：已安装 ${pythonRuntimeStatus.versionName ?: ""} (${pythonRuntimeStatus.versionCode})"
-                                    } else {
-                                        "外部组件：${pythonRuntimeStatus.message}"
-                                    },
-                                    tone = if (pythonRuntimeStatus.compatible) CalmTone.Success else CalmTone.Warning,
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    CalmButton(
-                                        text = "重新检测",
-                                        onClick = { runtimeProbeTick += 1 },
-                                        variant = CalmButtonVariant.Ghost,
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        runtimes.forEachIndexed { index, runtime ->
+                            if (index > 0) HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = runtime.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = colors.onSurface,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
                                     )
-                                    if (!pythonRuntimeStatus.compatible) {
-                                        CalmButton(
-                                            text = "打开下载页",
-                                            onClick = {
-                                                runCatching {
-                                                    context.startActivity(
-                                                        Intent(
-                                                            Intent.ACTION_VIEW,
-                                                            Uri.parse(DOCKBOX_RELEASE_URL),
-                                                        ),
-                                                    )
-                                                }
-                                            },
-                                            variant = CalmButtonVariant.Tonal,
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (runtime.builtin) {
+                                            colors.surfaceVariant
+                                        } else {
+                                            colors.primaryContainer
+                                        },
+                                        contentColor = if (runtime.builtin) {
+                                            colors.onSurfaceVariant
+                                        } else {
+                                            colors.onPrimaryContainer
+                                        },
+                                    ) {
+                                        Text(
+                                            text = if (runtime.builtin) "内置 · 不可卸载" else "可更新",
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
                                         )
+                                    }
+                                }
+                                Text(
+                                    text = "${runtime.id} · ${runtime.version}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                runtime.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                                    Text(
+                                        text = desc,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                                if (runtime.id == PythonRuntimeService.RUNTIME_ID) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = colors.tertiaryContainer,
+                                        contentColor = colors.onTertiaryContainer,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(Icons.Default.Warning, contentDescription = null)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = if (pythonRuntimeStatus.compatible) {
+                                                    "外部组件：已安装 ${pythonRuntimeStatus.versionName ?: ""} (${pythonRuntimeStatus.versionCode})"
+                                                } else {
+                                                    "外部组件：${pythonRuntimeStatus.message}"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        TextButton(onClick = { runtimeProbeTick += 1 }) {
+                                            Text("重新检测")
+                                        }
+                                        if (!pythonRuntimeStatus.compatible) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    runCatching {
+                                                        context.startActivity(
+                                                            Intent(
+                                                                Intent.ACTION_VIEW,
+                                                                Uri.parse(DOCKBOX_RELEASE_URL),
+                                                            ),
+                                                        )
+                                                    }
+                                                },
+                                            ) {
+                                                Text("打开下载页")
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -172,19 +258,21 @@ internal fun PluginDashboard(
                 }
             }
         }
-        item { CalmSectionHeader(title = "插件依赖树", countText = "${manifests.size}") }
+        item { DashboardSectionHeader(title = "插件依赖树", countText = "${manifests.size}") }
         item {
-            CalmCard {
-                if (tree.isEmpty()) {
-                    CalmEmptyState(title = "还没有安装插件", description = "从市场安装或用右上角导入插件包")
-                } else {
-                    tree.forEach { row -> TreeRowView(row) }
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    if (tree.isEmpty()) {
+                        EmptyState(title = "还没有安装插件", description = "从市场安装或用右上角导入插件包")
+                    } else {
+                        tree.forEach { row -> TreeRowView(row) }
+                    }
                 }
             }
         }
-        item { CalmSectionHeader(title = "已安装插件", countText = "${manifests.size}") }
+        item { DashboardSectionHeader(title = "已安装插件", countText = "${manifests.size}") }
         if (manifests.isEmpty()) {
-            item { CalmEmptyState(title = "还没有安装任何插件") }
+            item { EmptyState(title = "还没有安装任何插件") }
         } else {
             items(manifests, key = { it.id }) { manifest ->
                 val enabled = ready.kernel.isEnabled(manifest.id)
@@ -255,13 +343,13 @@ internal fun TreeRowView(row: TreeRow) {
             text = row.prefix,
             fontFamily = FontFamily.Monospace,
             style = MaterialTheme.typography.bodySmall,
-            color = Calm.colors.text3,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = row.manifest.name,
                 style = MaterialTheme.typography.bodyMedium,
-                color = Calm.colors.text,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -271,7 +359,7 @@ internal fun TreeRowView(row: TreeRow) {
                     (row.manifest.extensionPointId?.let { " · $it" } ?: ""),
                 fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.labelSmall,
-                color = Calm.colors.text3,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

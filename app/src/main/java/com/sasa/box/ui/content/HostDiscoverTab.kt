@@ -12,17 +12,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items as listItems
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,22 +52,15 @@ import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.source.ContentSource
-import com.sasa.box.ui.calm.Calm
-import com.sasa.box.ui.calm.CalmBadge
-import com.sasa.box.ui.calm.CalmBanner
-import com.sasa.box.ui.calm.CalmChip
-import com.sasa.box.ui.calm.CalmCover
-import com.sasa.box.ui.calm.CalmEmptyState
-import com.sasa.box.ui.calm.CalmErrorState
-import com.sasa.box.ui.calm.CalmIconButton
-import com.sasa.box.ui.calm.CalmPullRefresh
-import com.sasa.box.ui.calm.CalmSkeletonGrid
-import com.sasa.box.ui.calm.CalmTone
+import com.sasa.box.ui.common.DockBoxCover
+import com.sasa.box.ui.common.EmptyState
+import com.sasa.box.ui.common.ErrorState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HostDiscoverTab(
     kernel: SasaKernel,
@@ -125,10 +130,10 @@ fun HostDiscoverTab(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listItems(sources, key = { it.id }) { source ->
-                    CalmChip(
-                        text = source.name,
+                    FilterChip(
                         selected = source.id == selectedSource?.id,
                         onClick = { selectedSourceId = source.id },
+                        label = { Text(source.name) },
                     )
                 }
             }
@@ -140,23 +145,27 @@ fun HostDiscoverTab(
                 Text(
                     text = hostDescription ?: "来自 ${selectedSource?.name ?: hostName} 的发现",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Calm.colors.text2,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                CalmIconButton(
-                    icon = Icons.Default.Refresh,
-                    contentDescription = "刷新",
+                IconButton(
                     onClick = {
                         refreshing = true
                         reload += 1
                     },
-                )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "刷新",
+                        tint = LocalContentColor.current,
+                    )
+                }
             }
 
-            CalmPullRefresh(
-                refreshing = refreshing,
+            PullToRefreshBox(
+                isRefreshing = refreshing,
                 onRefresh = {
                     refreshing = true
                     reload += 1
@@ -164,33 +173,55 @@ fun HostDiscoverTab(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 when {
-                    loading && items.isEmpty() -> Column(
+                    loading && items.isEmpty() -> Box(
                         Modifier.fillMaxSize().padding(16.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        CalmSkeletonGrid()
+                        CircularProgressIndicator()
                     }
-                    error != null && items.isEmpty() -> CalmErrorState(
+                    error != null && items.isEmpty() -> ErrorState(
                         message = error.orEmpty(),
+                        modifier = Modifier.fillMaxSize(),
                         title = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_load_failed),
-                        retryLabel = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_retry),
                         onRetry = { reload += 1 },
-                        modifier = Modifier.fillMaxSize(),
+                        retryLabel = androidx.compose.ui.res.stringResource(com.sasa.box.R.string.ui_retry),
                     )
-                    items.isEmpty() -> CalmEmptyState(
-                        icon = Icons.Default.MenuBook,
+                    items.isEmpty() -> EmptyState(
                         title = "这个源暂时没有返回内容",
-                        description = "下拉刷新或切换其他源试试",
                         modifier = Modifier.fillMaxSize(),
+                        description = "下拉刷新或切换其他源试试",
+                        icon = Icons.Default.MenuBook,
                     )
                     else -> Column(Modifier.fillMaxSize()) {
                         if (error != null) {
-                            CalmBanner(
-                                text = "刷新失败，已保留上次内容：${error.orEmpty()}",
-                                tone = CalmTone.Warning,
-                                actionLabel = "重试",
-                                onAction = { reload += 1 },
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            )
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "刷新失败，已保留上次内容：${error.orEmpty()}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { reload += 1 }) {
+                                        Text("重试", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
                         }
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 112.dp),
@@ -234,9 +265,8 @@ internal fun MediaCard(
     sourceName: String?,
     onClick: () -> Unit,
 ) {
-    val colors = Calm.colors
     Column(Modifier.clickable(onClick = onClick)) {
-        CalmCover(
+        DockBoxCover(
             modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f),
             url = item.cover,
             headers = item.coverHeaders,
@@ -246,7 +276,7 @@ internal fun MediaCard(
         Text(
             text = item.title,
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.text,
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Medium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -254,7 +284,18 @@ internal fun MediaCard(
         val subtitle = item.subtitle ?: sourceName
         if (!subtitle.isNullOrBlank()) {
             Spacer(Modifier.height(3.dp))
-            CalmBadge(text = subtitle, tone = CalmTone.Neutral)
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+            ) {
+                Text(
+                    text = subtitle,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
