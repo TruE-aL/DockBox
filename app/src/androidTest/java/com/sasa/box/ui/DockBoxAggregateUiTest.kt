@@ -149,7 +149,10 @@ class DockBoxAggregateUiTest {
         }
         composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
             .assertCountEquals(0)
-        composeRule.onNodeWithTag("aggregate_list").performScrollToNode(hasText("从开头继续", substring = true))
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("从开头继续", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("从开头继续", substring = true).assertExists()
     }
 
