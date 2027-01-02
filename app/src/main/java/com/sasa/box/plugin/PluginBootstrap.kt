@@ -998,7 +998,11 @@ object PluginBootstrap {
                     reportId = op.reportId,
                 )
             } else {
-                reject("plugin.import", error)
+                reject(
+                    "plugin.import",
+                    ExceptionFormatter.summary(error),
+                    throwable = error,
+                )
             }
         }
         return importPreparedPackage(context, prepared, expectedSha256, requireSha256)

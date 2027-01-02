@@ -141,7 +141,8 @@ class DiagnosticLogStore(
             if (active.isFile && active.length() > maxTotalBytes) {
                 runCatching {
                     val bytes = active.readBytes()
-                    val tail = bytes.takeLast(maxTotalBytes.toInt().coerceAtLeast(1))
+                    val keep = maxTotalBytes.toInt().coerceAtLeast(1)
+                    val tail = bytes.copyOfRange(maxOf(0, bytes.size - keep), bytes.size)
                     active.writeBytes(tail)
                 }
             }
