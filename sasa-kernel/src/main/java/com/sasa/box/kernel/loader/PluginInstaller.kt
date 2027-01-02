@@ -55,6 +55,11 @@ class PluginInstaller(
         if (extension != "zip" && extension != "sasap") {
             throw InstallError("只支持 .sasap 或 .zip 插件包（包内需包含 plugin.json）")
         }
+        val duplicate = runCatching { PluginSignature.firstDuplicateEntry(packageFile) }
+            .getOrElse { throw InstallError("读取压缩包失败：${it.message ?: it.javaClass.simpleName}") }
+        if (duplicate != null) {
+            throw InstallError("压缩包包含重复条目：$duplicate")
+        }
         val manifestText = ZipFile(packageFile).use { zf ->
             val entry = zf.getEntry(DexPluginLoader.MANIFEST_NAME)
                 ?: throw InstallError("安装包内缺少 ${DexPluginLoader.MANIFEST_NAME}")
@@ -220,6 +225,7 @@ class PluginInstaller(
     private fun unzip(zip: File, dest: File) {
         var totalUncompressed = 0L
         var entryCount = 0
+        val seenPaths = HashSet<String>()
         ZipFile(zip).use { zf ->
             val entries = zf.entries()
             while (entries.hasMoreElements()) {
@@ -228,12 +234,26 @@ class PluginInstaller(
                 if (entryCount > MAX_ENTRY_COUNT) {
                     throw InstallError("压缩包条目数超过上限（$MAX_ENTRY_COUNT）")
                 }
-                // 防 zip slip
-                val name = entry.name.replace('\\', '/')
-                if (name.startsWith("/") || name.contains("..")) {
+                // 防 zip slip，并规范化路径以识别 "plugin.json" 与 "./plugin.json" 这类重复目标
+                val rawName = entry.name.replace('\\', '/')
+                if (rawName.startsWith("/")) {
                     throw InstallError("非法路径：${entry.name}")
                 }
-                val out = File(dest, name)
+                val segments = rawName.split('/')
+                if (segments.any { it == ".." }) {
+                    throw InstallError("非法路径：${entry.name}")
+                }
+                val normalized = segments
+                    .filter { it.isNotEmpty() && it != "." }
+                    .joinToString("/")
+                if (normalized.isEmpty()) {
+                    if (entry.isDirectory) continue
+                    throw InstallError("非法路径：${entry.name}")
+                }
+                if (!seenPaths.add(normalized)) {
+                    throw InstallError("压缩包包含重复条目：${entry.name}")
+                }
+                val out = File(dest, normalized)
                 if (entry.isDirectory) {
                     out.mkdirs()
                     continue

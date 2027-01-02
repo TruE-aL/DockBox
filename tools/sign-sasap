@@ -35,11 +35,13 @@ ALGORITHM = "ed25519"
 def canonical_digest(zip_path: str) -> bytes:
     h = hashlib.sha256()
     with zipfile.ZipFile(zip_path, "r") as zf:
-        infos = [
-            info
-            for info in zf.infolist()
-            if not info.is_dir() and info.filename != SIGNATURE_ENTRY
-        ]
+        all_infos = [info for info in zf.infolist() if not info.is_dir()]
+        seen = set()
+        for info in all_infos:
+            if info.filename in seen:
+                raise SystemExit(f"zip 包含重复条目：{info.filename}")
+            seen.add(info.filename)
+        infos = [info for info in all_infos if info.filename != SIGNATURE_ENTRY]
         infos.sort(key=lambda info: info.filename.encode("utf-8"))
         for info in infos:
             name = info.filename.encode("utf-8")

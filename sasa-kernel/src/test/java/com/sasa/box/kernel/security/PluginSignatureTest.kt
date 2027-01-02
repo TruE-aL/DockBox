@@ -10,11 +10,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Signature
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -154,6 +156,54 @@ class PluginSignatureTest {
     }
 
     @Test
+    fun `duplicate zip entries are rejected by digest inspect and install`() {
+        val manifestJson = """
+            {"id":"host.dup","name":"dup","version":"1.0.0","kind":"HOST","contentType":"COMIC","engine":"builtin"}
+        """.trimIndent()
+        val pkg = File(tempDir, "duplicate.sasap")
+        writeRawZip(
+            pkg,
+            listOf(
+                "plugin.json" to manifestJson.toByteArray(),
+                "classes.dex" to "DEX".toByteArray(),
+                "plugin.json" to manifestJson.toByteArray(),
+            ),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            PluginSignature.canonicalDigest(pkg)
+        }
+        val verify = PluginSignature.verifyPackage(pkg)
+        assertTrue("重复条目应判为 Malformed，实际 $verify", verify is PluginSignature.VerifyResult.Malformed)
+        assertThrows(PluginInstaller.InstallError::class.java) {
+            PluginInstaller(tempDir).inspectDetailed(pkg)
+        }
+        assertThrows(PluginInstaller.InstallError::class.java) {
+            PluginInstaller(tempDir).install(pkg, allowOverwrite = false)
+        }
+    }
+
+    @Test
+    fun `install rejects normalized duplicate paths in zip`() {
+        val manifestJson = """
+            {"id":"host.normdup","name":"normdup","version":"1.0.0","kind":"HOST","contentType":"COMIC","engine":"builtin"}
+        """.trimIndent()
+        val pkg = File(tempDir, "normalized-duplicate.sasap")
+        writeRawZip(
+            pkg,
+            listOf(
+                "plugin.json" to manifestJson.toByteArray(),
+                "classes.dex" to "DEX".toByteArray(),
+                "./plugin.json" to manifestJson.toByteArray(),
+            ),
+        )
+        // 原始条目名不同，但解压规范化后指向同一路径：安装阶段必须拒绝
+        assertTrue(PluginSignature.verifyPackage(pkg) is PluginSignature.VerifyResult.Unsigned)
+        assertThrows(PluginInstaller.InstallError::class.java) {
+            PluginInstaller(tempDir).install(pkg, allowOverwrite = false)
+        }
+    }
+
+    @Test
     fun `canonical digest is independent of zip entry order`() {
         val a = File(tempDir, "order-a.sasap")
         val b = File(tempDir, "order-b.sasap")
@@ -182,6 +232,52 @@ class PluginSignatureTest {
     }
 
     private fun encodeBase64(bytes: ByteArray): String = bytes.toByteString().base64()
+
+    /** 手写最小 zip，允许写入同名重复条目（ZipOutputStream 会拒绝重复）。 */
+    private fun writeRawZip(file: File, entries: List<Pair<String, ByteArray>>) {
+        val out = ByteArrayOutputStream()
+        val central = ByteArrayOutputStream()
+        entries.forEach { (name, data) ->
+            val crc = CRC32().apply { update(data) }.value
+            val nameBytes = name.toByteArray(Charsets.UTF_8)
+            val offset = out.size()
+            out.le32(0x04034b50L)
+            out.le16(20); out.le16(0); out.le16(0); out.le16(0); out.le16(0)
+            out.le32(crc); out.le32(data.size.toLong()); out.le32(data.size.toLong())
+            out.le16(nameBytes.size); out.le16(0)
+            out.write(nameBytes); out.write(data)
+
+            central.le32(0x02014b50L)
+            central.le16(20); central.le16(20); central.le16(0); central.le16(0)
+            central.le16(0); central.le16(0)
+            central.le32(crc); central.le32(data.size.toLong()); central.le32(data.size.toLong())
+            central.le16(nameBytes.size); central.le16(0); central.le16(0)
+            central.le16(0); central.le16(0); central.le32(0L)
+            central.le32(offset.toLong())
+            central.write(nameBytes)
+        }
+        val cdOffset = out.size()
+        val cdBytes = central.toByteArray()
+        out.write(cdBytes)
+        out.le32(0x06054b50L)
+        out.le16(0); out.le16(0)
+        out.le16(entries.size); out.le16(entries.size)
+        out.le32(cdBytes.size.toLong()); out.le32(cdOffset.toLong())
+        out.le16(0)
+        file.writeBytes(out.toByteArray())
+    }
+
+    private fun ByteArrayOutputStream.le16(value: Int) {
+        write(value and 0xff)
+        write((value ushr 8) and 0xff)
+    }
+
+    private fun ByteArrayOutputStream.le32(value: Long) {
+        write((value and 0xff).toInt())
+        write(((value ushr 8) and 0xff).toInt())
+        write(((value ushr 16) and 0xff).toInt())
+        write(((value ushr 24) and 0xff).toInt())
+    }
 
     private fun writeZip(file: File, entries: Map<String, ByteArray>) {
         file.parentFile?.mkdirs()

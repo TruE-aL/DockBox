@@ -41,24 +41,40 @@ public final class CleartextPlatformBridge extends Platform implements ContextAw
         this.delegate = delegate;
     }
 
-    /** 在 Application.onCreate 中尽早调用（OkHttp 客户端构造前）。 */
-    public static void install() {
+    /**
+     * 在 Application.onCreate 中尽早调用（OkHttp 客户端构造前）。
+     * 成功返回 true；失败返回 false 并把原因写入日志（DockBox/Net）与设置页可见状态。
+     */
+    public static boolean install() {
         try {
             Platform current = Platform.get();
-            if (current instanceof CleartextPlatformBridge) return;
+            if (current instanceof CleartextPlatformBridge) {
+                CleartextAllowlist.INSTANCE.onBridgeInstallSuccess();
+                return true;
+            }
             Platform wrapper = new CleartextPlatformBridge(current);
             try {
                 Field field = Platform.class.getDeclaredField("platform");
                 field.setAccessible(true);
                 field.set(null, wrapper);
-            } catch (Throwable ignored) {
+            } catch (Throwable fieldError) {
                 // R8 可能重命名字段；退回 Kotlin companion 生成的访问器
                 Platform.class
                         .getMethod("access$setPlatform$cp", Platform.class)
                         .invoke(null, wrapper);
             }
-        } catch (Throwable ignored) {
-            // 极端情况下不替换 Platform，保持系统默认策略（默认禁止明文）
+            if (!(Platform.get() instanceof CleartextPlatformBridge)) {
+                throw new IllegalStateException("Platform 替换后未生效");
+            }
+            CleartextAllowlist.INSTANCE.onBridgeInstallSuccess();
+            android.util.Log.i("DockBox/Net", "明文白名单桥接已生效");
+            return true;
+        } catch (Throwable t) {
+            String reason = t.getClass().getSimpleName()
+                    + (t.getMessage() == null ? "" : ": " + t.getMessage());
+            android.util.Log.e("DockBox/Net", "明文白名单桥接安装失败，已退回系统默认策略：" + reason, t);
+            CleartextAllowlist.INSTANCE.onBridgeInstallFailed(reason);
+            return false;
         }
     }
 

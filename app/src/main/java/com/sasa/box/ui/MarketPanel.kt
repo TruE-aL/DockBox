@@ -616,7 +616,7 @@ private fun BatchInstallDialog(
                                 )
                                 is PluginTrustDecision.Trusted -> Unit
                                 is PluginTrustDecision.FirstUse -> Text(
-                                    text = "首次使用公钥 ${trust.pubkeyId}（TOFU）",
+                                    text = "首次使用公钥 ${trust.pubkeyId}（TOFU）：请确认来源渠道可信，首次信任后同密钥不再提示",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

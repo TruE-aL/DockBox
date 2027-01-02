@@ -1,6 +1,7 @@
 package com.sasa.box.network
 
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,9 +68,18 @@ object CleartextAllowlist {
     private const val PREFS = "dockbox_network"
     private const val KEY_ALLOWED = "allowed_hosts"
     private const val KEY_PENDING = "pending_hosts"
+    private const val NET_TAG = "DockBox/Net"
 
     @Volatile
     private var appContext: Context? = null
+
+    /** OkHttp Platform 桥接是否安装成功；失败时 UI 与日志必须可见。 */
+    @Volatile
+    var bridgeInstalled: Boolean = false
+        private set
+
+    private val _bridgeError = MutableStateFlow<String?>(null)
+    val bridgeErrorFlow: StateFlow<String?> = _bridgeError.asStateFlow()
 
     @Volatile
     private var cachedAllowed: Set<String> = emptySet()
@@ -83,6 +93,21 @@ object CleartextAllowlist {
     fun init(context: Context) {
         appContext = context.applicationContext
         reload()
+    }
+
+    /** 由 [CleartextPlatformBridge.install] 回调：桥接成功。 */
+    fun onBridgeInstallSuccess() {
+        bridgeInstalled = true
+        _bridgeError.value = null
+        _revision.value += 1
+    }
+
+    /** 由 [CleartextPlatformBridge.install] 回调：桥接失败（使用系统默认策略，仅日志与设置页可见）。 */
+    fun onBridgeInstallFailed(reason: String) {
+        bridgeInstalled = false
+        _bridgeError.value = reason
+        Log.e(NET_TAG, "明文白名单桥接未生效：$reason")
+        _revision.value += 1
     }
 
     fun allowedHosts(): Set<String> = cachedAllowed

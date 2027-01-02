@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.sasa.box.BuildConfig
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
+import com.sasa.box.kernel.security.EncryptionHealth
 import com.sasa.box.network.CleartextAllowlist
 import com.sasa.box.ui.theme.UiSettings
 
@@ -35,6 +36,9 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
     val networkRevision by CleartextAllowlist.revision.collectAsState()
     val allowedHosts = remember(networkRevision) { CleartextAllowlist.allowedHosts().sorted() }
     val pendingHosts = remember(networkRevision) { CleartextAllowlist.pendingHosts().sorted() }
+    val bridgeError by CleartextAllowlist.bridgeErrorFlow.collectAsState()
+    val encryptionIssues by EncryptionHealth.issuesFlow.collectAsState()
+    val bridgeInstalled = remember(networkRevision) { CleartextAllowlist.bridgeInstalled }
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -92,6 +96,19 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (bridgeError != null) {
+                        Text(
+                            text = "明文白名单桥接未生效：$bridgeError。已确认的 http 域名仍会被系统拦截（详见日志 DockBox/Net）。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (bridgeInstalled) {
+                        Text(
+                            text = "明文白名单桥接已生效（仅放行下方已允许的域名）。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     if (pendingHosts.isEmpty() && allowedHosts.isEmpty()) {
                         Text(
                             text = "没有待确认或已允许的域名",
@@ -132,6 +149,46 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                                 )
                                 TextButton(onClick = { CleartextAllowlist.revoke(host) }) { Text("移除") }
                             }
+                        }
+                    }
+                }
+            }
+        }
+        item { SectionTitle("敏感数据加密") }
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (encryptionIssues.isEmpty()) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    },
+                ),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (encryptionIssues.isEmpty()) {
+                        Text(
+                            text = "所有敏感数据文件均已加密落盘。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            text = "以下敏感数据文件加密失败，目前以明文保留（避免丢失登录态）。请排查后重试加密：",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        encryptionIssues.forEach { issue ->
+                            Text(
+                                text = "${issue.fileName}：${issue.reason}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                        TextButton(onClick = { EncryptionHealth.retryAll() }) {
+                            Text("重试加密")
                         }
                     }
                 }

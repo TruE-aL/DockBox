@@ -125,6 +125,23 @@ object PluginSignature {
     }
 
     /**
+     * 返回第一个重复的文件条目名；没有重复返回 null。
+     * 校验与解压必须对同一份条目集合达成共识，重复条目会制造「验签内容≠安装内容」的分歧。
+     */
+    fun firstDuplicateEntry(packageFile: File): String? {
+        ZipFile(packageFile).use { zf ->
+            val seen = HashSet<String>()
+            val entries = zf.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (entry.isDirectory) continue
+                if (!seen.add(entry.name)) return entry.name
+            }
+        }
+        return null
+    }
+
+    /**
      * 计算规范化摘要。
      *
      * 注意：与 `tools/sign-sasap` 的 Python 实现必须逐字节一致（路径排序、NUL、uint64 大端长度）。
@@ -132,10 +149,18 @@ object PluginSignature {
     fun canonicalDigest(packageFile: File): ByteArray {
         val md = MessageDigest.getInstance("SHA-256")
         ZipFile(packageFile).use { zf ->
-            val entries = zf.entries().asSequence()
-                .filter { !it.isDirectory && it.name != SIGNATURE_ENTRY }
-                .sortedWith { a, b -> compareUtf8(a.name, b.name) }
+            val allEntries = zf.entries().asSequence()
+                .filter { !it.isDirectory }
                 .toList()
+            val seenNames = HashSet<String>()
+            allEntries.forEach { entry ->
+                if (!seenNames.add(entry.name)) {
+                    throw IllegalArgumentException("zip 包含重复条目：${entry.name}")
+                }
+            }
+            val entries = allEntries
+                .filter { it.name != SIGNATURE_ENTRY }
+                .sortedWith { a, b -> compareUtf8(a.name, b.name) }
             entries.forEach { entry ->
                 md.update(entry.name.toByteArray(Charsets.UTF_8))
                 md.update(0.toByte())
@@ -170,6 +195,14 @@ object PluginSignature {
 
     /** 校验整个插件包。 */
     fun verifyPackage(packageFile: File): VerifyResult {
+        val duplicate = try {
+            firstDuplicateEntry(packageFile)
+        } catch (e: Throwable) {
+            return VerifyResult.Malformed("读取 zip 失败：${e.message ?: e.javaClass.simpleName}")
+        }
+        if (duplicate != null) {
+            return VerifyResult.Malformed("zip 包含重复条目：$duplicate")
+        }
         val text = try {
             readSignatureText(packageFile)
         } catch (e: Throwable) {

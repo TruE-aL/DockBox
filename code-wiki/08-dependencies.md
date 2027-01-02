@@ -134,6 +134,8 @@
 7. **批量导入**：市场已支持按依赖闭包批量下载/确认/安装（`PluginBootstrap.importPreparedPackages`）；SAF 单文件导入仍要求一个包一个 `plugin.json`，多插件 `plugins[]` 数组尚未实现。
 8. **插件热替换/升级**：已支持同 id 原地升级（`preparePackage`/`importPreparedPackage`：防降级、备份回滚、保留数据与源配置）；但 Android 无法可靠卸载已加载 DEX 类，升级后仍建议重启进程确保旧 classloader 释放。
 8.1 **明文 HTTP 动态白名单**：Android `networkSecurityConfig` 是静态 XML，无法运行时加域名；本实现保持系统默认禁止明文，仅由 OkHttp `CleartextPlatformBridge` 按用户确认的白名单 host 放行。WebView / HttpURLConnection 仍遵循系统策略（http:// 页面需 HTTPS）。能力权限硬隔离（按 `permissions` 拦截 http/runtime/webview）也尚未实施，本轮仅声明+展示+文档。
+8.2 **OkHttp Platform 桥接升级警戒**：`CleartextPlatformBridge`（`app/.../network/CleartextPlatformBridge.java`）通过反射替换 OkHttp internal `okhttp3.internal.platform.Platform` 的静态字段 `platform`（失败时回退调用 `access$setPlatform$cp`），并委托原 AndroidPlatform 的 TLS/DNS/log 行为。**OkHttp 升级必须回归** `instrumented` 用例 `cleartextAllowlistBridgeBlocksAndAllowsByHost`，并确认日志 `DockBox/Net` 无「明文白名单桥接安装失败」、设置页「HTTP 明文白名单」未显示失败提示。ProGuard 已保留 `okhttp3.internal.platform.**`、`okhttp3.internal.tls.**`、`okhttp3.internal.ech.**`、`CleartextPlatformBridge`、`CleartextAllowlist`；release 构建需核对桥接日志显示「已生效」。
+8.3 **加密降级可见性**：`EncryptedTextFile` 加密失败保留明文时登记 `EncryptionHealth`，通用页「敏感数据加密」列出文件名/原因并提供「重试加密」；成功加密后自动清除。
 9. **测试覆盖**：`sasa-kernel`（含并发/签名/权限/启停/加密迁移）、`plugin-comic`、`plugin-novel`、`app`（市场解析/过滤/闭包/HTTP 缓存下载/明文域名）均有 JVM 单测；`plugin-video-zero` 与 `runtime-python` Kotlin 侧仍缺单测。
 10. **`build-local.sh` 只构建 `:app`**：不产出 `runtime-python` APK 与 `plugin-comic.sasap`，ARM 本地构建时需要额外命令。
 11. **宽屏/平板布局**：当前 UI 采用抽屉 + 横向 Pager + HOST 底栏，无独立 NavigationRail 实现（`AGENTS.md` 中提到的宽屏 NavigationRail 在当前代码中未找到）。

@@ -87,6 +87,36 @@ class SecretBoxTest {
         assertTrue(logs.any { it.contains("保留明文") })
     }
 
+    @Test
+    fun `fallback is visible in health and retry encrypts after cipher recovers`() {
+        val file = tempFile("flaky.json")
+        val legacy = """{"token":"retry-me"}"""
+        file.writeText(legacy)
+        val good = AesGcmCipher.withRawKey(keyBytes)
+        val flaky = object : TextCipher {
+            var fail = true
+            override fun encrypt(plaintext: String): String? =
+                if (fail) null else good.encrypt(plaintext)
+
+            override fun decrypt(ciphertext: String): String? = good.decrypt(ciphertext)
+            override fun isEncrypted(text: String): Boolean = good.isEncrypted(text)
+        }
+        val store = EncryptedTextFile(file, flaky)
+        assertEquals(legacy, store.read())
+        assertEquals(legacy, file.readText())
+        assertTrue(
+            "降级文件必须出现在 EncryptionHealth 中",
+            EncryptionHealth.snapshot().any { it.filePath == file.absolutePath },
+        )
+
+        flaky.fail = false
+        val remaining = EncryptionHealth.retryAll()
+        assertTrue(remaining.none { it.filePath == file.absolutePath })
+        assertTrue(file.readText().startsWith(AesGcmCipher.PREFIX))
+        assertEquals(legacy, good.decrypt(file.readText()))
+        EncryptionHealth.clear(file)
+    }
+
     private fun tempFile(name: String): File =
         File(System.getProperty("java.io.tmpdir"), "dockbox-secret-$name-${System.nanoTime()}").apply {
             parentFile?.mkdirs()

@@ -190,7 +190,7 @@ private fun SignatureNotice(prepared: PluginBootstrap.PreparedPackage) {
             color = MaterialTheme.colorScheme.primary,
         )
         is PluginTrustDecision.FirstUse -> Text(
-            text = "首次使用公钥 ${trust.pubkeyId}，安装成功后将记录该公钥（TOFU）。",
+            text = "首次使用公钥 ${trust.pubkeyId}，安装成功后将记录该公钥（TOFU）。请确认该插件来源渠道可信；首次信任后同密钥不再提示。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

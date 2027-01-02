@@ -112,6 +112,7 @@ object SecretBox : TextCipher {
  * 加密文本文件：读取旧明文时自动加密写回并清除明文；加密失败保留明文并记日志，避免丢失登录态。
  *
  * 读写都经过 [cipher]，可用于 Cookie / Venera 数据 / 源配置等文件。
+ * 加密失败降级明文会登记到 [EncryptionHealth]，设置页可见并可重试加密。
  */
 class EncryptedTextFile(
     private val file: File,
@@ -130,14 +131,25 @@ class EncryptedTextFile(
             }
             return decrypted
         }
-        // 旧明文：尝试原地加密迁移；失败保留明文不影响登录态
+        // 旧明文：尝试原地加密迁移；失败保留明文不影响登录态，但登记健康状态
         val encrypted = cipher.encrypt(text)
         if (encrypted != null) {
             runCatching { writeAtomically(encrypted) }
-                .onSuccess { logger("已加密迁移：${file.name}") }
-                .onFailure { logger("加密迁移写盘失败（保留明文）：${file.name} ${it.message}") }
+                .onSuccess {
+                    logger("已加密迁移：${file.name}")
+                    EncryptionHealth.clear(file)
+                }
+                .onFailure { error ->
+                    logger("加密迁移写盘失败（保留明文）：${file.name} ${error.message}")
+                    EncryptionHealth.recordFallback(
+                        file,
+                        "加密迁移写盘失败：${error.message ?: error.javaClass.simpleName}",
+                        ::retryEncrypt,
+                    )
+                }
         } else {
             logger("加密迁移失败（保留明文）：${file.name}")
+            EncryptionHealth.recordFallback(file, "加密失败", ::retryEncrypt)
         }
         return text
     }
@@ -147,13 +159,54 @@ class EncryptedTextFile(
         val encrypted = cipher.encrypt(plaintext)
         if (encrypted != null) {
             runCatching { writeAtomically(encrypted) }
-                .onFailure {
-                    logger("加密写盘失败，降级明文：${file.name} ${it.message}")
+                .onSuccess { EncryptionHealth.clear(file) }
+                .onFailure { error ->
+                    logger("加密写盘失败，降级明文：${file.name} ${error.message}")
+                    EncryptionHealth.recordFallback(
+                        file,
+                        "加密写盘失败：${error.message ?: error.javaClass.simpleName}",
+                        ::retryEncrypt,
+                    )
                     runCatching { writeAtomically(plaintext) }
                 }
         } else {
             logger("加密失败，降级明文：${file.name}")
+            EncryptionHealth.recordFallback(file, "加密失败", ::retryEncrypt)
             runCatching { writeAtomically(plaintext) }
+        }
+    }
+
+    /** 重试把当前文件加密落盘；成功后从 [EncryptionHealth] 移除，失败保留并更新原因。 */
+    @Synchronized
+    fun retryEncrypt(): Boolean {
+        if (!file.isFile) {
+            EncryptionHealth.clear(file)
+            return true
+        }
+        val text = runCatching { file.readText() }.getOrNull() ?: return false
+        if (cipher.isEncrypted(text)) {
+            EncryptionHealth.clear(file)
+            return true
+        }
+        val encrypted = cipher.encrypt(text)
+        if (encrypted == null) {
+            logger("重试加密失败：${file.name}")
+            EncryptionHealth.recordFallback(file, "加密失败", ::retryEncrypt)
+            return false
+        }
+        return runCatching {
+            writeAtomically(encrypted)
+            EncryptionHealth.clear(file)
+            logger("重试加密成功：${file.name}")
+            true
+        }.getOrElse { error ->
+            logger("重试加密写盘失败：${file.name} ${error.message}")
+            EncryptionHealth.recordFallback(
+                file,
+                "重试写盘失败：${error.message ?: error.javaClass.simpleName}",
+                ::retryEncrypt,
+            )
+            false
         }
     }
 
