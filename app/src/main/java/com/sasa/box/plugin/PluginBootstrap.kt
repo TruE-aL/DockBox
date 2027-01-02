@@ -861,6 +861,22 @@ object PluginBootstrap {
             }
         }
 
+    /** 备份导入恢复启停状态后，重新把持久化记录同步到已安装插件并刷新 UI。 */
+    fun applyImportedDisabledState(context: Context) {
+        synchronized(operationLock) {
+            val ready = mutableState.value as? State.Ready ?: return
+            val disabled = disabledPluginIds(context)
+            ready.kernel.installed().forEach { manifest ->
+                val shouldEnable = manifest.id !in disabled
+                if (ready.kernel.isEnabled(manifest.id) != shouldEnable) {
+                    ready.kernel.setEnabled(manifest.id, shouldEnable)
+                }
+            }
+            revision += 1
+            mutableState.value = State.Ready(ready.kernel, revision, startupWarnings)
+        }
+    }
+
     /**
      * 启用/停用插件并持久化。停用后内核立即隐藏其源、扩展点绑定与 HOST 入口，
      * 重启后仍保持停用；启用后恢复。与导入/卸载共用 operationLock 串行化。

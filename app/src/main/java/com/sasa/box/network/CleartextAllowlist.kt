@@ -152,6 +152,28 @@ object CleartextAllowlist {
         persist()
     }
 
+    /** 备份恢复（覆盖模式）：替换已允许域名列表。 */
+    fun replaceAllowedHosts(hosts: Collection<String>) {
+        cachedAllowed = hosts
+            .map { CleartextDomains.normalizeHost(it) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        cachedPending = cachedPending - cachedAllowed
+        persist()
+    }
+
+    /** 备份恢复（合并模式）：追加已允许域名。 */
+    fun addAllowedHosts(hosts: Collection<String>) {
+        val normalized = hosts
+            .map { CleartextDomains.normalizeHost(it) }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        if (normalized.isEmpty()) return
+        cachedAllowed = cachedAllowed + normalized
+        cachedPending = cachedPending - normalized
+        persist()
+    }
+
     private fun reload() {
         val prefs = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         cachedAllowed = prefs?.getStringSet(KEY_ALLOWED, null)

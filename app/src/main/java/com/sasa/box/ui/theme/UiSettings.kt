@@ -55,4 +55,16 @@ object UiSettings {
         edgeOnlyPageSwipe = value
         prefs?.edit()?.putBoolean(KEY_EDGE_ONLY_SWIPE, value)?.apply()
     }
+
+    /** 备份恢复：一次性应用界面设置并刷新 Compose 状态。 */
+    fun applyBackup(dynamicColor: Boolean, pureBlack: Boolean, edgeOnlyPageSwipe: Boolean) {
+        this.dynamicColor = dynamicColor
+        this.pureBlack = pureBlack
+        this.edgeOnlyPageSwipe = edgeOnlyPageSwipe
+        prefs?.edit()
+            ?.putBoolean(KEY_DYNAMIC_COLOR, dynamicColor)
+            ?.putBoolean(KEY_PURE_BLACK, pureBlack)
+            ?.putBoolean(KEY_EDGE_ONLY_SWIPE, edgeOnlyPageSwipe)
+            ?.apply()
+    }
 }

@@ -487,6 +487,13 @@ object SourceRepository {
         return if (safe.endsWith(".apk", ignoreCase = true)) safe else "$safe.apk"
     }
 
+    /** 备份恢复后重新读取源配置并注册到内核（不重启进程）。 */
+    suspend fun reloadFromPrefs() = withContext(Dispatchers.IO) {
+        if (kernel == null) return@withContext
+        restoreAll()
+        _revision.value += 1
+    }
+
     /** 从内核移除并记录，重启后不再恢复。 */
     fun remove(sourceId: String) {
         kernel?.removeSource(sourceId)

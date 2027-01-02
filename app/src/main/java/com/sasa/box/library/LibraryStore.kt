@@ -5,6 +5,12 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.sasa.box.backup.BackupHistory
+import com.sasa.box.backup.BackupImportMode
+import com.sasa.box.backup.BackupLibrary
+import com.sasa.box.backup.BackupProgress
+import com.sasa.box.backup.BackupShelf
+import com.sasa.box.backup.LIBRARY_SCHEMA_VERSION_CURRENT
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.model.MediaItem
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,7 +51,8 @@ data class HistoryRecord(
 object LibraryStore {
 
     private const val DB_NAME = "dockbox_library.db"
-    private const val DB_VERSION = 1
+    private const val DB_VERSION = LIBRARY_SCHEMA_VERSION_CURRENT
+    const val SCHEMA_VERSION = LIBRARY_SCHEMA_VERSION_CURRENT
     private const val TABLE_SHELF = "shelf_items"
     private const val TABLE_HISTORY = "history_entries"
     private const val TABLE_PROGRESS = "progress_entries"
@@ -218,6 +225,172 @@ object LibraryStore {
     }
 
     fun continueReading(context: Context, limit: Int = 20): List<HistoryRecord> = history(context, limit)
+
+    // ── 备份导出 / 导入 ─────────────────────────────
+
+    /** 导出三张表的完整快照（含 schemaVersion，供备份包迁移钩子使用）。 */
+    fun exportBackup(context: Context): BackupLibrary {
+        val shelf = ArrayList<BackupShelf>()
+        db(context).rawQuery(
+            "SELECT source_id,item_id,title,subtitle,cover,content_type,source_name,added_at FROM $TABLE_SHELF",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                shelf += BackupShelf(
+                    sourceId = c.string("source_id"),
+                    itemId = c.string("item_id"),
+                    title = c.string("title"),
+                    subtitle = c.string("subtitle").takeIf { it.isNotEmpty() },
+                    cover = c.string("cover").takeIf { it.isNotEmpty() },
+                    contentType = c.string("content_type").ifEmpty { ContentType.COMIC.name },
+                    sourceName = c.string("source_name").takeIf { it.isNotEmpty() },
+                    addedAt = c.long("added_at"),
+                )
+            }
+        }
+        val history = ArrayList<BackupHistory>()
+        db(context).rawQuery(
+            "SELECT source_id,item_id,title,subtitle,cover,content_type,source_name," +
+                "chapter_id,chapter_title,updated_at FROM $TABLE_HISTORY",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                history += BackupHistory(
+                    sourceId = c.string("source_id"),
+                    itemId = c.string("item_id"),
+                    title = c.string("title"),
+                    subtitle = c.string("subtitle").takeIf { it.isNotEmpty() },
+                    cover = c.string("cover").takeIf { it.isNotEmpty() },
+                    contentType = c.string("content_type").ifEmpty { ContentType.COMIC.name },
+                    sourceName = c.string("source_name").takeIf { it.isNotEmpty() },
+                    chapterId = c.string("chapter_id"),
+                    chapterTitle = c.string("chapter_title"),
+                    updatedAt = c.long("updated_at"),
+                )
+            }
+        }
+        val progress = ArrayList<BackupProgress>()
+        db(context).rawQuery(
+            "SELECT source_id,item_id,chapter_id,page,total,updated_at FROM $TABLE_PROGRESS",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                progress += BackupProgress(
+                    sourceId = c.string("source_id"),
+                    itemId = c.string("item_id"),
+                    chapterId = c.string("chapter_id"),
+                    page = c.int("page"),
+                    total = c.int("total"),
+                    updatedAt = c.long("updated_at"),
+                )
+            }
+        }
+        return BackupLibrary(
+            schemaVersion = SCHEMA_VERSION,
+            shelf = shelf,
+            history = history,
+            progress = progress,
+        )
+    }
+
+    /**
+     * 导入备份快照。
+     * - OVERWRITE：先清空三张表再写入；
+     * - MERGE：保留原有记录，同名主键用备份覆盖（不删除现有其他记录）。
+     * 版本高于当前 schema 的数据拒绝导入；低版本经 migrate 钩子迁移。
+     */
+    fun importBackup(
+        context: Context,
+        data: BackupLibrary,
+        mode: BackupImportMode,
+        migrate: (BackupLibrary) -> BackupLibrary = { it },
+    ) {
+        if (data.schemaVersion < 1 || data.schemaVersion > SCHEMA_VERSION) {
+            throw IllegalArgumentException(
+                "书架/历史备份版本不兼容：备份 ${data.schemaVersion}，当前支持 $SCHEMA_VERSION",
+            )
+        }
+        val migrated = migrate(data)
+        val database = db(context)
+        database.beginTransaction()
+        try {
+            if (mode == BackupImportMode.OVERWRITE) {
+                database.delete(TABLE_SHELF, null, null)
+                database.delete(TABLE_HISTORY, null, null)
+                database.delete(TABLE_PROGRESS, null, null)
+            }
+            migrated.shelf.forEach { row ->
+                database.insertWithOnConflict(
+                    TABLE_SHELF,
+                    null,
+                    ContentValues().apply {
+                        put("source_id", row.sourceId)
+                        put("item_id", row.itemId)
+                        put("title", row.title)
+                        put("subtitle", row.subtitle)
+                        put("cover", row.cover)
+                        put("content_type", row.contentType)
+                        put("source_name", row.sourceName)
+                        put("added_at", row.addedAt)
+                    },
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+            }
+            migrated.history.forEach { row ->
+                database.insertWithOnConflict(
+                    TABLE_HISTORY,
+                    null,
+                    ContentValues().apply {
+                        put("source_id", row.sourceId)
+                        put("item_id", row.itemId)
+                        put("title", row.title)
+                        put("subtitle", row.subtitle)
+                        put("cover", row.cover)
+                        put("content_type", row.contentType)
+                        put("source_name", row.sourceName)
+                        put("chapter_id", row.chapterId)
+                        put("chapter_title", row.chapterTitle)
+                        put("updated_at", row.updatedAt)
+                    },
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+            }
+            migrated.progress.forEach { row ->
+                database.insertWithOnConflict(
+                    TABLE_PROGRESS,
+                    null,
+                    ContentValues().apply {
+                        put("source_id", row.sourceId)
+                        put("item_id", row.itemId)
+                        put("chapter_id", row.chapterId)
+                        put("page", row.page)
+                        put("total", row.total)
+                        put("updated_at", row.updatedAt)
+                    },
+                    SQLiteDatabase.CONFLICT_REPLACE,
+                )
+            }
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
+        bump()
+    }
+
+    /** 清空书架 / 历史 / 进度（覆盖导入或测试使用）。 */
+    fun clearAll(context: Context) {
+        val database = db(context)
+        database.beginTransaction()
+        try {
+            database.delete(TABLE_SHELF, null, null)
+            database.delete(TABLE_HISTORY, null, null)
+            database.delete(TABLE_PROGRESS, null, null)
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
+        bump()
+    }
 
     private fun bump() {
         _revision.value += 1

@@ -1,5 +1,7 @@
 package com.sasa.box.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -20,16 +24,27 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.sasa.box.BuildConfig
+import com.sasa.box.backup.BackupArchive
+import com.sasa.box.backup.BackupImportMode
+import com.sasa.box.backup.BackupManager
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.security.EncryptionHealth
 import com.sasa.box.network.CleartextAllowlist
 import com.sasa.box.ui.theme.UiSettings
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String) {
@@ -39,6 +54,55 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
     val bridgeError by CleartextAllowlist.bridgeErrorFlow.collectAsState()
     val encryptionIssues by EncryptionHealth.issuesFlow.collectAsState()
     val bridgeInstalled = remember(networkRevision) { CleartextAllowlist.bridgeInstalled }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var backupBusy by remember { mutableStateOf(false) }
+    var backupStatus by remember { mutableStateOf<String?>(null) }
+    var pendingImport by remember { mutableStateOf<BackupArchive.ParsedBackup?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null) {
+            backupBusy = true
+            scope.launch {
+                val result = BackupManager.exportToUri(context, uri)
+                backupBusy = false
+                backupStatus = result.fold(
+                    onSuccess = { s ->
+                        "已导出：书架 ${s.shelfCount} / 历史 ${s.historyCount} / 进度 ${s.progressCount} / " +
+                            "源配置 ${s.sourceConfigCount} / 插件 ${s.pluginCount}"
+                    },
+                    onFailure = { "导出失败：${it.message ?: it.javaClass.simpleName}" },
+                )
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            backupBusy = true
+            scope.launch {
+                val result = BackupManager.readFromUri(context, uri)
+                backupBusy = false
+                result.onSuccess { parsed -> pendingImport = parsed }
+                    .onFailure { backupStatus = "读取备份失败：${it.message ?: it.javaClass.simpleName}" }
+            }
+        }
+    }
+    fun applyImport(parsed: BackupArchive.ParsedBackup, mode: BackupImportMode) {
+        if (backupBusy) return
+        backupBusy = true
+        scope.launch {
+            val result = BackupManager.apply(context, parsed, mode)
+            backupBusy = false
+            pendingImport = null
+            backupStatus = result.fold(
+                onSuccess = { it },
+                onFailure = { "导入失败：${it.message ?: it.javaClass.simpleName}" },
+            )
+        }
+    }
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -194,6 +258,50 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                 }
             }
         }
+        item { SectionTitle("备份与恢复") }
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "导出单个 .dockbox-backup（zip）：书架/历史/进度、源配置密文、插件清单与启停、市场索引、界面设置、TOFU 信任库。不包含私钥与 Cookie/登录态明文；换机后源配置通常需重新登录。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = {
+                                val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                                exportLauncher.launch("dockbox-backup-$stamp.dockbox-backup")
+                            },
+                            enabled = !backupBusy,
+                        ) { Text("导出备份") }
+                        Button(
+                            onClick = { importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                            enabled = !backupBusy,
+                        ) { Text("导入备份") }
+                        if (backupBusy) {
+                            Text("处理中…", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    backupStatus?.let { status ->
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
         item { SectionTitle("关于") }
         item {
             Card(
@@ -211,6 +319,38 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
             }
         }
         item { HintCard("侧边栏顺序可在抽屉右上角的铅笔按钮里调整；整页左右拖动切换 Dock，纵向滚动不会触发切页。") }
+    }
+
+    pendingImport?.let { parsed ->
+        AlertDialog(
+            onDismissRequest = { if (!backupBusy) pendingImport = null },
+            title = { Text("导入备份") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BackupManager.previewLines(parsed.bundle).forEach { line ->
+                        Text(line, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(
+                        text = "请选择「合并导入」（保留现有数据）或「覆盖导入」（清空现有书架/历史/进度后恢复）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(enabled = !backupBusy, onClick = { applyImport(parsed, BackupImportMode.MERGE) }) {
+                        Text("合并导入")
+                    }
+                    TextButton(enabled = !backupBusy, onClick = { applyImport(parsed, BackupImportMode.OVERWRITE) }) {
+                        Text("覆盖导入")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !backupBusy, onClick = { pendingImport = null }) { Text("取消") }
+            },
+        )
     }
 }
 
