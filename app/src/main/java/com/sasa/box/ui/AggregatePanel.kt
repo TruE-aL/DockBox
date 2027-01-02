@@ -379,7 +379,7 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
                 val columns = shelfColumns
                 items(
                     items = shelf.chunked(columns),
-                    key = { row -> "shelf_row_${row.joinToString("|") { it.item.itemId }}" },
+                    key = { row -> "shelf_row_${row.first().item.sourceId}|${row.first().item.itemId}" },
                 ) { rowRecords ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
