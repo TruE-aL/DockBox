@@ -1,5 +1,7 @@
 package com.sasa.box.ui
 
+import com.sasa.box.diagnostics.Diagnostics
+import com.sasa.box.diagnostics.ExceptionFormatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -142,7 +144,14 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
                             } catch (ce: CancellationException) {
                                 throw ce
                             } catch (t: Throwable) {
-                                Triple(source, emptyList<MediaItem>(), t.message ?: t.javaClass.simpleName)
+                                Diagnostics.warn(
+                                    "source",
+                                    "aggregate-search",
+                                    "聚合搜索失败 source=${source.id}：${ExceptionFormatter.summary(t)}",
+                                    t,
+                                    pluginId = source.id,
+                                )
+                                Triple(source, emptyList<MediaItem>(), ExceptionFormatter.summary(t))
                             }
                         }
                     }.awaitAll()

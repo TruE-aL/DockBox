@@ -43,3 +43,7 @@
 -keep public class androidx.compose.foundation.** { public *; }
 -keep public class androidx.compose.material3.** { public *; }
 -keep public class androidx.compose.material.icons.** { public *; }
+
+# Release androidTest 的 androidx.test runner 会经目标 App classloader 解析
+# androidx.tracing.Trace；R8 裁剪掉它会导致 instrumentation 启动即崩溃。
+-keep class androidx.tracing.** { *; }

@@ -1,5 +1,7 @@
 package com.sasa.box.ui.content
 
+import com.sasa.box.diagnostics.Diagnostics
+import com.sasa.box.diagnostics.ExceptionFormatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -91,6 +93,13 @@ fun HostSearchTab(
                             } catch (ce: CancellationException) {
                                 throw ce
                             } catch (t: Throwable) {
+                                Diagnostics.warn(
+                                    "source",
+                                    "search",
+                                    "搜索失败 source=${source.id}：${ExceptionFormatter.summary(t)}",
+                                    t,
+                                    pluginId = source.id,
+                                )
                                 emptyList()
                             }
                         }
@@ -99,7 +108,13 @@ fun HostSearchTab(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                error = t.message ?: t.javaClass.simpleName
+                Diagnostics.error(
+                    "source",
+                    "search",
+                    "搜索任务失败：${ExceptionFormatter.summary(t)}",
+                    t,
+                )
+                error = ExceptionFormatter.summary(t)
                 emptyList()
             }
             results = found

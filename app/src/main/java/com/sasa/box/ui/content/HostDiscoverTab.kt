@@ -1,5 +1,7 @@
 package com.sasa.box.ui.content
 
+import com.sasa.box.diagnostics.Diagnostics
+import com.sasa.box.diagnostics.ExceptionFormatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -90,7 +92,14 @@ fun HostDiscoverTab(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            error = t.message ?: t.javaClass.simpleName
+            Diagnostics.error(
+                "source",
+                "home",
+                "加载首页失败 source=${source.id}：${ExceptionFormatter.summary(t)}",
+                t,
+                pluginId = source.id,
+            )
+            error = ExceptionFormatter.summary(t)
             items = emptyList()
             loading = false
         }
