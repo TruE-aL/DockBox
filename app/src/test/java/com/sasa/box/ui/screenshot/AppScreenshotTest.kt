@@ -52,7 +52,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], application = Application::class, qualifiers = "w411dp-h891dp-mdpi")
+@Config(sdk = [34], application = Application::class, qualifiers = "zh-rCN-w411dp-h891dp-mdpi")
 class AppScreenshotTest {
 
     @get:Rule
