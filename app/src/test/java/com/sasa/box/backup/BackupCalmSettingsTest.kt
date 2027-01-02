@@ -26,11 +26,12 @@ class BackupCalmSettingsTest {
         assertNull(parsed.density)
         assertNull(parsed.customAccent)
         assertNull(parsed.libraryLayout)
-        assertEquals(UiSettings.DEFAULT_THEME_SOURCE, parsed.themeSource ?: UiSettings.DEFAULT_THEME_SOURCE)
-        assertEquals(UiSettings.DEFAULT_DENSITY, parsed.density ?: UiSettings.DEFAULT_DENSITY)
+        // 旧备份缺主题字段时不覆盖现有安装值；已有安装的默认主题源为 wallpaper。
+        assertEquals("wallpaper", UiSettings.sanitizeThemeSource(parsed.themeSource ?: "wallpaper"))
+        assertEquals(UiSettings.DEFAULT_DENSITY, UiSettings.sanitizeDensity(parsed.density))
         assertEquals(
             UiSettings.DEFAULT_LIBRARY_LAYOUT,
-            parsed.libraryLayout ?: UiSettings.DEFAULT_LIBRARY_LAYOUT,
+            UiSettings.sanitizeLibraryLayout(parsed.libraryLayout),
         )
     }
 

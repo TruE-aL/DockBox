@@ -30,6 +30,8 @@ fun SasaBoxTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     /** 是否使用 AMOLED 极夜分层（旧的 pureBlack 命名保持兼容）。 */
     pureBlack: Boolean = false,
+    /** 仅 themeSource=wallpaper 时生效：true 取壁纸主色，false 回退晴空种子。 */
+    dynamicColor: Boolean = true,
     themeSource: String = UiSettings.DEFAULT_THEME_SOURCE,
     customAccent: String = UiSettings.customAccent,
     density: String = UiSettings.DEFAULT_DENSITY,
@@ -46,10 +48,10 @@ fun SasaBoxTheme(
     }
     val calmDensity = remember(density) { CalmDensity.fromKey(UiSettings.sanitizeDensity(density)) }
 
-    val seedColor: Color? = remember(source, customAccent, darkTheme) {
+    val seedColor: Color? = remember(source, customAccent, darkTheme, dynamicColor) {
         when (source) {
             UiSettings.THEME_WALLPAPER -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val scheme = if (darkTheme) {
                         dynamicDarkColorScheme(context)
                     } else {

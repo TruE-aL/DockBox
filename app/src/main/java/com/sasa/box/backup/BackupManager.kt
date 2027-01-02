@@ -269,13 +269,11 @@ object BackupManager {
                     dynamicColor = bundle.settings.dynamicColor,
                     pureBlack = bundle.settings.pureBlack,
                     edgeOnlyPageSwipe = bundle.settings.edgeOnlyPageSwipe,
-                    themeSource = bundle.settings.themeSource
-                        ?: UiSettings.DEFAULT_THEME_SOURCE,
-                    customAccent = bundle.settings.customAccent.orEmpty(),
-                    density = bundle.settings.density
-                        ?: UiSettings.DEFAULT_DENSITY,
-                    libraryLayout = bundle.settings.libraryLayout
-                        ?: UiSettings.DEFAULT_LIBRARY_LAYOUT,
+                    // 旧备份缺字段时尊重当前安装的现有值；全新安装的现有值默认 wallpaper/sky 已由 UiSettings 决定
+                    themeSource = bundle.settings.themeSource ?: existingThemeSource,
+                    customAccent = bundle.settings.customAccent ?: existingCustomAccent,
+                    density = bundle.settings.density ?: existingDensity,
+                    libraryLayout = bundle.settings.libraryLayout ?: existingLibraryLayout,
                 )
                 val order = bundle.settings.sidebarOrder
                 uiPrefs.edit().apply {
