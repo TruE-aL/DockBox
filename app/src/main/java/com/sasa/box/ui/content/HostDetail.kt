@@ -47,6 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sasa.box.download.DownloadCoordinator
+import com.sasa.box.download.OfflineDownloadStore
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.Chapter
 import com.sasa.box.kernel.model.MediaDetail
@@ -80,6 +83,15 @@ fun ContentDetailDialog(
         )
     }
     var restoredInitial by remember(source.id, item.id, initialChapterId) { mutableStateOf(false) }
+    val offlineRevision by OfflineDownloadStore.revision.collectAsStateWithLifecycle()
+    var offlineBusyChapter by remember(source.id, item.id) { mutableStateOf<String?>(null) }
+    var offlineNotice by remember(source.id, item.id) { mutableStateOf<String?>(null) }
+    val downloadedChapters = remember(source.id, item.id, offlineRevision) {
+        OfflineDownloadStore.downloadedChapterIds(context, kernel, source, item.id)
+    }
+    val offlineSizeBytes = remember(source.id, item.id, offlineRevision) {
+        OfflineDownloadStore.itemSizeBytes(context, kernel, source, item.id)
+    }
 
     LaunchedEffect(chapters, initialChapterId) {
         if (!restoredInitial && !initialChapterId.isNullOrBlank() && chapters.isNotEmpty()) {
@@ -267,11 +279,29 @@ fun ContentDetailDialog(
                             }
 
                             item {
-                                Text(
-                                    text = "章节（${chapters.size}）",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "章节（${chapters.size}）",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "离线 ${downloadedChapters.size} 章 · ${OfflineDownloadStore.formatBytes(offlineSizeBytes)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                offlineNotice?.let { notice ->
+                                    Text(
+                                        text = notice,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
 
                             if (chapters.isEmpty()) {
@@ -324,6 +354,47 @@ fun ContentDetailDialog(
                                                         text = it,
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                            val cached = chapter.id in downloadedChapters
+                                            TextButton(
+                                                enabled = offlineBusyChapter == null,
+                                                onClick = {
+                                                    if (cached) {
+                                                        OfflineDownloadStore.deleteChapter(
+                                                            context, kernel, source, item.id, chapter.id,
+                                                        )
+                                                        offlineNotice = "已删除离线缓存：${chapter.title}"
+                                                    } else {
+                                                        offlineBusyChapter = chapter.id
+                                                        offlineNotice = "正在缓存：${chapter.title}…"
+                                                        scope.launch {
+                                                            val (ok, downloaderName) = DownloadCoordinator.download(
+                                                                context = context,
+                                                                kernel = kernel,
+                                                                item = shown,
+                                                                chapters = listOf(chapter),
+                                                            )
+                                                            offlineBusyChapter = null
+                                                            offlineNotice = if (ok) {
+                                                                "已缓存（$downloaderName）：${chapter.title}"
+                                                            } else {
+                                                                "缓存失败（$downloaderName）：${chapter.title}"
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                            ) {
+                                                if (offlineBusyChapter == chapter.id) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(14.dp),
+                                                        strokeWidth = 2.dp,
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = if (cached) "删缓存" else "缓存",
+                                                        style = MaterialTheme.typography.labelSmall,
                                                     )
                                                 }
                                             }

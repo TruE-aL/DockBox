@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.Capability
 import com.sasa.box.kernel.model.MediaItem
+import com.sasa.box.download.OfflineDownloadStore
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.library.HistoryRecord
 import com.sasa.box.library.LibraryItem
@@ -78,6 +80,10 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
     val context = LocalContext.current
     val sourceRevision by SourceRepository.revision.collectAsStateWithLifecycle()
     val libraryRevision by LibraryStore.revision.collectAsStateWithLifecycle()
+    val offlineRevision by OfflineDownloadStore.revision.collectAsStateWithLifecycle()
+    val offlineTotal = remember(offlineRevision, context) {
+        OfflineDownloadStore.totalSizeBytes(context)
+    }
     val sources = remember(kernel, revision, sourceRevision) { SourceRepository.allSources() }
     val searchable = remember(sources) { sources.filter { it.supports(Capability.SEARCH) } }
     val scope = rememberCoroutineScope()
@@ -103,7 +109,7 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
     }
 
     fun openRecord(record: LibraryItem, chapterId: String? = null) {
-        val source = kernel.source(record.sourceId) ?: return
+        val source = SourceRepository.sourceById(record.sourceId) ?: return
         detailTarget = Triple(
             source,
             MediaItem(
@@ -165,6 +171,24 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
                 count = sources.size,
                 countLabel = "个内容源",
             )
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "离线缓存占用：${OfflineDownloadStore.formatBytes(offlineTotal)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (offlineTotal > 0L) {
+                    TextButton(onClick = { OfflineDownloadStore.clearAll(context) }) {
+                        Text("清除全部缓存")
+                    }
+                }
+            }
         }
 
         item {

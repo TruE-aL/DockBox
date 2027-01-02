@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.sasa.box.download.OfflineAwareContentSource
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.plugin.HostPlugin
@@ -93,15 +94,29 @@ object SourceRepository {
     fun factoriesOf(hostId: String): List<SourceFactory> =
         (kernel?.plugin(hostId) as? HostPlugin)?.sourceFactories.orEmpty()
 
-    fun sourcesOf(type: ContentType): List<ContentSource> =
-        kernel?.sourcesOf(type).orEmpty()
+    fun sourcesOf(type: ContentType): List<ContentSource> {
+        val current = kernel ?: return emptyList()
+        val ctx = appContext
+        val raw = current.sourcesOf(type)
+        return if (ctx == null) raw else raw.map { OfflineAwareContentSource(it, ctx, current) }
+    }
 
     /** 所有已注册源（跨内容类型，聚合搜索用）。 */
     fun allSources(): List<ContentSource> {
         val current = kernel ?: return emptyList()
-        return ContentType.entries
+        val ctx = appContext
+        val raw = ContentType.entries
             .flatMap { type -> current.sourcesOf(type) }
             .distinctBy { it.id }
+        return if (ctx == null) raw else raw.map { OfflineAwareContentSource(it, ctx, current) }
+    }
+
+    /** 按 id 取已包装离线缓存的源（聚合页打开书架/历史条目时使用）。 */
+    fun sourceById(sourceId: String): ContentSource? {
+        val current = kernel ?: return null
+        val ctx = appContext
+        val raw = current.source(sourceId) ?: return null
+        return if (ctx == null) raw else OfflineAwareContentSource(raw, ctx, current)
     }
 
     /**
