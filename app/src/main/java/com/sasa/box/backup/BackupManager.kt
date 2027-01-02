@@ -157,99 +157,184 @@ object BackupManager {
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val bundle = parsed.bundle
-            LibraryStore.attach(context)
-            LibraryStore.importBackup(context, bundle.library, mode)
-
-            // 恢复源配置文件（密文原样）
-            val root = context.filesDir
-            if (mode == BackupImportMode.OVERWRITE) {
-                listOf("source-configs", "mihon-sources").forEach { dir ->
-                    val target = File(root, dir)
-                    if (target.exists()) {
-                        target.walkTopDown().forEach { runCatching { it.setWritable(true) } }
-                        target.deleteRecursively()
-                    }
+            parsed.files.keys.forEach { relPath ->
+                if (relPath.startsWith("/") || relPath.split('/').any { it == ".." }) {
+                    error("备份包含非法文件路径：$relPath")
                 }
-            }
-            parsed.files.forEach { (relPath, bytes) ->
                 if (!relPath.startsWith("source-configs/") && !relPath.startsWith("mihon-sources/")) {
                     error("备份包含非法文件路径：$relPath")
                 }
-                val target = File(root, relPath)
-                target.parentFile?.mkdirs()
-                target.writeBytes(bytes)
             }
+            LibraryStore.attach(context)
+            val root = context.filesDir
+            val stamp = System.currentTimeMillis()
+            val stagingRoot = File(root, ".restore-staging-$stamp")
+            val backupRoot = File(root, ".restore-backup-$stamp")
+            val sourceDirs = listOf("source-configs", "mihon-sources")
 
-            // 恢复源记录 / disabled 列表
+            // 快照现有配置，任一后续步骤失败时恢复，避免覆盖模式删除后中途失败丢数据
             val sourcePrefs = context.getSharedPreferences(PREFS_SOURCES, Context.MODE_PRIVATE)
             val existingRecords = sourcePrefs.getString("records", null)
             val existingDisabled = sourcePrefs.getString("disabled", null)
-            val recordsJson = when (mode) {
-                BackupImportMode.OVERWRITE -> bundle.sourceConfigs.recordsJson
-                BackupImportMode.MERGE -> mergeJsonArrays(existingRecords, bundle.sourceConfigs.recordsJson)
-            }
-            val disabledJson = when (mode) {
-                BackupImportMode.OVERWRITE -> bundle.sourceConfigs.disabledJson
-                BackupImportMode.MERGE -> mergeJsonSets(existingDisabled, bundle.sourceConfigs.disabledJson)
-            }
-            sourcePrefs.edit()
-                .apply {
-                    if (recordsJson != null) putString("records", recordsJson) else remove("records")
-                    if (disabledJson != null) putString("disabled", disabledJson) else remove("disabled")
-                }
-                .apply()
-            runCatching { SourceRepository.reloadFromPrefs() }
-
-            // 插件启停状态（仅恢复启停，不导出/安装插件包）
             val pluginState = context.getSharedPreferences(PREFS_PLUGIN_STATE, Context.MODE_PRIVATE)
-            val existingDisabledPlugins = pluginState.getStringSet(KEY_DISABLED_PLUGINS, emptySet()).orEmpty()
-            val disabledPlugins = when (mode) {
-                BackupImportMode.OVERWRITE -> bundle.plugins.disabledIds.toSet()
-                BackupImportMode.MERGE -> existingDisabledPlugins + bundle.plugins.disabledIds
-            }
-            pluginState.edit().putStringSet(KEY_DISABLED_PLUGINS, disabledPlugins.toSet()).apply()
-            runCatching { PluginBootstrap.applyImportedDisabledState(context) }
-
-            // 市场索引源 / UI 设置 / 明文白名单
-            MarketSettings.setIndexUrls(context, bundle.settings.marketIndexUrls)
-            UiSettings.applyBackup(
-                dynamicColor = bundle.settings.dynamicColor,
-                pureBlack = bundle.settings.pureBlack,
-                edgeOnlyPageSwipe = bundle.settings.edgeOnlyPageSwipe,
-            )
-            val uiPrefs = context.getSharedPreferences("dockbox_ui", Context.MODE_PRIVATE)
-            val order = bundle.settings.sidebarOrder
-            uiPrefs.edit().apply {
-                if (order.isNullOrBlank()) remove("sidebar_order") else putString("sidebar_order", order)
-            }.apply()
-            when (mode) {
-                BackupImportMode.OVERWRITE ->
-                    CleartextAllowlist.replaceAllowedHosts(bundle.settings.cleartextAllowedHosts)
-                BackupImportMode.MERGE ->
-                    CleartextAllowlist.addAllowedHosts(bundle.settings.cleartextAllowedHosts)
-            }
-
-            // TOFU 信任库
+            val existingDisabledPlugins = pluginState.getStringSet(KEY_DISABLED_PLUGINS, emptySet())
+                ?.toSet().orEmpty()
             val trustPrefs = context.getSharedPreferences(PREFS_TRUST, Context.MODE_PRIVATE)
-            val editor = trustPrefs.edit()
-            if (mode == BackupImportMode.OVERWRITE) editor.clear()
-            bundle.trust.forEach { (id, key) ->
-                editor.putString(KEY_TRUST_PREFIX + id, key)
-            }
-            editor.apply()
+            val existingTrust = trustPrefs.all.entries
+                .filter { it.key.startsWith(KEY_TRUST_PREFIX) }
+                .mapNotNull { (k, v) -> (v as? String)?.let { k.removePrefix(KEY_TRUST_PREFIX) to it } }
+                .toMap()
+            val existingMarketIndexes = MarketSettings.indexUrls(context)
+            val existingDynamicColor = UiSettings.dynamicColor
+            val existingPureBlack = UiSettings.pureBlack
+            val existingEdgeSwipe = UiSettings.edgeOnlyPageSwipe
+            val uiPrefs = context.getSharedPreferences("dockbox_ui", Context.MODE_PRIVATE)
+            val existingSidebarOrder = uiPrefs.getString("sidebar_order", null)
+            val existingCleartextHosts = CleartextAllowlist.allowedHosts()
 
-            val modeText = context.getString(
-                if (mode == BackupImportMode.OVERWRITE) R.string.backup_mode_overwrite else R.string.backup_mode_merge,
-            )
-            context.getString(
-                R.string.backup_result_apply,
-                modeText,
-                bundle.library.shelf.size,
-                bundle.library.history.size,
-                bundle.library.progress.size,
-                bundle.sourceConfigs.files.size,
-                bundle.plugins.disabledIds.size,
-            )
+            val backedUpDirs = mutableSetOf<String>()
+            val appliedNewDirs = mutableSetOf<String>()
+            try {
+                // 1. 先在临时目录完整合并/写入，确认所有文件可写后再替换现有目录
+                stagingRoot.mkdirs()
+                sourceDirs.forEach { dirName ->
+                    val existing = File(root, dirName)
+                    val staged = File(stagingRoot, dirName)
+                    if (mode == BackupImportMode.MERGE && existing.isDirectory) {
+                        if (!existing.copyRecursively(staged, overwrite = true)) {
+                            error("复制现有配置目录失败：$dirName")
+                        }
+                    } else {
+                        staged.mkdirs()
+                    }
+                }
+                parsed.files.forEach { (relPath, bytes) ->
+                    val target = File(stagingRoot, relPath)
+                    target.parentFile?.mkdirs()
+                    target.writeBytes(bytes)
+                }
+
+                // 2. 事务性替换目录：旧目录先改名备份，新目录就位失败则回滚
+                sourceDirs.forEach { dirName ->
+                    val target = File(root, dirName)
+                    if (target.exists()) {
+                        val backup = File(backupRoot, dirName)
+                        backup.parentFile?.mkdirs()
+                        if (!target.renameTo(backup)) error("无法备份现有目录 $dirName")
+                        backedUpDirs += dirName
+                    }
+                    val staged = File(stagingRoot, dirName)
+                    if (staged.exists()) {
+                        if (!staged.renameTo(target)) error("无法应用恢复目录 $dirName")
+                        appliedNewDirs += dirName
+                    }
+                }
+
+                // 3. 更新 prefs/settings/trust（全部为同步写入）
+                val recordsJson = when (mode) {
+                    BackupImportMode.OVERWRITE -> bundle.sourceConfigs.recordsJson
+                    BackupImportMode.MERGE -> mergeJsonArrays(existingRecords, bundle.sourceConfigs.recordsJson)
+                }
+                val disabledJson = when (mode) {
+                    BackupImportMode.OVERWRITE -> bundle.sourceConfigs.disabledJson
+                    BackupImportMode.MERGE -> mergeJsonSets(existingDisabled, bundle.sourceConfigs.disabledJson)
+                }
+                sourcePrefs.edit()
+                    .apply {
+                        if (recordsJson != null) putString("records", recordsJson) else remove("records")
+                        if (disabledJson != null) putString("disabled", disabledJson) else remove("disabled")
+                    }
+                    .commit()
+
+                val disabledPlugins = when (mode) {
+                    BackupImportMode.OVERWRITE -> bundle.plugins.disabledIds.toSet()
+                    BackupImportMode.MERGE -> existingDisabledPlugins + bundle.plugins.disabledIds
+                }
+                pluginState.edit().putStringSet(KEY_DISABLED_PLUGINS, disabledPlugins.toSet()).commit()
+
+                MarketSettings.setIndexUrls(context, bundle.settings.marketIndexUrls)
+                UiSettings.applyBackup(
+                    dynamicColor = bundle.settings.dynamicColor,
+                    pureBlack = bundle.settings.pureBlack,
+                    edgeOnlyPageSwipe = bundle.settings.edgeOnlyPageSwipe,
+                )
+                val order = bundle.settings.sidebarOrder
+                uiPrefs.edit().apply {
+                    if (order.isNullOrBlank()) remove("sidebar_order") else putString("sidebar_order", order)
+                }.commit()
+                when (mode) {
+                    BackupImportMode.OVERWRITE ->
+                        CleartextAllowlist.replaceAllowedHosts(bundle.settings.cleartextAllowedHosts)
+                    BackupImportMode.MERGE ->
+                        CleartextAllowlist.addAllowedHosts(bundle.settings.cleartextAllowedHosts)
+                }
+                val trustEditor = trustPrefs.edit()
+                if (mode == BackupImportMode.OVERWRITE) trustEditor.clear()
+                bundle.trust.forEach { (id, key) ->
+                    trustEditor.putString(KEY_TRUST_PREFIX + id, key)
+                }
+                trustEditor.commit()
+
+                // 4. 最后执行 SQLite 事务导入（自身失败会回滚，不留下半份数据）
+                LibraryStore.importBackup(context, bundle.library, mode)
+
+                // 5. 同步运行时状态并清理备份
+                runCatching { SourceRepository.reloadFromPrefs() }
+                runCatching { PluginBootstrap.applyImportedDisabledState(context) }
+                backupRoot.deleteRecursively()
+                stagingRoot.deleteRecursively()
+
+                val modeText = context.getString(
+                    if (mode == BackupImportMode.OVERWRITE) R.string.backup_mode_overwrite else R.string.backup_mode_merge,
+                )
+                context.getString(
+                    R.string.backup_result_apply,
+                    modeText,
+                    bundle.library.shelf.size,
+                    bundle.library.history.size,
+                    bundle.library.progress.size,
+                    bundle.sourceConfigs.files.size,
+                    bundle.plugins.disabledIds.size,
+                )
+            } catch (e: Throwable) {
+                // 回滚：目录、prefs、settings、trust 全部恢复为操作前快照
+                sourceDirs.forEach { dirName ->
+                    runCatching {
+                        val target = File(root, dirName)
+                        val backup = File(backupRoot, dirName)
+                        if (dirName in backedUpDirs && backup.exists()) {
+                            if (target.exists()) target.deleteRecursively()
+                            if (!backup.renameTo(target)) {
+                                error("回滚目录失败：$dirName")
+                            }
+                        } else if (dirName in appliedNewDirs && target.exists()) {
+                            target.deleteRecursively()
+                        }
+                    }.onFailure { runCatching { e.addSuppressed(it) } }
+                }
+                runCatching {
+                    sourcePrefs.edit().apply {
+                        if (existingRecords != null) putString("records", existingRecords) else remove("records")
+                        if (existingDisabled != null) putString("disabled", existingDisabled) else remove("disabled")
+                    }.commit()
+                    pluginState.edit().putStringSet(KEY_DISABLED_PLUGINS, existingDisabledPlugins).commit()
+                    trustPrefs.edit().clear().apply {
+                        existingTrust.forEach { (id, key) -> putString(KEY_TRUST_PREFIX + id, key) }
+                    }.commit()
+                    MarketSettings.setIndexUrls(context, existingMarketIndexes)
+                    UiSettings.applyBackup(existingDynamicColor, existingPureBlack, existingEdgeSwipe)
+                    uiPrefs.edit().apply {
+                        if (existingSidebarOrder.isNullOrBlank()) remove("sidebar_order")
+                        else putString("sidebar_order", existingSidebarOrder)
+                    }.commit()
+                    CleartextAllowlist.replaceAllowedHosts(existingCleartextHosts)
+                    runCatching { SourceRepository.reloadFromPrefs() }
+                    runCatching { PluginBootstrap.applyImportedDisabledState(context) }
+                }.onFailure { runCatching { e.addSuppressed(it) } }
+                stagingRoot.deleteRecursively()
+                backupRoot.deleteRecursively()
+                throw e
+            }
         }
     }
 

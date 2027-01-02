@@ -57,6 +57,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sasa.box.R
+import com.sasa.box.diagnostics.DiagnosticLevel
+import com.sasa.box.diagnostics.Diagnostics
+import com.sasa.box.diagnostics.ErrorReport
+import com.sasa.box.diagnostics.ErrorReports
+import com.sasa.box.diagnostics.ExceptionFormatter
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.security.PluginSignature
 import com.sasa.box.market.MarketCatalog
@@ -98,6 +103,8 @@ internal fun MarketPanel(
     var progressText by remember { mutableStateOf("") }
     var preparedBatch by remember { mutableStateOf<List<PluginBootstrap.PreparedPackage>?>(null) }
     var installing by remember { mutableStateOf(false) }
+    var lastFailure by remember { mutableStateOf<ErrorReport?>(null) }
+    var showFailureDialog by remember { mutableStateOf(false) }
 
     fun refresh(forceRefresh: Boolean) {
         if (loading) return
@@ -105,9 +112,16 @@ internal fun MarketPanel(
         scope.launch {
             val result = runCatching { MarketRepository.load(context, forceRefresh) }
                 .getOrElse { error ->
+                    Diagnostics.log(
+                        DiagnosticLevel.ERROR,
+                        "market",
+                        "load",
+                        "加载市场索引失败：${ExceptionFormatter.summary(error)}",
+                        error,
+                    )
                     MarketLoadResult(
                         plugins = emptyList(),
-                        sourceErrors = listOf(error.message ?: error.javaClass.simpleName),
+                        sourceErrors = listOf(ExceptionFormatter.summary(error)),
                     )
                 }
             loadResult = result
@@ -149,7 +163,15 @@ internal fun MarketPanel(
             deviceAbis = deviceAbis,
         )
         if (resolution.errors.isNotEmpty()) {
-            Toast.makeText(context, resolution.errors.joinToString("；"), Toast.LENGTH_LONG).show()
+            val failure = ErrorReports.fromMessage(
+                summary = resolution.errors.joinToString("；"),
+                operation = "plugin.market.resolve",
+                pluginId = plugin.id,
+                pluginVersion = plugin.version,
+                failedItems = resolution.errors,
+            )
+            lastFailure = failure
+            showFailureDialog = true
             return
         }
         if (resolution.items.isEmpty()) {
@@ -157,10 +179,12 @@ internal fun MarketPanel(
             return
         }
         preparing = true
+        lastFailure = null
+        showFailureDialog = false
         progressText = context.getString(R.string.market_prepare_progress, resolution.items.size)
         scope.launch {
             val prepared = mutableListOf<PluginBootstrap.PreparedPackage>()
-            var failure: String? = null
+            var failure: ErrorReport? = null
             for ((index, item) in resolution.items.withIndex()) {
                 val title = item.displayTitle(language)
                 progressText = "下载 ${index + 1}/${resolution.items.size}：$title"
@@ -174,7 +198,13 @@ internal fun MarketPanel(
                 }
                 val file = fileResult.getOrNull()
                 if (file == null) {
-                    failure = fileResult.exceptionOrNull()?.message ?: "下载失败"
+                    failure = ErrorReports.fromThrowable(
+                        error = fileResult.exceptionOrNull() ?: IllegalStateException("下载失败"),
+                        operation = "plugin.market.download",
+                        pluginId = item.id,
+                        pluginVersion = item.version,
+                        category = "market",
+                    )
                     break
                 }
                 progressText = "校验并准备：$title"
@@ -186,23 +216,38 @@ internal fun MarketPanel(
                 )
                 val prep = prepResult.getOrNull()
                 if (prep == null) {
-                    failure = prepResult.exceptionOrNull()?.message ?: "准备安装包失败"
+                    failure = ErrorReports.fromThrowable(
+                        error = prepResult.exceptionOrNull() ?: IllegalStateException("准备安装包失败"),
+                        operation = "plugin.market.prepare",
+                        pluginId = item.id,
+                        pluginVersion = item.version,
+                        category = "market",
+                    )
                     break
                 }
                 if (prep.manifest.id != item.id || prep.manifest.version != item.version) {
-                    failure = "市场索引与安装包不一致：期望 ${item.id} v${item.version}，" +
+                    val mismatch = "市场索引与安装包不一致：期望 ${item.id} v${item.version}，" +
                         "实际 ${prep.manifest.id} v${prep.manifest.version}"
+                    failure = ErrorReports.fromMessage(
+                        summary = mismatch,
+                        operation = "plugin.market.verify",
+                        pluginId = item.id,
+                        pluginVersion = item.version,
+                        failedItems = listOf(mismatch),
+                    )
                     prep.cleanup()
                     break
                 }
                 prepared += prep
             }
             preparing = false
-            if (failure != null) {
-                prepared.forEach { runCatching { it.cleanup() } }
-                Toast.makeText(context, failure, Toast.LENGTH_LONG).show()
-            } else {
+            val report = failure
+            if (report == null) {
                 preparedBatch = prepared
+            } else {
+                prepared.forEach { runCatching { it.cleanup() } }
+                lastFailure = report
+                showFailureDialog = true
             }
         }
     }
@@ -297,6 +342,18 @@ internal fun MarketPanel(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         val result = loadResult
+                        lastFailure?.let { failure ->
+                            item {
+                                ErrorReportCard(
+                                    report = failure,
+                                    onView = { showFailureDialog = true },
+                                    onClear = {
+                                        lastFailure = null
+                                        showFailureDialog = false
+                                    },
+                                )
+                            }
+                        }
                         if (result != null && result.sourceErrors.isNotEmpty()) {
                             item { MarketMessageCard(result.sourceErrors.joinToString("\n"), isError = result.hasError) }
                         }
@@ -363,20 +420,44 @@ internal fun MarketPanel(
                 if (installing) return@BatchInstallDialog
                 installing = true
                 scope.launch {
+                    val preparedNames = packages.associate { it.manifest.id to it.manifest.name }
                     val outcome = runCatching {
                         PluginBootstrap.importPreparedPackages(context, packages, allowKeyChange)
                     }.getOrElse { error ->
+                        val report = ErrorReports.fromThrowable(error, "plugin.batch-import")
                         PluginBootstrap.BatchImportOutcome(
                             success = false,
-                            message = error.message ?: error.javaClass.simpleName,
+                            message = report.summary,
+                            results = listOf(
+                                PluginBootstrap.ImportOutcome(
+                                    success = false,
+                                    message = report.summary,
+                                    technicalDetail = report.technicalDetail,
+                                    reportId = report.reportId,
+                                ),
+                            ),
+                            reportId = report.reportId,
+                            technicalDetail = report.technicalDetail,
                         )
                     }
                     packages.forEach { runCatching { it.cleanup() } }
                     installing = false
                     preparedBatch = null
-                    Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
+                    if (outcome.success) {
+                        Toast.makeText(context, outcome.message, Toast.LENGTH_SHORT).show()
+                    } else {
+                        lastFailure = ErrorReports.fromImportOutcome(outcome, preparedNames)
+                        showFailureDialog = true
+                    }
                 }
             },
+        )
+    }
+
+    lastFailure?.takeIf { showFailureDialog }?.let { failure ->
+        ErrorDetailDialog(
+            report = failure,
+            onDismiss = { showFailureDialog = false },
         )
     }
 

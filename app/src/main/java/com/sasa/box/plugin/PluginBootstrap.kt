@@ -14,6 +14,9 @@ import com.sasa.box.kernel.plugin.SasaPlugin
 import com.sasa.box.kernel.runtime.RuntimeService
 import com.sasa.box.kernel.security.PluginSignature
 import com.sasa.box.kernel.source.SourceFactory
+import com.sasa.box.diagnostics.DiagnosticLevel
+import com.sasa.box.diagnostics.Diagnostics
+import com.sasa.box.diagnostics.ExceptionFormatter
 import com.sasa.box.plugin.zero.VideoHostPlugin
 import com.sasa.box.runtime.python.RemotePythonRuntime
 import com.sasa.box.ui.content.SourceRepository
@@ -96,6 +99,15 @@ class AndroidPluginContext(
 
     override fun log(pluginId: String, message: String) {
         Log.i("DockBox/Plugin", "[$pluginId] $message")
+        val failed = message.contains("失败") || message.contains("异常") ||
+            message.contains("error", ignoreCase = true)
+        Diagnostics.log(
+            if (failed) DiagnosticLevel.WARN else DiagnosticLevel.INFO,
+            "plugin",
+            "lifecycle",
+            message,
+            pluginId = pluginId,
+        )
     }
 
     override fun http(): PluginHttp = http
@@ -262,6 +274,16 @@ internal object BuiltinPluginExtractor {
 }
 
 /**
+ * 插件安装/准备失败时携带报告 id 与技术详情，UI 无需从字符串反推错误。
+ */
+class PluginOperationException(
+    override val message: String,
+    val reportId: String,
+    val technicalDetail: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)
+
+/**
  * 插件系统启动器。在 Application.onCreate 里调用一次。
  *
  * 初始化、外部导入和插件装载共用同一把锁，避免后台启动线程与 UI 同时改内核。
@@ -282,6 +304,8 @@ object PluginBootstrap {
         val success: Boolean,
         val message: String,
         val pluginId: String? = null,
+        val technicalDetail: String? = null,
+        val reportId: String? = null,
     )
 
     /** 已解析清单、等待用户确认的插件包（缓存中的临时文件）。 */
@@ -382,6 +406,13 @@ object PluginBootstrap {
             val ctx = AndroidPluginContext(appContext)
             val realKernel = SasaKernel(ctx, appContext.classLoader)
             ctx.attach(realKernel)
+            Diagnostics.updateKernelVersion(realKernel.kernelVersion)
+            Diagnostics.log(
+                DiagnosticLevel.INFO,
+                "kernel",
+                "bootstrap",
+                "内核启动，版本 ${realKernel.kernelVersion}",
+            )
             val warnings = mutableListOf<String>()
 
             // 外部运行时服务客户端：连接独立侧载的 Python 运行时 APK。
@@ -396,6 +427,12 @@ object PluginBootstrap {
             realKernel.installAll(builtin).failures.forEach {
                 warnings += "内置插件 ${it.pluginId}：${it.reason}"
                 Log.e("DockBox/Plugin", "内置插件 ${it.pluginId} 安装失败：${it.reason}")
+                Diagnostics.error(
+                    "plugin",
+                    "install-builtin",
+                    "内置插件 ${it.pluginId} 安装失败：${it.reason}",
+                    pluginId = it.pluginId,
+                )
             }
 
             // 装载外部 DEX 插件
@@ -420,7 +457,17 @@ object PluginBootstrap {
                 val scanned = dexLoader.scan()
                 Log.i("DockBox/DexLoader", "扫描到 ${scanned.size} 个外部插件")
 
-                val (ok, fail) = dexLoader.loadAll(scanned)
+                val (ok, fail) = dexLoader.loadAll(scanned) { plugin, error ->
+                    Diagnostics.error(
+                        "plugin",
+                        "load",
+                        "插件 ${plugin.manifest.id} 装载失败：${ExceptionFormatter.summary(error)}",
+                        error,
+                        pluginId = plugin.manifest.id,
+                        pluginVersion = plugin.manifest.version,
+                    )
+                    Log.e("DockBox/DexLoader", "装载失败 ${plugin.manifest.id}", error)
+                }
                 fail.forEach { (id, msg) ->
                     warnings += "插件 $id 装载失败：$msg"
                     Log.w("DockBox/DexLoader", "装载失败 $id：$msg")
@@ -431,12 +478,24 @@ object PluginBootstrap {
                     val report = realKernel.installAll(plugins)
                     report.failures.forEach {
                         warnings += "插件 ${it.pluginId} 安装失败：${it.reason}"
+                        Diagnostics.error(
+                            "plugin",
+                            "install",
+                            "外部插件 ${it.pluginId} 安装失败：${it.reason}",
+                            pluginId = it.pluginId,
+                        )
                     }
                     Log.i("DockBox/DexLoader", "外部插件已安装：${report.installed}")
                 }
-            }.onFailure {
-                warnings += "外部插件装载流程异常：${it.message ?: it.javaClass.simpleName}"
-                Log.e("DockBox/DexLoader", "外部插件装载流程异常", it)
+            }.onFailure { error ->
+                warnings += "外部插件装载流程异常：${ExceptionFormatter.summary(error)}"
+                Log.e("DockBox/DexLoader", "外部插件装载流程异常", error)
+                Diagnostics.error(
+                    "plugin",
+                    "scan-load",
+                    "外部插件装载流程异常：${ExceptionFormatter.summary(error)}",
+                    error,
+                )
             }
 
             // 恢复上次保存的插件启停状态（停用插件仍需安装以保留数据/升级路径）
@@ -450,7 +509,9 @@ object PluginBootstrap {
             Log.i("DockBox/Plugin", "内核已启动，插件=${realKernel.installed().map { it.id }}")
             realKernel
         } catch (e: Throwable) {
-            val message = e.message ?: e.javaClass.simpleName
+            val message = ExceptionFormatter.summary(e)
+            Diagnostics.error("kernel", "bootstrap", "内核初始化失败：$message", e)
+            Log.e("DockBox/Plugin", "内核初始化失败", e)
             mutableState.value = State.Failed(message)
             throw e
         }
@@ -462,7 +523,7 @@ object PluginBootstrap {
      */
     suspend fun preparePackage(context: Context, uri: Uri): Result<PreparedPackage> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            val result = runCatching {
                 val ready = mutableState.value as? State.Ready
                     ?: error("内核尚未就绪，请稍后再试")
                 val displayName = queryDisplayName(context, uri) ?: uri.lastPathSegment
@@ -504,6 +565,10 @@ object PluginBootstrap {
                     throw e
                 }
             }
+            result.fold(
+                onSuccess = { Result.success(it) },
+                onFailure = { Result.failure<PreparedPackage>(wrapOperationFailure("plugin.prepare", it)) },
+            )
         }
 
     private fun buildPrepared(
@@ -547,7 +612,7 @@ object PluginBootstrap {
         displayName: String,
         expectedSha256: String,
     ): Result<PreparedPackage> = withContext(Dispatchers.IO) {
-        runCatching {
+        val result = runCatching {
             if (!packageFile.isFile) error("安装包不存在")
             if (packageFile.length() > PluginInstaller.MAX_PACKAGE_BYTES) {
                 error("安装包超过大小上限（${PluginInstaller.MAX_PACKAGE_BYTES / 1024 / 1024}MB）")
@@ -561,16 +626,25 @@ object PluginBootstrap {
                 error("安装包校验失败：SHA-256 不匹配（实际 $actual）")
             }
             buildPrepared(context, packageFile, displayName, normalized)
-        }.onFailure { error ->
-            runCatching { packageFile.delete() }
-            Log.w("DockBox/Market", "准备市场安装包失败：${error.message}")
         }
+        result.onFailure { error ->
+            runCatching { packageFile.delete() }
+            Log.w("DockBox/Market", "准备市场安装包失败：${ExceptionFormatter.summary(error)}")
+        }
+        result.fold(
+            onSuccess = { Result.success(it) },
+            onFailure = { Result.failure<PreparedPackage>(wrapOperationFailure("plugin.market.prepare", it)) },
+        )
     }
 
     data class BatchImportOutcome(
         val success: Boolean,
         val message: String,
         val results: List<ImportOutcome> = emptyList(),
+        val failedPluginId: String? = null,
+        val remainingPluginIds: List<String> = emptyList(),
+        val reportId: String? = null,
+        val technicalDetail: String? = null,
     )
 
     /**
@@ -583,7 +657,13 @@ object PluginBootstrap {
         allowKeyChange: Boolean = false,
     ): BatchImportOutcome = withContext(Dispatchers.IO) {
         if (packages.isEmpty()) {
-            return@withContext BatchImportOutcome(false, "没有待安装插件")
+            val rejected = reject("plugin.batch-import", "没有待安装插件")
+            return@withContext BatchImportOutcome(
+                success = false,
+                message = rejected.message,
+                reportId = rejected.reportId,
+                technicalDetail = rejected.technicalDetail,
+            )
         }
         val results = mutableListOf<ImportOutcome>()
         packages.forEachIndexed { index, pkg ->
@@ -597,10 +677,27 @@ object PluginBootstrap {
             results += outcome
             if (!outcome.success) {
                 packages.drop(index + 1).forEach { runCatching { it.cleanup() } }
+                val remaining = packages.drop(index + 1).map { it.manifest.id }
+                val successCount = results.count { it.success }
+                val summary = "批量安装中断：${pkg.manifest.name} 失败（${outcome.message}）；" +
+                    "已成功 $successCount 项，未执行 ${remaining.size} 项"
+                val reportId = outcome.reportId ?: Diagnostics.newReportId("batch")
+                Diagnostics.error(
+                    "plugin",
+                    "batch-import",
+                    summary,
+                    pluginId = pkg.manifest.id,
+                    pluginVersion = pkg.manifest.version,
+                    reportId = reportId,
+                )
                 return@withContext BatchImportOutcome(
                     success = false,
-                    message = "批量安装中断：${pkg.manifest.name} 失败（${outcome.message}）",
+                    message = summary,
                     results = results,
+                    failedPluginId = pkg.manifest.id,
+                    remainingPluginIds = remaining,
+                    reportId = reportId,
+                    technicalDetail = outcome.technicalDetail,
                 )
             }
         }
@@ -651,12 +748,17 @@ object PluginBootstrap {
         var rollbackHostId: String? = null
         val outcome = synchronized(operationLock) {
             val ready = mutableState.value as? State.Ready
-                ?: return@synchronized ImportOutcome(false, "内核尚未就绪，请稍后再试")
+                ?: return@synchronized reject("plugin.import", "内核尚未就绪，请稍后再试")
             val dexLoader = installedLoader
-                ?: return@synchronized ImportOutcome(false, "DEX 加载器尚未就绪")
+                ?: return@synchronized reject("plugin.import", "DEX 加载器尚未就绪")
             val packageFile = prepared.packageFile
             if (!packageFile.isFile) {
-                return@synchronized ImportOutcome(false, "临时安装包已失效，请重新选择文件")
+                return@synchronized reject(
+                    "plugin.import",
+                    "临时安装包已失效，请重新选择文件",
+                    pluginId = prepared.manifest.id,
+                    pluginVersion = prepared.manifest.version,
+                )
             }
             verifySha256(
                 prepared = prepared,
@@ -664,15 +766,22 @@ object PluginBootstrap {
                 requireSha256 = requireSha256 || prepared.expectedSha256 != null,
             )?.let { error ->
                 runCatching { prepared.cleanup() }
-                return@synchronized ImportOutcome(false, error)
+                return@synchronized reject(
+                    "plugin.import",
+                    error,
+                    pluginId = prepared.manifest.id,
+                    pluginVersion = prepared.manifest.version,
+                )
             }
             // TOFU：同 pubkeyId 换公钥必须显式二次确认
             if (prepared.signature is PluginSignature.VerifyResult.Verified) {
                 val trust = PluginTrustStore.check(context, prepared.signature)
                 if (trust is PluginTrustDecision.KeyChanged && !allowKeyChange) {
-                    return@synchronized ImportOutcome(
-                        false,
+                    return@synchronized reject(
+                        "plugin.import",
                         "签名公钥已更换（${trust.pubkeyId}），需要二次确认后才能安装",
+                        pluginId = prepared.manifest.id,
+                        pluginVersion = prepared.manifest.version,
                     )
                 }
             }
@@ -684,18 +793,30 @@ object PluginBootstrap {
             if (existing != null) {
                 if (existing.engine != "dex") {
                     runCatching { prepared.cleanup() }
-                    return@synchronized ImportOutcome(false, "内置插件不能通过导入升级")
+                    return@synchronized reject(
+                        "plugin.import",
+                        "内置插件不能通过导入升级",
+                        pluginId = pluginId,
+                        pluginVersion = newManifest.version,
+                    )
                 }
                 if (SasaKernel.compareVersion(newManifest.version, existing.version) < 0) {
                     runCatching { prepared.cleanup() }
-                    return@synchronized ImportOutcome(
-                        false,
+                    return@synchronized reject(
+                        "plugin.import",
                         "不允许降级：已安装 ${existing.version}，所选包为 ${newManifest.version}",
+                        pluginId = pluginId,
+                        pluginVersion = newManifest.version,
                     )
                 }
                 if (existing.kind != newManifest.kind) {
                     runCatching { prepared.cleanup() }
-                    return@synchronized ImportOutcome(false, "插件类型变化（${existing.kind} → ${newManifest.kind}），请先卸载旧版本")
+                    return@synchronized reject(
+                        "plugin.import",
+                        "插件类型变化（${existing.kind} → ${newManifest.kind}），请先卸载旧版本",
+                        pluginId = pluginId,
+                        pluginVersion = newManifest.version,
+                    )
                 }
             }
 
@@ -751,15 +872,28 @@ object PluginBootstrap {
                 Log.i("DockBox/Import", message)
                 ImportOutcome(true, message, installedResult.pluginId)
             } catch (e: Throwable) {
-                var message = e.message ?: e.javaClass.simpleName
+                var message = ExceptionFormatter.summary(e)
+                val rollbackErrors = mutableListOf<Throwable>()
                 if (oldUninstalled || existing == null) {
                     // 清理可能半装的新版本
-                    runCatching { ready.kernel.uninstall(pluginId) }
-                    runCatching { dexLoader.unload(pluginId) }
-                    runCatching { installer.uninstall(pluginId) }
+                    listOf<() -> Unit>(
+                        { ready.kernel.uninstall(pluginId) },
+                        { dexLoader.unload(pluginId) },
+                        { installer.uninstall(pluginId) },
+                    ).forEach { cleanup ->
+                        runCatching { cleanup() }.onFailure { cleanupError ->
+                            rollbackErrors += cleanupError
+                            runCatching { e.addSuppressed(cleanupError) }
+                        }
+                    }
                 }
                 if (existing != null && oldUninstalled && backup != null) {
-                    val restored = installer.restoreBackup(pluginId, backup)
+                    val restored = runCatching { installer.restoreBackup(pluginId, backup) }
+                        .getOrElse { restoreError ->
+                            rollbackErrors += restoreError
+                            runCatching { e.addSuppressed(restoreError) }
+                            false
+                        }
                     if (restored) {
                         backupKept = false
                         runCatching {
@@ -771,8 +905,10 @@ object PluginBootstrap {
                             if (!report.isSuccess) {
                                 error(report.failures.firstOrNull()?.reason ?: "旧版重新安装失败")
                             }
-                        }.onFailure {
-                            message += "；旧版恢复失败：${it.message}"
+                        }.onFailure { restoreError ->
+                            rollbackErrors += restoreError
+                            runCatching { e.addSuppressed(restoreError) }
+                            message += "；旧版恢复失败：${ExceptionFormatter.summary(restoreError)}"
                         }
                         startupWarnings = runCatching {
                             retryPendingPlugins(ready.kernel, dexLoader, startupWarnings)
@@ -786,8 +922,45 @@ object PluginBootstrap {
                         message += "；旧版备份保留在 ${backup.name}"
                     }
                 }
-                Log.w("DockBox/Import", "导入/升级 $pluginId 失败：$message")
-                ImportOutcome(false, message)
+                val reportId = Diagnostics.newReportId("import")
+                val detail = buildTechnicalDetail(
+                    summary = message,
+                    operation = "plugin.import",
+                    pluginId = pluginId,
+                    pluginVersion = newManifest.version,
+                    throwable = e,
+                    reportId = reportId,
+                ) + rollbackErrors.joinToString("") { rollback ->
+                    "\n回滚/清理异常 ${rollback.javaClass.name}: ${rollback.message}\n" +
+                        (ExceptionFormatter.formatThrowable(rollback) ?: "")
+                }
+                Diagnostics.error(
+                    "plugin",
+                    "import",
+                    "导入/升级 $pluginId 失败：$message",
+                    e,
+                    pluginId = pluginId,
+                    pluginVersion = newManifest.version,
+                    reportId = reportId,
+                )
+                rollbackErrors.forEach { rollback ->
+                    Diagnostics.error(
+                        "plugin",
+                        "import-rollback",
+                        "导入/升级 $pluginId 的回滚/清理失败：${ExceptionFormatter.summary(rollback)}",
+                        rollback,
+                        pluginId = pluginId,
+                        pluginVersion = newManifest.version,
+                    )
+                }
+                Log.e("DockBox/Import", "导入/升级 $pluginId 失败：$message", e)
+                ImportOutcome(
+                    success = false,
+                    message = message,
+                    pluginId = pluginId,
+                    technicalDetail = detail,
+                    reportId = reportId,
+                )
             } finally {
                 runCatching { prepared.cleanup() }
                 if (backupKept) {
@@ -815,10 +988,93 @@ object PluginBootstrap {
         expectedSha256: String? = null,
         requireSha256: Boolean = false,
     ): ImportOutcome {
-        val prepared = preparePackage(context, uri).getOrElse {
-            return ImportOutcome(false, it.message ?: it.javaClass.simpleName)
+        val prepared = preparePackage(context, uri).getOrElse { error ->
+            val op = error as? PluginOperationException
+            return if (op != null) {
+                ImportOutcome(
+                    success = false,
+                    message = op.message,
+                    technicalDetail = op.technicalDetail,
+                    reportId = op.reportId,
+                )
+            } else {
+                reject("plugin.import", error)
+            }
         }
         return importPreparedPackage(context, prepared, expectedSha256, requireSha256)
+    }
+
+    // ────────────────────────────────────────────────
+    // 统一错误报告辅助
+    // ────────────────────────────────────────────────
+
+    private fun buildTechnicalDetail(
+        summary: String,
+        operation: String,
+        pluginId: String?,
+        pluginVersion: String?,
+        throwable: Throwable?,
+        reportId: String,
+    ): String {
+        val env = Diagnostics.environmentSnapshot()
+        return buildString {
+            appendLine("操作: $operation")
+            appendLine("摘要: $summary")
+            appendLine("报告 ID: $reportId")
+            if (!pluginId.isNullOrBlank()) {
+                appendLine("插件: $pluginId${pluginVersion?.let { " v$it" }.orEmpty()}")
+            }
+            appendLine(
+                "环境: app ${env.appVersion} (${env.appVersionCode}), " +
+                    "Android API ${env.androidApi}, ABI ${env.abis}, kernel ${env.kernelVersion}",
+            )
+            if (throwable != null) {
+                appendLine("异常链: ${ExceptionFormatter.chain(throwable)}")
+                appendLine("堆栈:")
+                appendLine(ExceptionFormatter.formatThrowable(throwable) ?: "")
+            }
+        }.trimEnd()
+    }
+
+    private fun reject(
+        operation: String,
+        summary: String,
+        pluginId: String? = null,
+        pluginVersion: String? = null,
+        throwable: Throwable? = null,
+        category: String = "plugin",
+    ): ImportOutcome {
+        val reportId = Diagnostics.newReportId("err")
+        val detail = buildTechnicalDetail(summary, operation, pluginId, pluginVersion, throwable, reportId)
+        if (throwable != null) {
+            Diagnostics.error(category, operation, summary, throwable, pluginId, pluginVersion, reportId)
+        } else {
+            Diagnostics.log(
+                DiagnosticLevel.ERROR, category, operation, summary,
+                pluginId = pluginId, pluginVersion = pluginVersion, reportId = reportId,
+            )
+        }
+        return ImportOutcome(
+            success = false,
+            message = summary,
+            pluginId = pluginId,
+            technicalDetail = detail,
+            reportId = reportId,
+        )
+    }
+
+    private fun wrapOperationFailure(
+        operation: String,
+        error: Throwable,
+        pluginId: String? = null,
+        pluginVersion: String? = null,
+    ): PluginOperationException {
+        if (error is PluginOperationException) return error
+        val summary = ExceptionFormatter.summary(error)
+        val reportId = Diagnostics.newReportId("err")
+        val detail = buildTechnicalDetail(summary, operation, pluginId, pluginVersion, error, reportId)
+        Diagnostics.error("plugin", operation, summary, error, pluginId, pluginVersion, reportId)
+        return PluginOperationException(summary, reportId, detail, error)
     }
 
     /**
@@ -832,17 +1088,27 @@ object PluginBootstrap {
         withContext(Dispatchers.IO) {
             synchronized(operationLock) {
                 val ready = mutableState.value as? State.Ready
-                    ?: return@synchronized ImportOutcome(false, "内核尚未就绪，请稍后再试")
+                    ?: return@synchronized reject("plugin.uninstall", "内核尚未就绪，请稍后再试")
                 val manifest = ready.kernel.manifest(pluginId)
-                    ?: return@synchronized ImportOutcome(false, "插件 $pluginId 未安装")
+                    ?: return@synchronized reject("plugin.uninstall", "插件 $pluginId 未安装")
                 if (manifest.engine != "dex") {
-                    return@synchronized ImportOutcome(false, "内置插件不能从控制台卸载")
+                    return@synchronized reject(
+                        "plugin.uninstall",
+                        "内置插件不能从控制台卸载",
+                        pluginId = pluginId,
+                        pluginVersion = manifest.version,
+                    )
                 }
 
                 val subtree = ready.kernel.subtreeOf(pluginId)
                 val removed = ready.kernel.uninstall(pluginId)
                 if (!removed) {
-                    return@synchronized ImportOutcome(false, "内核拒绝卸载 $pluginId")
+                    return@synchronized reject(
+                        "plugin.uninstall",
+                        "内核拒绝卸载 $pluginId",
+                        pluginId = pluginId,
+                        pluginVersion = manifest.version,
+                    )
                 }
                 subtree.forEach { id ->
                     installedLoader?.unload(id)
@@ -888,11 +1154,16 @@ object PluginBootstrap {
     ): ImportOutcome = withContext(Dispatchers.IO) {
         synchronized(operationLock) {
             val ready = mutableState.value as? State.Ready
-                ?: return@synchronized ImportOutcome(false, "内核尚未就绪，请稍后再试")
+                ?: return@synchronized reject("plugin.set-enabled", "内核尚未就绪，请稍后再试")
             val manifest = ready.kernel.manifest(pluginId)
-                ?: return@synchronized ImportOutcome(false, "插件 $pluginId 未安装")
+                ?: return@synchronized reject("plugin.set-enabled", "插件 $pluginId 未安装")
             if (!ready.kernel.setEnabled(pluginId, enabled)) {
-                return@synchronized ImportOutcome(false, "无法切换 ${manifest.name} 的启用状态")
+                return@synchronized reject(
+                    "plugin.set-enabled",
+                    "无法切换 ${manifest.name} 的启用状态",
+                    pluginId = pluginId,
+                    pluginVersion = manifest.version,
+                )
             }
             setPluginDisabledFlag(context, pluginId, !enabled)
             revision += 1
@@ -937,6 +1208,12 @@ object PluginBootstrap {
             val updated = "插件 ${failure.pluginId} 安装失败：${failure.reason}"
             val idx = warnings.indexOfFirst { it.startsWith("插件 ${failure.pluginId} ") }
             if (idx >= 0) warnings[idx] = updated else warnings += updated
+            Diagnostics.error(
+                "plugin",
+                "retry-install",
+                updated,
+                pluginId = failure.pluginId,
+            )
         }
         return warnings
     }

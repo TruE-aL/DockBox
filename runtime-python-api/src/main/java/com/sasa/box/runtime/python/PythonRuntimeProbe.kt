@@ -15,7 +15,11 @@ object PythonRuntimeProbe {
 
     const val PACKAGE = "com.sasa.box.runtime.python"
     const val SERVICE_CLASS = "com.sasa.box.runtime.python.PythonRuntimeHostService"
-    const val MIN_VERSION_CODE = 1L
+    /**
+     * 与主 App 的单调 versionCode 策略同步：
+     * 当前热修复基线 v0.2.1 → versionCode 20100（> v0.2.0 的旧值 1）。
+     */
+    const val MIN_VERSION_CODE = 20100L
 
     data class Status(
         val installed: Boolean,

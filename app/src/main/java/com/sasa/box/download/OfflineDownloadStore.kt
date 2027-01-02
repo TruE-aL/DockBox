@@ -2,6 +2,8 @@ package com.sasa.box.download
 
 import android.content.Context
 import com.google.gson.Gson
+import com.sasa.box.diagnostics.Diagnostics
+import com.sasa.box.diagnostics.ExceptionFormatter
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.extension.StandardExtensions
 import com.sasa.box.kernel.model.Chapter
@@ -237,6 +239,12 @@ object OfflineDownloadStore {
             true
         } catch (e: Throwable) {
             runCatching { temp.deleteRecursively() }
+            Diagnostics.error(
+                "download",
+                "cache",
+                "离线缓存章节失败：${ExceptionFormatter.summary(e)}",
+                e,
+            )
             false
         }
     }
@@ -396,7 +404,17 @@ object DownloadCoordinator {
             StandardExtensions.Downloader::class.java,
         ).firstOrNull()
         val downloader = pluginDownloader ?: DefaultDownloader(context, kernel)
-        val ok = runCatching { downloader.download(item, chapters) }.getOrDefault(false)
+        val ok = runCatching { downloader.download(item, chapters) }
+            .onFailure { error ->
+                Diagnostics.error(
+                    "download",
+                    "task",
+                    "下载任务失败：${item.title}：${ExceptionFormatter.summary(error)}",
+                    error,
+                    pluginId = hostId,
+                )
+            }
+            .getOrDefault(false)
         return ok to downloader.displayName
     }
 

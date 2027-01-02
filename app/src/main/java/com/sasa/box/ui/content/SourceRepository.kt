@@ -5,6 +5,8 @@ import android.net.Uri
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.sasa.box.download.OfflineAwareContentSource
+import com.sasa.box.diagnostics.Diagnostics
+import com.sasa.box.diagnostics.ExceptionFormatter
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.plugin.HostPlugin
@@ -146,8 +148,15 @@ object SourceRepository {
                 }
             }
 
-            val created = runCatching { factory.createAll(raw) }.getOrElse {
-                return@withContext Outcome(false, "导入失败：${it.message ?: it.javaClass.simpleName}")
+            val created = runCatching { factory.createAll(raw) }.getOrElse { error ->
+                Diagnostics.error(
+                    "source",
+                    "import",
+                    "源工厂 $engine 解析失败：${ExceptionFormatter.summary(error)}",
+                    error,
+                    pluginId = hostId,
+                )
+                return@withContext Outcome(false, "导入失败：${ExceptionFormatter.summary(error)}")
             }
             if (created.isEmpty()) return@withContext Outcome(false, "没有解析到有效的内容源")
 
@@ -321,7 +330,14 @@ object SourceRepository {
                 lastError = result.exceptionOrNull()
             }
         }
-        Result.failure(lastError ?: IllegalStateException("仓库加载失败"))
+        val error = lastError ?: IllegalStateException("仓库加载失败")
+        Diagnostics.error(
+            "source",
+            "extension-repo",
+            "加载扩展仓库失败：${ExceptionFormatter.summary(error)}",
+            error,
+        )
+        Result.failure(error)
     }
 
     /** 从仓库条目下载源并导入对应工厂：Mihon 装 APK，Venera 装 JS 脚本。 */
@@ -329,9 +345,16 @@ object SourceRepository {
         withContext(Dispatchers.IO) {
             if (entry.engine == "venera") {
                 val script = runCatching { downloadText(entry.apkUrl) }.getOrElse { error ->
+                    Diagnostics.error(
+                        "source",
+                        "repo-download",
+                        "下载 ${entry.name} 失败：${ExceptionFormatter.summary(error)}",
+                        error,
+                        pluginId = hostId,
+                    )
                     return@withContext Outcome(
                         false,
-                        "下载失败：${error.message ?: error.javaClass.simpleName}",
+                        "下载失败：${ExceptionFormatter.summary(error)}",
                     )
                 }
                 val outcome = importRaw(hostId, "venera", script)
@@ -356,7 +379,14 @@ object SourceRepository {
                 target.length() > 0L
             }.getOrElse { error ->
                 runCatching { target.delete() }
-                return@withContext Outcome(false, "下载失败：${error.message ?: error.javaClass.simpleName}")
+                Diagnostics.error(
+                    "source",
+                    "repo-download",
+                    "下载 ${entry.name} 失败：${ExceptionFormatter.summary(error)}",
+                    error,
+                    pluginId = hostId,
+                )
+                return@withContext Outcome(false, "下载失败：${ExceptionFormatter.summary(error)}")
             }
             if (!downloaded) {
                 runCatching { target.delete() }
@@ -548,8 +578,24 @@ object SourceRepository {
             EncryptedTextFile(configFile, SecretBox) { msg ->
                 Log.w("DockBox/SourceRepo", msg)
             }.read()
+        }.onFailure { error ->
+            Diagnostics.error(
+                "source",
+                "restore-read",
+                "读取源配置失败：${ExceptionFormatter.summary(error)}",
+                error,
+                pluginId = hostId,
+            )
         }.getOrNull() ?: return
-        val created = runCatching { factory.createAll(raw) }.getOrNull().orEmpty()
+        val created = runCatching { factory.createAll(raw) }.onFailure { error ->
+            Diagnostics.error(
+                "source",
+                "restore-create",
+                "恢复源失败：${ExceptionFormatter.summary(error)}",
+                error,
+                pluginId = hostId,
+            )
+        }.getOrNull().orEmpty()
         created.forEach { source ->
             if (source.id !in disabled) currentKernel.registerSource(source, hostId)
         }

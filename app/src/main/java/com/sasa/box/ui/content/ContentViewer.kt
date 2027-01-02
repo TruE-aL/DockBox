@@ -1,5 +1,7 @@
 package com.sasa.box.ui.content
 
+import com.sasa.box.diagnostics.Diagnostics
+import com.sasa.box.diagnostics.ExceptionFormatter
 import android.graphics.BitmapFactory
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -238,7 +240,15 @@ fun ContentViewerDialog(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            error = t.message ?: t.javaClass.simpleName
+            Diagnostics.error(
+                "reader",
+                "content",
+                "读取内容失败 source=${source.id} item=${item.id} chapter=${chapter.id}：" +
+                    ExceptionFormatter.summary(t),
+                t,
+                pluginId = source.id,
+            )
+            error = ExceptionFormatter.summary(t)
             payload = ContentPayload.Empty
             loading = false
         }

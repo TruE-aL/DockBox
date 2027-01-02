@@ -1,13 +1,28 @@
-# QuickJS 封装（Venera JS 源引擎）由漫画插件按类名反射/父加载器使用，不能被裁剪
--keep class com.whl.quickjs.** { *; }
--keep class com.sasa.box.plugin.comic.venera.** { *; }
+# ══════════════════════════════════════════════════════════════
+# 宿主向外部 DEX 插件/Mihon 扩展暴露的 ABI
+#
+# 插件仓库中声明为 compileOnly 的库由宿主 classloader 提供；Release 的 R8
+# 会默认重命名/裁剪这些库的类，导致插件在运行时 NoClassDefFoundError。
+# 这里按包精确保留公开 API（类名 + 公开成员描述符），不做全 App 无差别 keep。
+# ══════════════════════════════════════════════════════════════
 
-# 漫画插件（外部 DEX）依赖宿主 classloader 提供的 androidx.preference
--keep class androidx.preference.** { *; }
+# ── 宿主提供给漫画/小说插件的第三方公开 API ───────────────────
+-keep public class com.google.gson.** { public *; }
+-keep public class okhttp3.** { public *; }
+-keep public class okio.** { public *; }
+-keep public class org.jsoup.** { public *; }
+-keep public class kotlinx.coroutines.** { public *; }
+-keep public class androidx.preference.** { public *; }
+-keep public class com.whl.quickjs.wrapper.** { public *; }
+-keep public class kotlinx.serialization.** { public *; }
 
 # Mihon 扩展的 kotlinx.serialization serializer 通过父 classloader 使用宿主的序列化运行时
 -keep class kotlinx.serialization.** { *; }
 -dontwarn kotlinx.serialization.**
+
+# QuickJS 封装（Venera JS 源引擎）由漫画插件按类名反射/父加载器使用，不能被裁剪
+-keep class com.whl.quickjs.** { *; }
+-keep class com.sasa.box.plugin.comic.venera.** { *; }
 
 # Mihon 扩展通过父 classloader 使用宿主提供的 zstd 解压支持
 -keep class okhttp3.zstd.** { *; }
@@ -20,11 +35,11 @@
 -keep class com.sasa.box.network.CleartextPlatformBridge { *; }
 -keep class com.sasa.box.network.CleartextAllowlist { *; }
 
-# 漫画插件内置阅读器通过宿主 classloader 使用 Compose 运行时；
-# 宿主自身不再直接引用这些 API，release 混淆裁剪时需要保留。
--keep class androidx.compose.foundation.pager.** { *; }
--keep class androidx.compose.foundation.gestures.** { *; }
--keep class androidx.compose.ui.input.key.** { *; }
--keep class androidx.compose.ui.platform.ComposeView { *; }
--keep class androidx.compose.ui.platform.ViewCompositionStrategy** { *; }
--keep class androidx.compose.material3.Slider** { *; }
+# ── 漫画插件内置阅读器经父加载器使用的 Compose 运行时 ─────────
+# 插件以 compileOnly 依赖 Compose；宿主 release 必须保留其公开 API，
+# 否则阅读器在 Release 中会因 Compose 类被重命名而崩溃。
+-keep public class androidx.compose.runtime.** { public *; }
+-keep public class androidx.compose.ui.** { public *; }
+-keep public class androidx.compose.foundation.** { public *; }
+-keep public class androidx.compose.material3.** { public *; }
+-keep public class androidx.compose.material.icons.** { public *; }

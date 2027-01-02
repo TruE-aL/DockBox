@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sasa.box.diagnostics.Diagnostics
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
@@ -89,6 +90,7 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
         }
     }
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
+    val pendingCrash by Diagnostics.pendingCrash.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -354,6 +356,17 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
                 onDismiss = viewModel::closeSourceManager,
             )
         }
+    }
+
+    ui.lastError?.let { report ->
+        ErrorDetailDialog(
+            report = report,
+            onDismiss = viewModel::dismissError,
+        )
+    }
+
+    pendingCrash?.let { entry ->
+        CrashNoticeDialog(entry = entry, onDismiss = {})
     }
 }
 

@@ -4,6 +4,8 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.sasa.box.diagnostics.ErrorReport
+import com.sasa.box.diagnostics.ErrorReports
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +30,7 @@ data class AppUiState(
     val uninstalling: Boolean = false,
     val sourceManagerHost: PluginManifest? = null,
     val notice: String? = null,
+    val lastError: ErrorReport? = null,
 )
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -60,6 +63,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun consumeNotice() = _uiState.update { it.copy(notice = null) }
 
+    fun dismissError() = _uiState.update { it.copy(lastError = null) }
+
     /** 选中文件后先复制到缓存并解析清单，弹出安全确认页。 */
     fun requestImport(uri: Uri?) {
         if (uri == null || _uiState.value.preparingImport) return
@@ -69,10 +74,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess { pkg ->
                 _uiState.update { it.copy(preparingImport = false, pendingImport = pkg) }
             }.onFailure { error ->
+                val report = ErrorReports.fromThrowable(error, "plugin.prepare")
                 _uiState.update {
                     it.copy(
                         preparingImport = false,
-                        notice = error.message ?: error.javaClass.simpleName,
+                        notice = null,
+                        lastError = report,
                     )
                 }
             }
@@ -97,15 +104,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     expectedSha256 = expectedSha256.trim().takeIf { it.isNotBlank() },
                     allowKeyChange = allowKeyChange,
                 )
-            }.getOrElse {
+            }.getOrElse { error ->
                 pkg.cleanup()
-                PluginBootstrap.ImportOutcome(false, it.message ?: it.javaClass.simpleName)
+                val report = ErrorReports.fromThrowable(error, "plugin.import")
+                PluginBootstrap.ImportOutcome(
+                    success = false,
+                    message = report.summary,
+                    technicalDetail = report.technicalDetail,
+                    reportId = report.reportId,
+                )
             }
             _uiState.update {
                 it.copy(
                     importing = false,
                     pendingImport = null,
-                    notice = outcome.message,
+                    notice = if (outcome.success) outcome.message else null,
+                    lastError = if (outcome.success) null else ErrorReports.fromImportOutcome(outcome),
                 )
             }
         }
@@ -118,10 +132,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val outcome = runCatching {
                 PluginBootstrap.setPluginEnabled(getApplication(), manifest.id, enabled)
-            }.getOrElse {
-                PluginBootstrap.ImportOutcome(false, it.message ?: it.javaClass.simpleName)
+            }.getOrElse { error ->
+                val report = ErrorReports.fromThrowable(
+                    error, "plugin.set-enabled", manifest.id, manifest.version,
+                )
+                PluginBootstrap.ImportOutcome(
+                    success = false,
+                    message = report.summary,
+                    pluginId = manifest.id,
+                    technicalDetail = report.technicalDetail,
+                    reportId = report.reportId,
+                )
             }
-            _uiState.update { it.copy(notice = outcome.message) }
+            _uiState.update {
+                it.copy(
+                    notice = if (outcome.success) outcome.message else null,
+                    lastError = if (outcome.success) null else ErrorReports.fromImportOutcome(outcome),
+                )
+            }
         }
     }
 
@@ -143,14 +171,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val outcome = runCatching {
                 PluginBootstrap.uninstallPlugin(getApplication(), manifest.id)
-            }.getOrElse {
-                PluginBootstrap.ImportOutcome(false, it.message ?: it.javaClass.simpleName)
+            }.getOrElse { error ->
+                val report = ErrorReports.fromThrowable(
+                    error, "plugin.uninstall", manifest.id, manifest.version,
+                )
+                PluginBootstrap.ImportOutcome(
+                    success = false,
+                    message = report.summary,
+                    pluginId = manifest.id,
+                    technicalDetail = report.technicalDetail,
+                    reportId = report.reportId,
+                )
             }
             _uiState.update {
                 it.copy(
                     uninstalling = false,
                     pendingUninstall = null,
-                    notice = outcome.message,
+                    notice = if (outcome.success) outcome.message else null,
+                    lastError = if (outcome.success) null else ErrorReports.fromImportOutcome(outcome),
                 )
             }
         }

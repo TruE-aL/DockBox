@@ -171,4 +171,35 @@
     <string name="host_sources_dialog_title">%1$s · Sources</string>
     <string name="host_sources_no_type">This plugin does not declare a content type</string>
     <string name="action_close">Close</string>
+
+    <!-- Error details and diagnostics -->
+    <string name="error_detail_title">Error details</string>
+    <string name="error_report_id">Report ID: %1$s</string>
+    <string name="error_view_details">Show technical details</string>
+    <string name="error_hide_details">Hide technical details</string>
+    <string name="error_copy_report">Copy error report</string>
+    <string name="error_report_copied">Copied to clipboard</string>
+    <string name="error_plugin_line">Plugin: %1$s %2$s</string>
+    <string name="batch_success_items">Succeeded: </string>
+    <string name="batch_failed_items">Failed: </string>
+    <string name="batch_remaining_items">Not executed: </string>
+    <string name="diag_title">Diagnostics</string>
+    <string name="diag_desc">Error, crash, and key operation logs persisted locally (no third-party upload). You can view, copy, and export them; check source domains and private info before sharing.</string>
+    <string name="diag_open">Open diagnostics</string>
+    <string name="diag_count">%1$d entries</string>
+    <string name="diag_refresh">Refresh</string>
+    <string name="diag_export_text">Export TXT</string>
+    <string name="diag_export_zip">Export ZIP</string>
+    <string name="diag_clear">Clear</string>
+    <string name="diag_clear_title">Clear diagnostics?</string>
+    <string name="diag_clear_confirm">This deletes all local diagnostic logs and crash records and cannot be undone.</string>
+    <string name="diag_clear_confirm_action">Clear all</string>
+    <string name="diag_cleared">Diagnostics cleared</string>
+    <string name="diag_empty">No diagnostic logs yet</string>
+    <string name="diag_filter_all_levels">All levels</string>
+    <string name="diag_filter_all_categories">All categories</string>
+    <string name="diag_export_ok">Exported successfully</string>
+    <string name="diag_export_failed">Export failed: %1$s</string>
+    <string name="diag_privacy_notice">Note: stack traces may contain source domains, plugin IDs, or local paths; check before sharing. Logs stay on this device and are never uploaded automatically.</string>
+    <string name="crash_notice_title">Previous abnormal exit detected</string>
 </resources>

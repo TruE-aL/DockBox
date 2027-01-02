@@ -2,6 +2,9 @@ package com.sasa.box.base
 
 import android.app.Application
 import android.util.Log
+import com.sasa.box.diagnostics.CrashHandler
+import com.sasa.box.diagnostics.DiagnosticLevel
+import com.sasa.box.diagnostics.Diagnostics
 import com.sasa.box.network.CleartextAllowlist
 import com.sasa.box.network.CleartextPlatformBridge
 import com.sasa.box.plugin.PluginBootstrap
@@ -20,16 +23,37 @@ class SasaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // 诊断日志与崩溃处理器必须尽早安装，覆盖后续所有初始化失败
+        Diagnostics.init(this)
+        CrashHandler.install()
         // 明文 HTTP 白名单与 OkHttp Platform 包装必须先于任何 OkHttp 客户端创建
         CleartextAllowlist.init(this)
         CleartextPlatformBridge.install()
         // QuickJS native 库由宿主进程加载一次；漫画插件里的 Venera JS 源依赖它
         runCatching { QuickJSLoader.init() }
-            .onFailure { Log.e("DockBox/App", "QuickJS 初始化失败", it) }
+            .onFailure {
+                Log.e("DockBox/App", "QuickJS 初始化失败", it)
+                Diagnostics.log(
+                    DiagnosticLevel.ERROR,
+                    "app",
+                    "quickjs.init",
+                    "QuickJS 初始化失败",
+                    it,
+                )
+            }
 
         Thread({
             runCatching { PluginBootstrap.init(this) }
-                .onFailure { Log.e("DockBox/App", "内核初始化失败", it) }
+                .onFailure {
+                    Log.e("DockBox/App", "内核初始化失败", it)
+                    Diagnostics.log(
+                        DiagnosticLevel.ERROR,
+                        "kernel",
+                        "bootstrap",
+                        "内核初始化失败",
+                        it,
+                    )
+                }
         }, "sasa-kernel-boot").start()
     }
 

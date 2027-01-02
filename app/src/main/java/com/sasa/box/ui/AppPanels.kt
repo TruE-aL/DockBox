@@ -38,6 +38,8 @@ import com.sasa.box.R
 import com.sasa.box.backup.BackupArchive
 import com.sasa.box.backup.BackupImportMode
 import com.sasa.box.backup.BackupManager
+import com.sasa.box.diagnostics.Diagnostics
+import com.sasa.box.diagnostics.ExceptionFormatter
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.security.EncryptionHealth
@@ -61,6 +63,7 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
     var backupBusy by remember { mutableStateOf(false) }
     var backupStatus by remember { mutableStateOf<String?>(null) }
     var pendingImport by remember { mutableStateOf<BackupArchive.ParsedBackup?>(null) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri ->
@@ -81,7 +84,11 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                         )
                     },
                     onFailure = {
-                        context.getString(R.string.backup_export_failed, it.message ?: it.javaClass.simpleName)
+                        Diagnostics.error("backup", "export", "导出备份失败", it)
+                        context.getString(
+                            R.string.backup_export_failed,
+                            ExceptionFormatter.summary(it),
+                        )
                     },
                 )
             }
@@ -97,9 +104,10 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                 backupBusy = false
                 result.onSuccess { parsed -> pendingImport = parsed }
                     .onFailure {
+                        Diagnostics.error("backup", "read", "读取备份失败", it)
                         backupStatus = context.getString(
                             R.string.backup_read_failed,
-                            it.message ?: it.javaClass.simpleName,
+                            ExceptionFormatter.summary(it),
                         )
                     }
             }
@@ -115,7 +123,8 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
             backupStatus = result.fold(
                 onSuccess = { it },
                 onFailure = {
-                    context.getString(R.string.backup_import_failed, it.message ?: it.javaClass.simpleName)
+                    Diagnostics.error("backup", "apply", "导入备份失败", it)
+                    context.getString(R.string.backup_import_failed, ExceptionFormatter.summary(it))
                 },
             )
         }
@@ -325,6 +334,26 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                 }
             }
         }
+        item { SectionTitle(stringResource(R.string.diag_title)) }
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.diag_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(onClick = { showDiagnostics = true }) {
+                        Text(stringResource(R.string.diag_open))
+                    }
+                }
+            }
+        }
         item { SectionTitle(stringResource(R.string.about_title)) }
         item {
             Card(
@@ -345,6 +374,10 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
             }
         }
         item { HintCard(stringResource(R.string.general_hint)) }
+    }
+
+    if (showDiagnostics) {
+        DiagnosticsDialog(onDismiss = { showDiagnostics = false })
     }
 
     pendingImport?.let { parsed ->

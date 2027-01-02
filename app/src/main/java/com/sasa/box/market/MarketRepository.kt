@@ -2,6 +2,9 @@ package com.sasa.box.market
 
 import android.content.Context
 import android.util.Log
+import com.sasa.box.diagnostics.DiagnosticLevel
+import com.sasa.box.diagnostics.Diagnostics
+import com.sasa.box.diagnostics.ExceptionFormatter
 import com.sasa.box.kernel.loader.PluginInstaller
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,10 +50,19 @@ object MarketRepository {
                         allPlugins += parsed.index.plugins
                     }
                     .onFailure { error ->
-                        sourceErrors += "$url：${error.message ?: error.javaClass.simpleName}"
+                        val summary = ExceptionFormatter.summary(error)
+                        sourceErrors += "$url：$summary"
+                        Diagnostics.error("market", "parse-index", "解析市场索引失败：$url", error)
                     }
             } else {
-                sourceErrors += "$url：${result.error ?: "加载失败"}"
+                val message = result.error ?: "加载失败"
+                sourceErrors += "$url：$message"
+                Diagnostics.log(
+                    DiagnosticLevel.WARN,
+                    "market",
+                    "fetch-index",
+                    "抓取市场索引失败：$url：$message",
+                )
             }
         }
         val seen = mutableSetOf<String>()
@@ -127,7 +139,16 @@ object MarketRepository {
         if (outcome.ok && outcome.file != null) {
             Result.success(outcome.file)
         } else {
-            Result.failure(IllegalStateException(outcome.error ?: "下载失败"))
+            val message = outcome.error ?: "下载失败"
+            Diagnostics.log(
+                DiagnosticLevel.ERROR,
+                "market",
+                "download",
+                "下载插件包失败 ${plugin.id} v${plugin.version}：$message",
+                pluginId = plugin.id,
+                pluginVersion = plugin.version,
+            )
+            Result.failure(IllegalStateException(message))
         }
     }
 

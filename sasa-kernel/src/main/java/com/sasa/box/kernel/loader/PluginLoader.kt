@@ -70,32 +70,32 @@ data class LoadedPlugin(
 /**
  * 加载失败的类型化原因，方便 UI 分类展示。
  */
-sealed class PluginLoadError(message: String) : Exception(message) {
+sealed class PluginLoadError(message: String, cause: Throwable? = null) : Exception(message, cause) {
 
-    class ManifestMissing(dir: String) :
-        PluginLoadError("缺少 plugin.json：$dir")
+    class ManifestMissing(dir: String, cause: Throwable? = null) :
+        PluginLoadError("缺少 plugin.json：$dir", cause)
 
-    class ManifestInvalid(dir: String, detail: String) :
-        PluginLoadError("plugin.json 格式错误（$dir）：$detail")
+    class ManifestInvalid(dir: String, detail: String, cause: Throwable? = null) :
+        PluginLoadError("plugin.json 格式错误（$dir）：$detail", cause)
 
-    class ManifestRejected(pluginId: String, errors: List<String>) :
-        PluginLoadError("插件清单不合规（$pluginId）：${errors.joinToString("；")}")
+    class ManifestRejected(pluginId: String, errors: List<String>, cause: Throwable? = null) :
+        PluginLoadError("插件清单不合规（$pluginId）：${errors.joinToString("；")}", cause)
 
-    class DexMissing(pluginId: String) :
-        PluginLoadError("插件 $pluginId 声明 engine=dex 但没有 classes.dex")
+    class DexMissing(pluginId: String, cause: Throwable? = null) :
+        PluginLoadError("插件 $pluginId 声明 engine=dex 但没有 classes.dex", cause)
 
-    class EntryClassMissing(pluginId: String, className: String) :
-        PluginLoadError("插件 $pluginId 的入口类不存在：$className")
+    class EntryClassMissing(pluginId: String, className: String, cause: Throwable? = null) :
+        PluginLoadError("插件 $pluginId 的入口类不存在：$className", cause)
 
-    class EntryClassNotPlugin(pluginId: String, className: String) :
-        PluginLoadError("插件 $pluginId 的入口类未实现 SasaPlugin：$className")
+    class EntryClassNotPlugin(pluginId: String, className: String, cause: Throwable? = null) :
+        PluginLoadError("插件 $pluginId 的入口类未实现 SasaPlugin：$className", cause)
 
-    class InstantiationFailed(pluginId: String, detail: String) :
-        PluginLoadError("插件 $pluginId 实例化失败：$detail")
+    class InstantiationFailed(pluginId: String, detail: String, cause: Throwable? = null) :
+        PluginLoadError("插件 $pluginId 实例化失败：$detail", cause)
 
-    class KernelTooOld(pluginId: String, need: String, current: String) :
-        PluginLoadError("插件 $pluginId 需要内核 >= $need，当前 $current")
+    class KernelTooOld(pluginId: String, need: String, current: String, cause: Throwable? = null) :
+        PluginLoadError("插件 $pluginId 需要内核 >= $need，当前 $current", cause)
 
-    class UnsupportedEngine(pluginId: String, engine: String) :
-        PluginLoadError("插件 $pluginId 使用了不支持的引擎：$engine")
+    class UnsupportedEngine(pluginId: String, engine: String, cause: Throwable? = null) :
+        PluginLoadError("插件 $pluginId 使用了不支持的引擎：$engine", cause)
 }

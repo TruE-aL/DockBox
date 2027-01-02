@@ -171,4 +171,35 @@
     <string name="host_sources_dialog_title">%1$s · 源管理</string>
     <string name="host_sources_no_type">该插件未声明内容类型</string>
     <string name="action_close">关闭</string>
+
+    <!-- 错误详情与诊断日志 -->
+    <string name="error_detail_title">错误详情</string>
+    <string name="error_report_id">报告 ID：%1$s</string>
+    <string name="error_view_details">查看技术详情</string>
+    <string name="error_hide_details">收起技术详情</string>
+    <string name="error_copy_report">复制错误报告</string>
+    <string name="error_report_copied">已复制到剪贴板</string>
+    <string name="error_plugin_line">插件：%1$s %2$s</string>
+    <string name="batch_success_items">成功项：</string>
+    <string name="batch_failed_items">失败项：</string>
+    <string name="batch_remaining_items">未执行项：</string>
+    <string name="diag_title">诊断日志</string>
+    <string name="diag_desc">本地持久保存的错误、崩溃与关键操作日志（不含第三方上传）。可查看、复制、导出，分享前请检查来源域名等隐私信息。</string>
+    <string name="diag_open">打开诊断日志</string>
+    <string name="diag_count">共 %1$d 条记录</string>
+    <string name="diag_refresh">刷新</string>
+    <string name="diag_export_text">导出 TXT</string>
+    <string name="diag_export_zip">导出 ZIP</string>
+    <string name="diag_clear">清空</string>
+    <string name="diag_clear_title">清空诊断日志？</string>
+    <string name="diag_clear_confirm">将删除本地全部诊断日志和崩溃记录，且无法恢复。</string>
+    <string name="diag_clear_confirm_action">确认清空</string>
+    <string name="diag_cleared">诊断日志已清空</string>
+    <string name="diag_empty">暂无诊断日志</string>
+    <string name="diag_filter_all_levels">全部级别</string>
+    <string name="diag_filter_all_categories">全部分类</string>
+    <string name="diag_export_ok">导出成功</string>
+    <string name="diag_export_failed">导出失败：%1$s</string>
+    <string name="diag_privacy_notice">提示：堆栈可能包含来源域名、插件标识或本地路径；分享前请检查。日志默认仅保存在本机，不会自动上传。</string>
+    <string name="crash_notice_title">检测到上次异常退出</string>
 </resources>

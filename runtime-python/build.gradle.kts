@@ -6,6 +6,22 @@ plugins {
     alias(libs.plugins.chaquopy)
 }
 
+// 与主 App 使用同一套单调递增 versionCode 策略（app/build.gradle.kts）。
+val runtimeVersionName: String = providers.gradleProperty("appVersionName").orNull
+    ?.takeIf { it.isNotBlank() } ?: "0.2.1"
+
+fun runtimeSemanticVersionCode(name: String): Int {
+    val core = name.trim().removePrefix("v").substringBefore("-").substringBefore("+")
+    val parts = core.split(".").map { it.toIntOrNull() ?: 0 }
+    val major = parts.getOrElse(0) { 0 }
+    val minor = parts.getOrElse(1) { 0 }
+    val patch = parts.getOrElse(2) { 0 }
+    return major * 1_000_000 + minor * 10_000 + patch * 100
+}
+
+val runtimeVersionCode: Int = providers.gradleProperty("appVersionCode").orNull
+    ?.toIntOrNull() ?: runtimeSemanticVersionCode(runtimeVersionName)
+
 android {
     namespace = "com.sasa.box.runtime.python"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -14,9 +30,8 @@ android {
         applicationId = "com.sasa.box.runtime.python"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = providers.gradleProperty("appVersionName").orNull
-            ?.takeIf { it.isNotBlank() } ?: "1.0.0"
+        versionCode = runtimeVersionCode
+        versionName = runtimeVersionName
 
         // Chaquopy 的 Python 解释器是原生组件，必须声明 ABI。
         // 只留 arm64-v8a：主 App 不再受此限制。
@@ -44,7 +59,7 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("dockbox")
+            signingConfig = signingConfigs.findByName("dockbox") ?: signingConfigs.getByName("debug")
         }
     }
 

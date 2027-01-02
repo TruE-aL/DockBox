@@ -71,19 +71,32 @@ object BackupArchive {
         file.writeBytes(bytes)
     }
 
-    fun read(bytes: ByteArray): ParsedBackup {
+    fun read(bytes: ByteArray): ParsedBackup =
+        readWithLimits(bytes, MAX_ARCHIVE_BYTES, MAX_ENTRY_BYTES, MAX_ENTRIES)
+
+    /**
+     * 实际解压字节上限由调用方给出，便于单测小上限；
+     * 累计值按实际读取字节计算，不信任 ZipEntry.size。
+     */
+    internal fun readWithLimits(
+        bytes: ByteArray,
+        maxTotalBytes: Long,
+        maxEntryBytes: Long = MAX_ENTRY_BYTES,
+        maxEntries: Int = MAX_ENTRIES,
+    ): ParsedBackup {
         if (bytes.isEmpty()) throw BackupException("备份文件为空或已损坏")
         if (bytes.size.toLong() > MAX_ARCHIVE_BYTES) {
             throw BackupException("备份包超过大小上限（${MAX_ARCHIVE_BYTES / 1024 / 1024}MB）")
         }
         val entries = LinkedHashMap<String, ByteArray>()
         var entryCount = 0
+        var totalBytes = 0L
         try {
             ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
                 while (true) {
                     val entry = zis.nextEntry ?: break
                     entryCount++
-                    if (entryCount > MAX_ENTRIES) throw BackupException("备份包条目数超过上限")
+                    if (entryCount > maxEntries) throw BackupException("备份包条目数超过上限")
                     val name = entry.name.replace('\\', '/')
                     if (entry.isDirectory) continue
                     if (name.startsWith("/") || name.split('/').any { it == ".." }) {
@@ -92,7 +105,8 @@ object BackupArchive {
                     if (entries.containsKey(name)) {
                         throw BackupException("备份包包含重复条目：$name")
                     }
-                    val data = readEntry(zis, entry.name)
+                    val data = readEntry(zis, entry.name, maxEntryBytes, totalBytes, maxTotalBytes)
+                    totalBytes += data.size.toLong()
                     entries[name] = data
                 }
             }
@@ -148,15 +162,28 @@ object BackupArchive {
         }
     }
 
-    private fun readEntry(zis: ZipInputStream, name: String): ByteArray {
+    private fun readEntry(
+        zis: ZipInputStream,
+        name: String,
+        maxEntryBytes: Long,
+        alreadyTotalBytes: Long,
+        maxTotalBytes: Long,
+    ): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
-        var total = 0L
+        var entryTotal = 0L
+        var cumulative = alreadyTotalBytes
         while (true) {
             val n = zis.read(buffer)
             if (n <= 0) break
-            total += n
-            if (total > MAX_ENTRY_BYTES) throw BackupException("备份条目过大：$name")
+            entryTotal += n
+            cumulative += n
+            if (entryTotal > maxEntryBytes) throw BackupException("备份条目过大：$name")
+            if (cumulative > maxTotalBytes) {
+                throw BackupException(
+                    "备份累计解压大小超过上限（${maxTotalBytes / 1024 / 1024}MB）",
+                )
+            }
             out.write(buffer, 0, n)
         }
         return out.toByteArray()

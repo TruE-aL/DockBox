@@ -147,6 +147,30 @@ class BackupArchiveTest {
         assertTrue(error.message!!.contains("非法路径"))
     }
 
+    @Test
+    fun `cumulative decompressed bytes are capped without trusting entry size`() {
+        val manifest = """{"format":"dockbox-backup","schemaVersion":1}""".toByteArray()
+        val payload = ByteArray(100) { 'a'.code.toByte() }
+        val bytes = zipBytes(
+            "manifest.json" to manifest,
+            "source-configs/a.bin" to payload,
+            "source-configs/b.bin" to payload,
+        )
+        // manifest 约 45B + 100B <= 150B，再加第二个 100B 超过 150B
+        val error = assertThrows(BackupArchive.BackupException::class.java) {
+            BackupArchive.readWithLimits(bytes, maxTotalBytes = 150, maxEntryBytes = 200)
+        }
+        assertTrue("应提示累计解压上限：${error.message}", error.message!!.contains("累计解压"))
+        // 单条目上限仍按实际读取字节生效
+        val entryError = assertThrows(BackupArchive.BackupException::class.java) {
+            BackupArchive.readWithLimits(bytes, maxTotalBytes = 10_000, maxEntryBytes = 50)
+        }
+        assertTrue(entryError.message!!.contains("条目过大"))
+        // 提高总上限后正常读取
+        val parsed = BackupArchive.readWithLimits(bytes, maxTotalBytes = 10_000, maxEntryBytes = 200)
+        assertEquals(2, parsed.files.size)
+    }
+
     private fun zipBytes(vararg entries: Pair<String, ByteArray>): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zos ->

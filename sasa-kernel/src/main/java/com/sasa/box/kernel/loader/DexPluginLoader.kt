@@ -6,6 +6,8 @@ import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.kernel.plugin.SasaPlugin
 import dalvik.system.DexClassLoader
 import java.io.File
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.UndeclaredThrowableException
 import java.security.MessageDigest
 
 /**
@@ -145,31 +147,34 @@ class DexPluginLoader(
         val optDir = File(optRoot, sanitize(m.id)).apply { mkdirs() }
 
         // 5. 建 classloader
-        val cl = runCatching {
+        val cl = try {
             DexClassLoader(
                 dexFile.absolutePath,
                 optDir.absolutePath,
                 /* librarySearchPath = */ optDir.absolutePath,
                 /* parent = */ hostClassLoader,
             )
-        }.getOrElse {
-            throw PluginLoadError.InstantiationFailed(m.id, "创建 DexClassLoader 失败：${it.message}")
+        } catch (e: Throwable) {
+            throw PluginLoadError.InstantiationFailed(m.id, "创建 DexClassLoader 失败：${describe(e)}", e)
         }
 
         // 6. 加载入口类
         val entryName = m.entryClass
             ?: throw PluginLoadError.EntryClassMissing(m.id, "(未声明 entryClass)")
 
-        val clazz = runCatching { cl.loadClass(entryName) }
-            .getOrElse {
-                throw PluginLoadError.EntryClassMissing(m.id, entryName)
-            }
+        val clazz = try {
+            cl.loadClass(entryName)
+        } catch (e: Throwable) {
+            throw PluginLoadError.EntryClassMissing(m.id, entryName, e)
+        }
 
-        // 7. 必须实现 SasaPlugin。这里能用 is 判断，正是父加载器传对了的证据
-        val instance = runCatching { clazz.getDeclaredConstructor().newInstance() }
-            .getOrElse {
-                throw PluginLoadError.InstantiationFailed(m.id, it.message ?: it.javaClass.simpleName)
-            }
+        // 7. 必须实现 SasaPlugin。这里能用 is 判断，正是父加载器传对了证据
+        val instance = try {
+            clazz.getDeclaredConstructor().newInstance()
+        } catch (e: Throwable) {
+            // 反射实例化异常必须保留原始 cause；用户摘要展示底层根因，日志保留完整堆栈
+            throw PluginLoadError.InstantiationFailed(m.id, describe(e), e)
+        }
 
         if (instance !is SasaPlugin) {
             throw PluginLoadError.EntryClassNotPlugin(m.id, entryName)
@@ -192,7 +197,10 @@ class DexPluginLoader(
      * 批量装载。单个插件失败不影响其他插件——这是插件系统的基本要求：
      * 一个坏插件不应该让整个 App 起不来。
      */
-    fun loadAll(plugins: List<InstalledPlugin>): Pair<List<LoadedPlugin>, List<Pair<String, String>>> {
+    fun loadAll(
+        plugins: List<InstalledPlugin>,
+        onError: (InstalledPlugin, Throwable) -> Unit = { _, _ -> },
+    ): Pair<List<LoadedPlugin>, List<Pair<String, String>>> {
         val ok = mutableListOf<LoadedPlugin>()
         val fail = mutableListOf<Pair<String, String>>()
 
@@ -203,6 +211,7 @@ class DexPluginLoader(
                     val msg = e.message ?: e.javaClass.simpleName
                     fail += p.manifest.id to msg
                     logger("插件装载失败：${p.manifest.id} → $msg")
+                    onError(p, e)
                 }
         }
         return ok to fail
@@ -229,6 +238,26 @@ class DexPluginLoader(
 
     private fun sanitize(id: String): String =
         id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+
+    /** 展开反射/初始化包装，生成有意义的用户摘要；原始 Throwable 必须通过 cause 保留。 */
+    private fun describe(throwable: Throwable): String {
+        var current = throwable
+        val seen = HashSet<Throwable>()
+        var depth = 0
+        while (depth++ < 16 && seen.add(current)) {
+            val next: Throwable? = when (current) {
+                is InvocationTargetException -> current.targetException
+                is ExceptionInInitializerError -> current.exception
+                is UndeclaredThrowableException -> current.undeclaredThrowable
+                else -> current.cause
+            }
+            if (next == null || next === current) break
+            current = next
+        }
+        val className = current.javaClass.name
+        val message = current.message?.takeIf { it.isNotBlank() }
+        return if (message != null) "$className: $message" else className
+    }
 
     companion object {
         const val MANIFEST_NAME = "plugin.json"

@@ -7,7 +7,27 @@ plugins {
 }
 
 val appVersionName: String = providers.gradleProperty("appVersionName").orNull
-    ?.takeIf { it.isNotBlank() } ?: "0.1.0"
+    ?.takeIf { it.isNotBlank() } ?: "0.2.1"
+
+/**
+ * 单调递增的 versionCode：major*1_000_000 + minor*10_000 + patch*100。
+ * v0.2.0 → 20000，v0.2.1 → 20100，v0.3.0 → 30000，保证热修复高于 v0.2.0。
+ * runtime-python 使用同一公式（见 runtime-python/build.gradle.kts 与 PythonRuntimeProbe）。
+ */
+fun semanticVersionCode(name: String): Int {
+    val core = name.trim().removePrefix("v").substringBefore("-").substringBefore("+")
+    val parts = core.split(".").map { it.toIntOrNull() ?: 0 }
+    val major = parts.getOrElse(0) { 0 }
+    val minor = parts.getOrElse(1) { 0 }
+    val patch = parts.getOrElse(2) { 0 }
+    return major * 1_000_000 + minor * 10_000 + patch * 100
+}
+
+val appVersionCode: Int = providers.gradleProperty("appVersionCode").orNull
+    ?.toIntOrNull() ?: semanticVersionCode(appVersionName)
+
+val androidTestBuildType: String = providers.gradleProperty("androidTestBuildType").orNull
+    ?.takeIf { it.isNotBlank() } ?: "debug"
 
 /**
  * DockBox 主程序。
@@ -28,7 +48,7 @@ android {
         applicationId = "com.sasa.box"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
+        versionCode = appVersionCode
         versionName = appVersionName
         multiDexEnabled = true
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -54,6 +74,9 @@ android {
         }
     }
 
+    // CI 默认跑 debug 冒烟；Release ABI 设备回归通过 -PandroidTestBuildType=release 切换。
+    testBuildType = androidTestBuildType
+
     buildTypes {
         debug {
             isMinifyEnabled = false
@@ -62,7 +85,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.findByName("dockbox")
+            // 正式发布由 CI Secrets 提供固定签名；未配置时退回 debug 签名，
+            // 仅用于本地/模拟器验证 Release 混淆产物，不影响正式发布签名流程。
+            signingConfig = signingConfigs.findByName("dockbox") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
