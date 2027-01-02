@@ -16,6 +16,10 @@
     <string name="theme_density_sub">紧凑信息量更大，舒适留白更多</string>
     <string name="theme_density_compact">紧凑</string>
     <string name="theme_density_comfortable">舒适</string>
+    <string name="library_layout_title">书架显示方式</string>
+    <string name="library_layout_compact">紧凑网格</string>
+    <string name="library_layout_comfortable">舒适网格</string>
+    <string name="library_layout_list">列表</string>
     <string name="dynamic_color_title">动态取色</string>
     <string name="dynamic_color_sub">种子选择「跟随壁纸」时，从壁纸主色派生 Calm 配色（Android 12+）</string>
     <string name="pure_black_title">AMOLED 纯黑</string>

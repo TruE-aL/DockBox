@@ -77,9 +77,11 @@ import com.sasa.box.kernel.plugin.HostContentViewProvider
 import com.sasa.box.kernel.plugin.HostContentViewRequest
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.ui.calm.Calm
+import com.sasa.box.ui.calm.CalmCover
 import com.sasa.box.ui.calm.CalmDivider
 import com.sasa.box.ui.calm.CalmErrorState
 import com.sasa.box.ui.calm.CalmIconButton
+import com.sasa.box.ui.calm.CalmImageLoader
 import com.sasa.box.ui.calm.CalmSkeleton
 import com.sasa.box.ui.calm.CalmTopBar
 import kotlinx.coroutines.CancellationException
@@ -114,53 +116,22 @@ internal sealed interface BitmapState {
     data object Failed : BitmapState
 }
 
-internal suspend fun loadBitmap(url: String, headers: Map<String, String>): ImageBitmap {
-    val builder = Request.Builder().url(url)
-    headers.forEach { (key, value) ->
-        if (key.isNotBlank()) builder.header(key, value)
-    }
-    imageClient.newCall(builder.build()).execute().use { response ->
-        if (!response.isSuccessful) error("HTTP ${response.code}")
-        val bytes = response.body.bytes()
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-            ?: error("图片解码失败")
-    }
-}
+internal suspend fun loadBitmap(url: String, headers: Map<String, String>): ImageBitmap =
+    CalmImageLoader.load(url, headers)
 
-/** 列表 / 详情里的封面图。 */
+/** 列表 / 详情里的封面图：委托共享 CalmCover 加载器（保留请求头、内存缓存、占位/失败态）。 */
 @Composable
 fun CoverImage(
     url: String,
     modifier: Modifier = Modifier,
     headers: Map<String, String> = emptyMap(),
 ) {
-    var state by remember(url, headers) { mutableStateOf<BitmapState>(BitmapState.Loading) }
-    LaunchedEffect(url, headers) {
-        state = BitmapState.Loading
-        state = try {
-            BitmapState.Ready(withContext(Dispatchers.IO) { loadBitmap(url, headers) })
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            BitmapState.Failed
-        }
-    }
-    when (val current = state) {
-        BitmapState.Loading -> CalmSkeleton(modifier)
-        BitmapState.Failed -> Box(modifier, contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.Default.MenuBook,
-                contentDescription = null,
-                tint = Calm.colors.text3,
-            )
-        }
-        is BitmapState.Ready -> Image(
-            bitmap = current.bitmap,
-            contentDescription = null,
-            modifier = modifier,
-            contentScale = ContentScale.Crop,
-        )
-    }
+    CalmCover(
+        modifier = modifier,
+        url = url,
+        headers = headers,
+        contentDescription = null,
+    )
 }
 
 @Composable

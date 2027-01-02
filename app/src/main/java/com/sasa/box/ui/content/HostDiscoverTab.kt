@@ -42,6 +42,7 @@ import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.ui.calm.Calm
 import com.sasa.box.ui.calm.CalmBadge
+import com.sasa.box.ui.calm.CalmBanner
 import com.sasa.box.ui.calm.CalmChip
 import com.sasa.box.ui.calm.CalmCover
 import com.sasa.box.ui.calm.CalmEmptyState
@@ -166,7 +167,7 @@ fun HostDiscoverTab(
                     ) {
                         CalmSkeletonGrid()
                     }
-                    error != null -> CalmErrorState(
+                    error != null && items.isEmpty() -> CalmErrorState(
                         message = error.orEmpty(),
                         onRetry = { reload += 1 },
                         modifier = Modifier.fillMaxSize(),
@@ -177,24 +178,35 @@ fun HostDiscoverTab(
                         description = "下拉刷新或切换其他源试试",
                         modifier = Modifier.fillMaxSize(),
                     )
-                    else -> LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 112.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        gridItemsIndexed(
-                            items = items,
-                            key = { idx, item -> "${selectedSource?.id.orEmpty()}:${item.id}#$idx" },
-                        ) { _, item ->
-                            MediaCard(
-                                item = item,
-                                sourceName = selectedSource?.name,
-                                onClick = {
-                                    selectedSource?.let { detailTarget = it to item }
-                                },
+                    else -> Column(Modifier.fillMaxSize()) {
+                        if (error != null) {
+                            CalmBanner(
+                                text = "刷新失败，已保留上次内容：${error.orEmpty()}",
+                                tone = CalmTone.Warning,
+                                actionLabel = "重试",
+                                onAction = { reload += 1 },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                             )
+                        }
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 112.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            gridItemsIndexed(
+                                items = items,
+                                key = { idx, item -> "${selectedSource?.id.orEmpty()}:${item.id}#$idx" },
+                            ) { _, item ->
+                                MediaCard(
+                                    item = item,
+                                    sourceName = selectedSource?.name,
+                                    onClick = {
+                                        selectedSource?.let { detailTarget = it to item }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -222,23 +234,10 @@ internal fun MediaCard(
     Column(Modifier.clickable(onClick = onClick)) {
         CalmCover(
             modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f),
-        ) {
-            val cover = item.cover
-            if (!cover.isNullOrBlank()) {
-                CoverImage(
-                    url = cover,
-                    modifier = Modifier.fillMaxSize(),
-                    headers = item.coverHeaders,
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.MenuBook,
-                    contentDescription = null,
-                    tint = colors.text3,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-        }
+            url = item.cover,
+            headers = item.coverHeaders,
+            contentDescription = item.title,
+        )
         Spacer(Modifier.height(7.dp))
         Text(
             text = item.title,

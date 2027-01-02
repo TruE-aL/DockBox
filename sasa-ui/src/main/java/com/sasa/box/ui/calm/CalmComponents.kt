@@ -304,28 +304,35 @@ fun CalmChip(
         label = "calmChipBg",
     )
     val fg = if (selected) colors.accent else colors.text2
-    Row(
+    Box(
         modifier = modifier
-            .height(Calm.metrics.chipHeight)
+            .height(48.dp)
             .clip(CircleShape)
-            .background(bg)
-            .border(1.dp, if (selected) colors.accentBorder else colors.border, CircleShape)
-            .clickable(role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+            .clickable(role = Role.Tab, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
+        Row(
+            modifier = Modifier
+                .height(Calm.metrics.chipHeight)
+                .clip(CircleShape)
+                .background(bg)
+                .border(1.dp, if (selected) colors.accentBorder else colors.border, CircleShape)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -460,7 +467,7 @@ fun CalmSegmented(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(34.dp)
+                    .height(42.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .background(if (selected) colors.surface else Color.Transparent)
                     .then(if (selected) Modifier.border(1.dp, colors.border, RoundedCornerShape(9.dp)) else Modifier)
@@ -525,6 +532,7 @@ fun CalmListItem(
     val padding = Calm.metrics.rowVPadding
     val base = modifier
         .fillMaxWidth()
+        .defaultMinSize(minHeight = 48.dp)
         .then(
             if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
         )
@@ -604,7 +612,10 @@ fun CalmSettingSwitch(
 ) {
     val colors = Calm.colors
     Row(
-        modifier = modifier.fillMaxWidth().padding(vertical = Calm.metrics.rowVPadding),
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .padding(vertical = Calm.metrics.rowVPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -651,6 +662,7 @@ fun CalmCheckRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
             .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -707,6 +719,7 @@ fun CalmTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modif
     val colors = Calm.colors
     Box(
         modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
             .clip(CalmShapes.button)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),

@@ -180,31 +180,33 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                             CalmSeed.entries.forEach { seed ->
                                 SeedSwatch(
                                     seed = seed,
-                                    selected = UiSettings.seed == seed.key,
-                                    onClick = { UiSettings.updateSeed(seed.key) },
+                                    selected = UiSettings.themeSource == seed.key,
+                                    onClick = { UiSettings.updateThemeSource(seed.key) },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
                         }
                         CalmSegmented(
                             options = listOf(
-                                UiSettings.SEED_SYSTEM to stringResource(R.string.theme_seed_system),
-                                "custom" to stringResource(R.string.theme_seed_custom),
+                                UiSettings.THEME_WALLPAPER to stringResource(R.string.theme_seed_system),
+                                UiSettings.THEME_CUSTOM to stringResource(R.string.theme_seed_custom),
                             ),
-                            selectedKey = if (UiSettings.seed == UiSettings.SEED_SYSTEM || UiSettings.seed == "custom") {
-                                UiSettings.seed
+                            selectedKey = if (UiSettings.themeSource == UiSettings.THEME_WALLPAPER ||
+                                UiSettings.themeSource == UiSettings.THEME_CUSTOM
+                            ) {
+                                UiSettings.themeSource
                             } else {
                                 ""
                             },
-                            onSelect = { UiSettings.updateSeed(it) },
+                            onSelect = { UiSettings.updateThemeSource(it) },
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        if (UiSettings.seed == "custom") {
+                        if (UiSettings.themeSource == UiSettings.THEME_CUSTOM) {
                             CalmTextField(
                                 value = customAccent,
                                 onValueChange = {
                                     customAccent = it
-                                    if (it.length == 7 || it.length == 4) UiSettings.updateCustomAccent(it)
+                                    if (it.removePrefix("#").length == 6) UiSettings.updateCustomAccent(it)
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 label = stringResource(R.string.theme_custom_accent_title),
@@ -226,6 +228,21 @@ internal fun GeneralPanel(manifests: List<PluginManifest>, kernelVersion: String
                         ),
                         selectedKey = UiSettings.density,
                         onSelect = UiSettings::updateDensity,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        stringResource(R.string.library_layout_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Calm.colors.text,
+                    )
+                    CalmSegmented(
+                        options = listOf(
+                            "compact" to stringResource(R.string.library_layout_compact),
+                            "comfortable" to stringResource(R.string.library_layout_comfortable),
+                            "list" to stringResource(R.string.library_layout_list),
+                        ),
+                        selectedKey = UiSettings.libraryLayout,
+                        onSelect = UiSettings::updateLibraryLayout,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

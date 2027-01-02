@@ -60,6 +60,7 @@ import com.sasa.box.ui.calm.CalmButtonVariant
 import com.sasa.box.ui.calm.CalmCard
 import com.sasa.box.ui.calm.CalmCover
 import com.sasa.box.ui.calm.CalmEmptyState
+import com.sasa.box.ui.calm.CalmProgress
 import com.sasa.box.ui.calm.CalmIconButton
 import com.sasa.box.ui.calm.CalmListItem
 import com.sasa.box.ui.calm.CalmPullRefresh
@@ -100,15 +101,12 @@ internal fun AggregateItemRow(
             modifier = Modifier.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CalmCover(modifier = Modifier.width(48.dp).height(66.dp)) {
-                if (!cover.isNullOrBlank()) {
-                    CoverImage(
-                        url = cover,
-                        modifier = Modifier.fillMaxSize(),
-                        headers = coverHeaders,
-                    )
-                }
-            }
+            CalmCover(
+                modifier = Modifier.width(48.dp).height(66.dp),
+                url = cover,
+                headers = coverHeaders,
+                contentDescription = title,
+            )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
@@ -142,6 +140,8 @@ internal fun ShelfCoverCard(
     record: ShelfRecord,
     showTitle: Boolean,
     modifier: Modifier = Modifier,
+    downloadedCount: Int = 0,
+    sourceLang: String? = null,
     onClick: () -> Unit,
 ) {
     CalmSurface(
@@ -152,27 +152,18 @@ internal fun ShelfCoverCard(
         Column {
             CalmCover(
                 modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f),
-                badgeEnd = {
-                    CalmBadge(
-                        text = when (record.item.contentType) {
-                            ContentType.COMIC -> "漫"
-                            ContentType.NOVEL -> "文"
-                            ContentType.VIDEO -> "影"
-                            ContentType.MUSIC -> "音"
-                            else -> "内"
-                        },
-                        tone = CalmTone.Neutral,
-                    )
+                url = record.item.cover,
+                headers = emptyMap(),
+                contentDescription = record.item.title,
+                badgeStart = if (downloadedCount > 0) {
+                    { CalmBadge(text = "已下载 $downloadedCount", tone = CalmTone.Success) }
+                } else {
+                    null
                 },
-            ) {
-                if (!record.item.cover.isNullOrBlank()) {
-                    CoverImage(
-                        url = record.item.cover,
-                        modifier = Modifier.fillMaxSize(),
-                        headers = emptyMap(),
-                    )
-                }
-            }
+                badgeEnd = sourceLang?.takeIf { it.isNotBlank() }?.let { lang ->
+                    { CalmBadge(text = "源·$lang", tone = CalmTone.Neutral) }
+                },
+            )
             if (showTitle) {
                 Text(
                     text = record.item.title,
@@ -190,6 +181,8 @@ internal fun ShelfCoverCard(
 @Composable
 internal fun ShelfListRow(
     record: ShelfRecord,
+    downloadedCount: Int = 0,
+    sourceLang: String? = null,
     onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -198,15 +191,20 @@ internal fun ShelfListRow(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CalmCover(modifier = Modifier.width(48.dp).height(64.dp)) {
-                if (!record.item.cover.isNullOrBlank()) {
-                    CoverImage(
-                        url = record.item.cover,
-                        modifier = Modifier.fillMaxSize(),
-                        headers = emptyMap(),
-                    )
-                }
-            }
+            CalmCover(
+                modifier = Modifier.width(48.dp).height(64.dp),
+                url = record.item.cover,
+                headers = emptyMap(),
+                contentDescription = record.item.title,
+                badgeStart = if (downloadedCount > 0) {
+                    { CalmBadge(text = "已下载 $downloadedCount", tone = CalmTone.Success) }
+                } else {
+                    null
+                },
+                badgeEnd = sourceLang?.takeIf { it.isNotBlank() }?.let { lang ->
+                    { CalmBadge(text = "源·$lang", tone = CalmTone.Neutral) }
+                },
+            )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
@@ -268,6 +266,13 @@ internal fun ContinueRow(record: HistoryRecord, onClick: () -> Unit) {
             record.item.sourceName?.let {
                 CalmBadge(text = it, tone = CalmTone.Neutral)
             }
+        }
+        if (record.total > 0) {
+            val ratio = ((record.page + 1).toFloat() / record.total.toFloat()).coerceIn(0f, 1f)
+            CalmProgress(
+                progress = ratio,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+            )
         }
     }
 }

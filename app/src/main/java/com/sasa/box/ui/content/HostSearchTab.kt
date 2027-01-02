@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MenuBook
@@ -41,6 +42,7 @@ import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.source.ContentSource
 import com.sasa.box.ui.calm.Calm
 import com.sasa.box.ui.calm.CalmBadge
+import com.sasa.box.ui.calm.CalmBanner
 import com.sasa.box.ui.calm.CalmButton
 import com.sasa.box.ui.calm.CalmButtonVariant
 import com.sasa.box.ui.calm.CalmCover
@@ -79,6 +81,7 @@ fun HostSearchTab(
     var searched by remember(hostId) { mutableStateOf(false) }
     var loading by remember(hostId) { mutableStateOf(false) }
     var error by remember(hostId) { mutableStateOf<String?>(null) }
+    var sourceErrors by remember(hostId) { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var detailTarget by remember { mutableStateOf<Pair<ContentSource, MediaItem>?>(null) }
     var refreshing by remember(hostId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -89,13 +92,18 @@ fun HostSearchTab(
         loading = true
         error = null
         searched = true
+        sourceErrors = emptyList()
         scope.launch {
-            val found = try {
+            val outcomes = try {
                 coroutineScope {
                     searchable.map { source ->
                         async(Dispatchers.IO) {
                             try {
-                                source.search(keyword, 1).items.map { source to it }
+                                Triple(
+                                    source,
+                                    source.search(keyword, 1).items.map { source to it },
+                                    null as String?,
+                                )
                             } catch (ce: CancellationException) {
                                 throw ce
                             } catch (t: Throwable) {
@@ -105,10 +113,10 @@ fun HostSearchTab(
                                     throwable = t,
                                     pluginId = source.id,
                                 )
-                                emptyList()
+                                Triple(source, emptyList(), SourceErrors.userMessage(t))
                             }
                         }
-                    }.awaitAll().flatten()
+                    }.awaitAll()
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -122,7 +130,10 @@ fun HostSearchTab(
                 error = ExceptionFormatter.summary(t)
                 emptyList()
             }
-            results = found
+            results = outcomes.flatMap { it.second }
+            sourceErrors = outcomes.mapNotNull { outcome ->
+                outcome.third?.let { outcome.first.name to it }
+            }
             loading = false
             refreshing = false
         }
@@ -186,7 +197,7 @@ fun HostSearchTab(
                     onRetry = { runSearch() },
                     modifier = Modifier.fillMaxSize(),
                 )
-                searched && results.isEmpty() -> CalmEmptyState(
+                searched && results.isEmpty() && sourceErrors.isEmpty() -> CalmEmptyState(
                     icon = Icons.Default.Search,
                     title = if (searchable.isEmpty()) "当前的内容源不支持搜索" else "没有搜索到结果",
                     description = "换个关键词，或确认内容源支持搜索",
@@ -197,6 +208,12 @@ fun HostSearchTab(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    items(sourceErrors, key = { "search-error-${it.first}" }) { (sourceName, message) ->
+                        CalmBanner(
+                            text = "$sourceName：$message",
+                            tone = CalmTone.Warning,
+                        )
+                    }
                     itemsIndexed(
                         items = results,
                         key = { idx, (source, item) -> "${source.id}:${item.id}#$idx" },
@@ -209,23 +226,12 @@ fun HostSearchTab(
                                 modifier = Modifier.padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                CalmCover(modifier = Modifier.width(52.dp).height(70.dp)) {
-                                    val cover = item.cover
-                                    if (!cover.isNullOrBlank()) {
-                                        CoverImage(
-                                            url = cover,
-                                            modifier = Modifier.fillMaxSize(),
-                                            headers = item.coverHeaders,
-                                        )
-                                    } else {
-                                        androidx.compose.material3.Icon(
-                                            Icons.Default.MenuBook,
-                                            contentDescription = null,
-                                            tint = Calm.colors.text3,
-                                            modifier = Modifier.align(Alignment.Center),
-                                        )
-                                    }
-                                }
+                                CalmCover(
+                                    modifier = Modifier.width(52.dp).height(70.dp),
+                                    url = item.cover,
+                                    headers = item.coverHeaders,
+                                    contentDescription = item.title,
+                                )
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(

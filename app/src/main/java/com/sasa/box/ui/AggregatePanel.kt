@@ -61,6 +61,7 @@ import com.sasa.box.ui.calm.CalmCard
 import com.sasa.box.ui.calm.CalmCover
 import com.sasa.box.ui.calm.CalmEmptyState
 import com.sasa.box.ui.calm.CalmIconButton
+import com.sasa.box.ui.calm.CalmProgress
 import com.sasa.box.ui.calm.CalmListItem
 import com.sasa.box.ui.calm.CalmPullRefresh
 import com.sasa.box.ui.calm.CalmSectionHeader
@@ -109,6 +110,8 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
 
     var shelf by remember { mutableStateOf<List<ShelfRecord>>(emptyList()) }
     var history by remember { mutableStateOf<List<HistoryRecord>>(emptyList()) }
+    var downloadedCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var sourceLangs by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
     var detailTarget by remember { mutableStateOf<Triple<ContentSource, MediaItem, String?>?>(null) }
     val libraryLayout = UiSettings.libraryLayout
 
@@ -120,6 +123,33 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
         }
         shelf = loaded.first
         history = loaded.second
+    }
+
+    // 真实下载数 / 来源语言：IO 层查询 OfflineDownloadStore 与 SourceMeta，不在主线程扫文件；
+    // 无数据时不显示徽章（不伪造未读/语言）。
+    LaunchedEffect(shelf, offlineRevision, kernel, revision, sourceRevision) {
+        val (counts, langs) = withContext(Dispatchers.IO) {
+            val countMap = mutableMapOf<String, Int>()
+            val langMap = mutableMapOf<String, String?>()
+            shelf.forEach { record ->
+                val key = "${record.item.sourceId}|${record.item.itemId}"
+                val source = SourceRepository.sourceById(record.item.sourceId)
+                if (source != null) {
+                    langMap[key] = source.meta.lang
+                    countMap[key] = runCatching {
+                        OfflineDownloadStore.downloadedChapterIds(
+                            context = context,
+                            kernel = kernel,
+                            source = source,
+                            itemId = record.item.itemId,
+                        ).size
+                    }.getOrDefault(0)
+                }
+            }
+            countMap to langMap
+        }
+        downloadedCounts = counts
+        sourceLangs = langs
     }
 
     fun openRecord(record: LibraryItem, chapterId: String? = null) {
@@ -243,24 +273,9 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CalmCover(
                                 modifier = Modifier.width(72.dp).aspectRatio(3f / 4f),
-                            ) {
-                                val cover = lastRead.item.cover
-                                if (!cover.isNullOrBlank()) {
-                                    CoverImage(
-                                        url = cover,
-                                        modifier = Modifier.fillMaxSize(),
-                                        headers = emptyMap(),
-                                    )
-                                } else {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            Icons.Default.MenuBook,
-                                            contentDescription = null,
-                                            tint = Calm.colors.text3,
-                                        )
-                                    }
-                                }
-                            }
+                                url = lastRead.item.cover,
+                                contentDescription = lastRead.item.title,
+                            )
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 CalmBadge("继续阅读", tone = CalmTone.Accent)
@@ -283,6 +298,10 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
                                         "第 ${lastRead.page + 1}/${lastRead.total} 页",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Calm.colors.accent,
+                                    )
+                                    CalmProgress(
+                                        progress = ((lastRead.page + 1).toFloat() / lastRead.total.toFloat())
+                                            .coerceIn(0f, 1f),
                                     )
                                 }
                             }
@@ -408,8 +427,11 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
                     items = shelf,
                     key = { record -> "shelf_${record.item.sourceId}_${record.item.itemId}" },
                 ) { record ->
+                    val key = "${record.item.sourceId}|${record.item.itemId}"
                     ShelfListRow(
                         record = record,
+                        downloadedCount = downloadedCounts[key] ?: 0,
+                        sourceLang = sourceLangs[key],
                         onClick = { openRecord(record.item, null) },
                         onRemove = {
                             scope.launch(Dispatchers.IO) {
@@ -444,10 +466,13 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         rowRecords.forEach { record ->
+                            val key = "${record.item.sourceId}|${record.item.itemId}"
                             ShelfCoverCard(
                                 record = record,
                                 showTitle = libraryLayout != "compact",
                                 modifier = Modifier.weight(1f),
+                                downloadedCount = downloadedCounts[key] ?: 0,
+                                sourceLang = sourceLangs[key],
                                 onClick = { openRecord(record.item, null) },
                             )
                         }

@@ -438,16 +438,12 @@ private fun DetailHeader(item: MediaItem, sourceName: String, metadata: Map<Stri
                 .padding(14.dp),
         ) {
             Row(verticalAlignment = Alignment.Top) {
-                CalmCover(modifier = Modifier.width(108.dp).aspectRatio(3f / 4f)) {
-                    val cover = item.cover
-                    if (!cover.isNullOrBlank()) {
-                        CoverImage(
-                            url = cover,
-                            modifier = Modifier.fillMaxSize(),
-                            headers = item.coverHeaders,
-                        )
-                    }
-                }
+                CalmCover(
+                    modifier = Modifier.width(108.dp).aspectRatio(3f / 4f),
+                    url = item.cover,
+                    headers = item.coverHeaders,
+                    contentDescription = item.title,
+                )
                 Spacer(Modifier.width(14.dp))
                 Column(
                     modifier = Modifier.weight(1f),

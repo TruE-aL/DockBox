@@ -19,6 +19,8 @@ android {
 
     defaultConfig {
         minSdk = libs.versions.minSdk.get().toInt()
+        // sasa-ui 是宿主向外部 DEX 插件暴露的 Compose UI ABI 容器：保留公开 Calm API
+        consumerProguardFiles("consumer-rules.pro")
     }
 
     buildTypes {
@@ -56,6 +58,8 @@ dependencies {
     api(libs.androidx.compose.material3)
     api(libs.androidx.compose.material.icons.extended)
     api(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.okhttp)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
 }

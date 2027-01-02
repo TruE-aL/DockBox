@@ -7,6 +7,13 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
+  # PR 只跑只读门禁（pr-check）：不暴露 secrets、不发布 nightly/Release。
+  # 不使用 pull_request_target，避免对不可信 fork 代码授予写权限。
+  pull_request:
+    branches: [ main, ui-calm ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
     inputs:
       release:
@@ -28,8 +35,64 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 安全的 PR 只读检查：独立 job，无 Secrets、无 Release/Packages 写权限。
+  pr-check:
+    name: PR Check (unit + assembleDebug + UI gate)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install required SDK
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n1)"
+          [ -n "$SDKMANAGER" ] || { echo "::error::找不到 sdkmanager"; exit 1; }
+          sdkmanager() { "$SDKMANAGER" "$@"; }
+          yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0"
+
+      - name: chmod gradlew
+        run: chmod +x gradlew
+
+      - name: UI color hardcode gate
+        run: bash tools/check-ui-colors.sh
+
+      - name: Unit tests and assembleDebug
+        run: |
+          ./gradlew :sasa-ui:testDebugUnitTest :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest \
+            :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Upload PR test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-check-reports
+          path: |
+            sasa-ui/build/reports/**
+            app/build/reports/**
+            build/reports/**
+          if-no-files-found: ignore
+          retention-days: 7
+
   build:
     name: Build APK
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -288,7 +351,7 @@ jobs:
           retention-days: 7
 
       - name: Publish nightly Release
-        if: steps.mode.outputs.stable != 'true'
+        if: steps.mode.outputs.stable != 'true' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly
@@ -315,6 +378,7 @@ jobs:
   # QuickJS 与 zstd-kmp 的 Android AAR 均含 x86_64 原生库，宿主已加入 x86_64 ABI。
   instrumented:
     name: Instrumented Smoke (emulator)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -382,7 +446,7 @@ jobs:
   publish-stable:
     name: Publish Stable Pre-release
     needs: [ build, release-instrumented ]
-    if: needs.build.outputs.stable == 'true'
+    if: github.event_name != 'pull_request' && needs.build.outputs.stable == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -418,6 +482,7 @@ jobs:
   # 现有 debug 冒烟仍由上面的 instrumented job 保留。
   release-instrumented:
     name: Release + Market Plugins Instrumented (emulator)
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

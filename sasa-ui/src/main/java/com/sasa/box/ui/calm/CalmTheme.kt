@@ -98,6 +98,9 @@ data class CalmColors(
     val shadowColor: Color,
     val density: CalmDensity,
     val isDark: Boolean,
+    /** 视频/图片阅读画布底色（命名令牌，替代主 UI 中直接写 Color.Black/White）。 */
+    val mediaCanvas: Color = Color.Black,
+    val onMediaCanvas: Color = Color.White,
 ) {
     val isCompact: Boolean get() = density == CalmDensity.Compact
     val rowVPadding: Dp get() = if (isCompact) 8.dp else 11.dp
@@ -326,9 +329,9 @@ val LocalCalmMetrics = staticCompositionLocalOf {
     CalmMetrics(
         density = CalmDensity.Compact,
         rowVPadding = 8.dp,
-        buttonHeight = 44.dp,
-        iconButtonSize = 40.dp,
-        chipHeight = 34.dp,
+        buttonHeight = 48.dp,
+        iconButtonSize = 48.dp,
+        chipHeight = 36.dp,
         inputHeight = 48.dp,
     )
 }
@@ -480,9 +483,9 @@ fun CalmTheme(
     val metrics = CalmMetrics(
         density = density,
         rowVPadding = colors.rowVPadding,
-        buttonHeight = 44.dp,
-        iconButtonSize = 40.dp,
-        chipHeight = 34.dp,
+        buttonHeight = 48.dp,
+        iconButtonSize = 48.dp,
+        chipHeight = 36.dp,
         inputHeight = 48.dp,
     )
     CompositionLocalProvider(

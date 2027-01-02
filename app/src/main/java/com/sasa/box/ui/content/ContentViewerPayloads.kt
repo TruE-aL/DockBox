@@ -74,6 +74,7 @@ import com.sasa.box.kernel.plugin.HostContentViewCallbacks
 import com.sasa.box.kernel.plugin.HostContentViewProvider
 import com.sasa.box.kernel.plugin.HostContentViewRequest
 import com.sasa.box.kernel.source.ContentSource
+import com.sasa.box.ui.calm.Calm
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -277,7 +278,7 @@ private fun VideoPlayer(url: String, headers: Map<String, String>) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Calm.colors.mediaCanvas),
     ) {
         AndroidView(
             factory = { ctx ->
@@ -288,7 +289,7 @@ private fun VideoPlayer(url: String, headers: Map<String, String>) {
         error?.let {
             Text(
                 text = it,
-                color = Color.White,
+                color = Calm.colors.onMediaCanvas,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
                 style = MaterialTheme.typography.bodySmall,
             )

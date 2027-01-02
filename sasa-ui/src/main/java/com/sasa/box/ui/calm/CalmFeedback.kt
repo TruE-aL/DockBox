@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,15 +49,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -511,19 +518,71 @@ fun CalmNavBar(
 @Composable
 fun CalmCover(
     modifier: Modifier = Modifier,
+    url: String? = null,
+    headers: Map<String, String> = emptyMap(),
+    contentDescription: String? = null,
+    contentScale: ContentScale = ContentScale.Crop,
     progress: Float? = null,
     badgeStart: (@Composable () -> Unit)? = null,
     badgeEnd: (@Composable () -> Unit)? = null,
-    content: @Composable BoxScope.() -> Unit,
+    placeholder: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val colors = Calm.colors
+    var bitmap by remember(url, headers) { mutableStateOf<ImageBitmap?>(null) }
+    var failed by remember(url, headers) { mutableStateOf(false) }
+    var loading by remember(url, headers) {
+        mutableStateOf(!url.isNullOrBlank() && CalmImageLoader.cached(url, headers) == null)
+    }
+    LaunchedEffect(url, headers) {
+        val target = url?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        bitmap = CalmImageLoader.cached(target, headers)
+        if (bitmap != null) {
+            failed = false
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        failed = false
+        runCatching { CalmImageLoader.load(target, headers) }
+            .onSuccess {
+                bitmap = it
+                loading = false
+            }
+            .onFailure {
+                failed = true
+                loading = false
+            }
+    }
     Box(
         modifier = modifier
             .clip(CalmShapes.cover)
             .background(colors.surface2)
             .border(1.dp, colors.border, CalmShapes.cover),
     ) {
-        content()
+        val current = bitmap
+        when {
+            current != null -> Image(
+                bitmap = current,
+                contentDescription = contentDescription,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = contentScale,
+            )
+            loading -> CalmSkeleton(Modifier.fillMaxSize(), CalmShapes.cover)
+            else -> {
+                if (placeholder != null) {
+                    placeholder()
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.Icon(
+                            imageVector = Icons.Default.MenuBook,
+                            contentDescription = contentDescription,
+                            tint = colors.text3,
+                            modifier = Modifier.size(if (failed) 24.dp else 28.dp),
+                        )
+                    }
+                }
+            }
+        }
         if (badgeStart != null) {
             Box(Modifier.align(Alignment.TopStart).padding(6.dp)) { badgeStart() }
         }

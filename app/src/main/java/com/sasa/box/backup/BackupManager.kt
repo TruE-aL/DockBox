@@ -113,9 +113,10 @@ object BackupManager {
                         edgeOnlyPageSwipe = UiSettings.edgeOnlyPageSwipe,
                         sidebarOrder = uiPrefs.getString("sidebar_order", null),
                         cleartextAllowedHosts = CleartextAllowlist.allowedHosts().sorted(),
-                        themeSeed = UiSettings.seed,
+                        themeSource = UiSettings.themeSource,
                         customAccent = UiSettings.customAccent,
                         density = UiSettings.density,
+                        libraryLayout = UiSettings.libraryLayout,
                     ),
                     trust = trust,
                 )
@@ -195,9 +196,10 @@ object BackupManager {
             val existingDynamicColor = UiSettings.dynamicColor
             val existingPureBlack = UiSettings.pureBlack
             val existingEdgeSwipe = UiSettings.edgeOnlyPageSwipe
-            val existingSeed = UiSettings.seed
+            val existingThemeSource = UiSettings.themeSource
             val existingCustomAccent = UiSettings.customAccent
             val existingDensity = UiSettings.density
+            val existingLibraryLayout = UiSettings.libraryLayout
             val uiPrefs = context.getSharedPreferences("dockbox_ui", Context.MODE_PRIVATE)
             val existingSidebarOrder = uiPrefs.getString("sidebar_order", null)
             val existingCleartextHosts = CleartextAllowlist.allowedHosts()
@@ -267,9 +269,13 @@ object BackupManager {
                     dynamicColor = bundle.settings.dynamicColor,
                     pureBlack = bundle.settings.pureBlack,
                     edgeOnlyPageSwipe = bundle.settings.edgeOnlyPageSwipe,
-                    seed = bundle.settings.themeSeed?.takeIf { it.isNotBlank() } ?: UiSettings.DEFAULT_SEED,
+                    themeSource = bundle.settings.themeSource
+                        ?: UiSettings.DEFAULT_THEME_SOURCE,
                     customAccent = bundle.settings.customAccent.orEmpty(),
-                    density = bundle.settings.density?.takeIf { it.isNotBlank() } ?: UiSettings.DEFAULT_DENSITY,
+                    density = bundle.settings.density
+                        ?: UiSettings.DEFAULT_DENSITY,
+                    libraryLayout = bundle.settings.libraryLayout
+                        ?: UiSettings.DEFAULT_LIBRARY_LAYOUT,
                 )
                 val order = bundle.settings.sidebarOrder
                 uiPrefs.edit().apply {
@@ -339,9 +345,10 @@ object BackupManager {
                         existingDynamicColor,
                         existingPureBlack,
                         existingEdgeSwipe,
-                        existingSeed,
+                        existingThemeSource,
                         existingCustomAccent,
                         existingDensity,
+                        existingLibraryLayout,
                     )
                     uiPrefs.edit().apply {
                         if (existingSidebarOrder.isNullOrBlank()) remove("sidebar_order")

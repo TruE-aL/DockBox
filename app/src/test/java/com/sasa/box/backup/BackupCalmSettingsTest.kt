@@ -22,24 +22,45 @@ class BackupCalmSettingsTest {
         """.trimIndent()
         val parsed = Gson().fromJson(oldJson, BackupSettings::class.java)
         assertEquals(listOf("https://example.com/market.json"), parsed.marketIndexUrls)
-        assertNull(parsed.themeSeed)
+        assertNull(parsed.themeSource)
         assertNull(parsed.density)
         assertNull(parsed.customAccent)
-        assertEquals(UiSettings.DEFAULT_SEED, parsed.themeSeed ?: UiSettings.DEFAULT_SEED)
+        assertNull(parsed.libraryLayout)
+        assertEquals(UiSettings.DEFAULT_THEME_SOURCE, parsed.themeSource ?: UiSettings.DEFAULT_THEME_SOURCE)
         assertEquals(UiSettings.DEFAULT_DENSITY, parsed.density ?: UiSettings.DEFAULT_DENSITY)
+        assertEquals(
+            UiSettings.DEFAULT_LIBRARY_LAYOUT,
+            parsed.libraryLayout ?: UiSettings.DEFAULT_LIBRARY_LAYOUT,
+        )
     }
 
     @Test
     fun `new backup settings round trip calm fields`() {
         val original = BackupSettings(
-            themeSeed = "iris",
+            themeSource = "iris",
             customAccent = "#123456",
             density = "comfortable",
+            libraryLayout = "list",
         )
         val gson = Gson()
         val restored = gson.fromJson(gson.toJson(original), BackupSettings::class.java)
-        assertEquals("iris", restored.themeSeed)
+        assertEquals("iris", restored.themeSource)
         assertEquals("#123456", restored.customAccent)
         assertEquals("comfortable", restored.density)
+        assertEquals("list", restored.libraryLayout)
+    }
+
+    @Test
+    fun `invalid theme source custom accent density and layout fall back safely`() {
+        assertEquals("sky", UiSettings.sanitizeThemeSource("not-a-seed"))
+        assertEquals("wallpaper", UiSettings.sanitizeThemeSource("system"))
+        assertEquals("wallpaper", UiSettings.sanitizeThemeSource(null, fallback = "wallpaper"))
+        assertEquals("mint", UiSettings.sanitizeThemeSource("  MINT "))
+        assertEquals("", UiSettings.sanitizeCustomAccent("not-a-color"))
+        assertEquals("#2B8CEE", UiSettings.sanitizeCustomAccent("2b8cee"))
+        assertEquals("", UiSettings.sanitizeCustomAccent("#12345"))
+        assertEquals("compact", UiSettings.sanitizeDensity("weird"))
+        assertEquals("comfortable", UiSettings.sanitizeLibraryLayout("weird"))
+        assertEquals("list", UiSettings.sanitizeLibraryLayout("LIST"))
     }
 }

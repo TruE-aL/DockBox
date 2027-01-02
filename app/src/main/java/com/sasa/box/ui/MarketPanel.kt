@@ -98,6 +98,7 @@ internal fun MarketPanel(
         if (loading) return
         loading = true
         scope.launch {
+            val previous = loadResult
             val result = runCatching { MarketRepository.load(context, forceRefresh) }
                 .getOrElse { error ->
                     if (error is CancellationException) {
@@ -111,10 +112,19 @@ internal fun MarketPanel(
                         "加载市场索引失败：${ExceptionFormatter.summary(error)}",
                         error,
                     )
-                    MarketLoadResult(
-                        plugins = emptyList(),
-                        sourceErrors = listOf(ExceptionFormatter.summary(error)),
-                    )
+                    val summary = ExceptionFormatter.summary(error)
+                    // 保留已加载的旧内容，只显示局部错误 Banner；仅首次空白加载失败才显示空态
+                    if (previous != null && previous.plugins.isNotEmpty()) {
+                        previous.copy(
+                            sourceErrors = (previous.sourceErrors + "刷新失败：$summary").distinct(),
+                            fromCache = true,
+                        )
+                    } else {
+                        MarketLoadResult(
+                            plugins = emptyList(),
+                            sourceErrors = listOf(summary),
+                        )
+                    }
                 }
             loadResult = result
             loading = false
