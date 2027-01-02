@@ -2,7 +2,7 @@ name: Build DockBox
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, ui-calm ]
     tags: [ 'v*' ]
     paths-ignore:
       - '**.md'
