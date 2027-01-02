@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -160,7 +161,7 @@ internal fun ShelfCoverCard(
         stringResource(R.string.badge_source_lang, it)
     }
     CalmSurface(
-        modifier = modifier,
+        modifier = modifier.testTag("shelf_grid_${record.item.sourceId}_${record.item.itemId}"),
         shadow = true,
         onClick = onClick,
     ) {
@@ -205,7 +206,10 @@ internal fun ShelfListRow(
     val sourceLangLabel = sourceLang?.takeIf { it.isNotBlank() }?.let {
         stringResource(R.string.badge_source_lang, it)
     }
-    CalmSurface(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
+    CalmSurface(
+        modifier = Modifier.fillMaxWidth().testTag("shelf_list_${record.item.sourceId}_${record.item.itemId}"),
+        onClick = onClick,
+    ) {
         Row(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,

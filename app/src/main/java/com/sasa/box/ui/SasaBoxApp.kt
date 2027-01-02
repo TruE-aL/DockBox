@@ -51,6 +51,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -262,11 +263,16 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
         ) { padding ->
             CompositionLocalProvider(LocalOverscrollFactory provides null) {
-                BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+                BoxWithConstraints(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .testTag("dock_pager_state_${pagerState.settledPage}_${ui.selectedId}"),
+                ) {
                     val edgeOnly = UiSettings.edgeOnlyPageSwipe
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().testTag("dock_pager"),
                         userScrollEnabled = !edgeOnly,
                         // 让相邻页参与组合，拖动时两侧页面跟手滑入
                         beyondViewportPageCount = 1,

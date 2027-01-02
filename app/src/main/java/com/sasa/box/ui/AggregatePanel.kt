@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -191,7 +192,7 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().testTag("aggregate_list"),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -244,7 +245,10 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
             val lastRead = history.firstOrNull()
             if (lastRead != null) {
                 item {
-                    CalmCard(onClick = { openRecord(lastRead.item, lastRead.chapterId) }) {
+                    CalmCard(
+                        modifier = Modifier.testTag("continue_big_card"),
+                        onClick = { openRecord(lastRead.item, lastRead.chapterId) },
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CalmCover(
                                 modifier = Modifier.width(72.dp).aspectRatio(3f / 4f),

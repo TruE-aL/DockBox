@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -166,7 +167,7 @@ private fun SidebarRow(
         }
     } else {
         CalmSurface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("sidebar_row_${destination.id}"),
             color = if (selected) colors.accentSoft else androidx.compose.ui.graphics.Color.Transparent,
             border = selected,
             shadow = false,
