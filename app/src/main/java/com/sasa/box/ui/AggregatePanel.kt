@@ -78,6 +78,7 @@ import com.sasa.box.ui.content.SourceErrors
 import com.sasa.box.ui.content.SourceRepository
 import com.sasa.box.ui.theme.UiSettings
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -86,7 +87,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
+internal fun AggregatePanel(
+    kernel: SasaKernel,
+    revision: Long,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
     val context = LocalContext.current
     val sourceRevision by SourceRepository.revision.collectAsStateWithLifecycle()
     val libraryRevision by LibraryStore.revision.collectAsStateWithLifecycle()
@@ -117,7 +122,7 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
     }
 
     LaunchedEffect(libraryRevision, kernel, refreshTick) {
-        val loaded = withContext(Dispatchers.IO) {
+        val loaded = withContext(ioDispatcher) {
             runCatching {
                 LibraryStore.shelf(context) to LibraryStore.history(context, 40)
             }.getOrElse { emptyList<ShelfRecord>() to emptyList<HistoryRecord>() }
@@ -129,7 +134,7 @@ internal fun AggregatePanel(kernel: SasaKernel, revision: Long) {
     // 真实下载数 / 来源语言：IO 层查询 OfflineDownloadStore 与 SourceMeta，不在主线程扫文件；
     // 无数据时不显示徽章（不伪造未读/语言）。
     LaunchedEffect(shelf, offlineRevision, kernel, revision, sourceRevision) {
-        val (counts, langs) = withContext(Dispatchers.IO) {
+        val (counts, langs) = withContext(ioDispatcher) {
             val countMap = mutableMapOf<String, Int>()
             val langMap = mutableMapOf<String, String?>()
             shelf.forEach { record ->

@@ -32,6 +32,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.plugin.HostCustomScreen
@@ -77,6 +79,7 @@ internal fun HostModule(
     warnings: List<String>,
     onUninstall: (PluginManifest) -> Unit,
     onSelectSubTab: (Int) -> Unit,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val contentType = destination.contentType ?: return
     val hostId = destination.hostId ?: return
@@ -143,6 +146,7 @@ internal fun HostModule(
                     contentType = contentType,
                     revision = revision,
                     onOpenSources = { onSelectSubTab(2) },
+                    ioDispatcher = ioDispatcher,
                 )
                 1 -> HostSearchTab(
                     kernel = kernel,

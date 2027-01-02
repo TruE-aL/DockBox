@@ -52,6 +52,7 @@ import com.sasa.box.ui.calm.CalmPullRefresh
 import com.sasa.box.ui.calm.CalmSkeletonGrid
 import com.sasa.box.ui.calm.CalmTone
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -64,6 +65,7 @@ fun HostDiscoverTab(
     contentType: ContentType,
     revision: Long,
     onOpenSources: () -> Unit,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     val sourceRevision by SourceRepository.revision.collectAsStateWithLifecycle()
     val sources = remember(kernel, contentType, revision, sourceRevision) {
@@ -91,7 +93,7 @@ fun HostDiscoverTab(
         loading = true
         error = null
         try {
-            items = withContext(Dispatchers.IO) { source.home() }
+            items = withContext(ioDispatcher) { source.home() }
             loading = false
             refreshing = false
         } catch (ce: CancellationException) {

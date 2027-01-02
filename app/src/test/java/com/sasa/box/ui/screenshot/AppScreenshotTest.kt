@@ -174,7 +174,11 @@ class AppScreenshotTest {
             ) {
                 Box(Modifier.fillMaxSize().background(Calm.colors.bg)) {
                     when (screenState) {
-                    "aggregate" -> AggregatePanel(kernel = kernel, revision = 1L)
+                    "aggregate" -> AggregatePanel(
+                        kernel = kernel,
+                        revision = 1L,
+                        ioDispatcher = Dispatchers.Unconfined,
+                    )
                     "general" -> GeneralPanel(
                         manifests = listOf(hostManifest, fakeAddonManifest()),
                         kernelVersion = "0.2.2",
@@ -212,6 +216,7 @@ class AppScreenshotTest {
                         warnings = emptyList(),
                         onUninstall = {},
                         onSelectSubTab = {},
+                        ioDispatcher = Dispatchers.Unconfined,
                     )
                     "host_search" -> HostModule(
                         kernel = kernel,
@@ -221,6 +226,7 @@ class AppScreenshotTest {
                         warnings = emptyList(),
                         onUninstall = {},
                         onSelectSubTab = {},
+                        ioDispatcher = Dispatchers.Unconfined,
                     )
                     "host_sources" -> HostModule(
                         kernel = kernel,
@@ -230,6 +236,7 @@ class AppScreenshotTest {
                         warnings = emptyList(),
                         onUninstall = {},
                         onSelectSubTab = {},
+                        ioDispatcher = Dispatchers.Unconfined,
                     )
                     "host_settings" -> HostModule(
                         kernel = kernel,
@@ -239,6 +246,7 @@ class AppScreenshotTest {
                         warnings = emptyList(),
                         onUninstall = {},
                         onSelectSubTab = {},
+                        ioDispatcher = Dispatchers.Unconfined,
                     )
                     }
                 }
