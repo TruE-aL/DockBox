@@ -2,6 +2,8 @@ package com.sasa.box.ui.screenshot
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,6 +33,7 @@ import com.sasa.box.ui.HostModule
 import com.sasa.box.ui.MarketEntryCard
 import com.sasa.box.ui.PluginDashboard
 import com.sasa.box.ui.buildDestinations
+import com.sasa.box.ui.calm.Calm
 import com.sasa.box.ui.calm.CalmSectionHeader
 import com.sasa.box.ui.content.SourceRepository
 import com.sasa.box.ui.theme.SasaBoxTheme
@@ -166,7 +169,8 @@ class AppScreenshotTest {
                 customAccent = "#2B8CEE",
                 density = "comfortable",
             ) {
-                when (screenState) {
+                Box(Modifier.fillMaxSize().background(Calm.colors.bg)) {
+                    when (screenState) {
                     "aggregate" -> AggregatePanel(kernel = kernel, revision = 1L)
                     "general" -> GeneralPanel(
                         manifests = listOf(hostManifest, fakeAddonManifest()),
@@ -233,6 +237,7 @@ class AppScreenshotTest {
                         onUninstall = {},
                         onSelectSubTab = {},
                     )
+                    }
                 }
             }
         }
