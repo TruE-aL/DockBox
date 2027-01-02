@@ -2,6 +2,7 @@ package com.sasa.box.ui.screenshot
 
 import android.app.Application
 import android.content.Context
+import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
@@ -40,10 +41,12 @@ import com.sasa.box.ui.theme.SasaBoxTheme
 import com.sasa.box.ui.theme.UiSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -248,15 +251,24 @@ class AppScreenshotTest {
             composeRule.waitForIdle()
             for ((screen, marker) in screens) {
                 composeRule.runOnUiThread { screenState = screen }
-                composeRule.waitForIdle()
-                composeRule.waitUntil(10_000) {
-                    composeRule.onAllNodesWithText(marker, substring = true)
-                        .fetchSemanticsNodes().isNotEmpty()
-                }
-                composeRule.waitForIdle()
+                awaitText(marker)
                 ScreenshotVerifier.verify("$screen-${mode.key}", composeRule)
             }
         }
+    }
+
+    /** 推进 Robolectric 主 Looper，等待异步加载后的真实内容出现。 */
+    private fun awaitText(text: String, timeoutMs: Long = 10_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            if (composeRule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()) {
+                return
+            }
+            Thread.sleep(25)
+        }
+        fail("等待界面文本超时：$text")
     }
 
     private fun fakeAddonManifest() = PluginManifest(
