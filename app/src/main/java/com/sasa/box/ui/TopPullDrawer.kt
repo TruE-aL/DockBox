@@ -114,15 +114,19 @@ internal class TopPullDrawerState {
 internal fun Modifier.topPullGesture(
     state: TopPullDrawerState,
     scope: CoroutineScope,
+    topBarState: androidx.compose.material3.TopAppBarState,
     drawerHeightPx: Float,
     openThresholdPx: Float,
     enabled: Boolean = true,
 ): Modifier = if (!enabled) {
     this
 } else {
-    pointerInput(state, scope, drawerHeightPx, openThresholdPx) {
+    pointerInput(state, scope, topBarState, drawerHeightPx, openThresholdPx) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            val collapsed = topBarState.heightOffsetLimit != 0f &&
+                topBarState.heightOffset <= topBarState.heightOffsetLimit + 2f
+            if (collapsed) return@awaitEachGesture
             val slop = viewConfiguration.touchSlop
             var totalX = 0f
             var totalY = 0f

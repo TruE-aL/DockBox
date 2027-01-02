@@ -198,13 +198,10 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
             val density = LocalDensity.current
             val drawerHeightPx = with(density) { drawerHeight.toPx() }
             val openThresholdPx = with(density) { 48.dp.toPx() }
-            val topBarCollapsed = topBarState.heightOffset <= topBarState.heightOffsetLimit + 2f
-
             val topBar: @Composable () -> Unit = {
                 DockTopAppBar(
                     title = previewDestination.title,
                     isPhone = isPhone,
-                    pullEnabled = isPhone && !topBarCollapsed,
                     drawerState = drawerState,
                     drawerHeightPx = drawerHeightPx,
                     openThresholdPx = openThresholdPx,

@@ -92,8 +92,9 @@ class HostTabBarTest {
         composeRule.onNodeWithTag("host_tab_1").performClick()
         composeRule.waitForIdle()
         assertEquals(1, selectedTab.intValue)
+        val expectedPlaceholder = context.getString(com.sasa.box.R.string.ui_search_host, "测试插件")
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithText("搜索 测试插件").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText(expectedPlaceholder).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("host_tab_row").assertExists()
     }

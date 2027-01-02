@@ -172,7 +172,7 @@ class DockBoxAggregateUiTest {
             composeRule.onAllNodesWithTag("dock_search_input").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("dock_search_input").performTextInput("关键词")
-        composeRule.onNodeWithText("搜索").performClick()
+        composeRule.onNodeWithText(context.getString(com.sasa.box.R.string.ui_search_placeholder)).performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("aggregate_search_results").fetchSemanticsNodes().isNotEmpty()
         }

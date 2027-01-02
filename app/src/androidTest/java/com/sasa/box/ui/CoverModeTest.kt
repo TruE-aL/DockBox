@@ -79,8 +79,9 @@ class CoverModeTest {
                 composeRule.onAllNodesWithText("双模式封面作品").fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithTag("aggregate_list").performScrollToNode(hasText("画廊"))
-        composeRule.onNodeWithText("画廊").performClick()
+        val galleryLabel = context.getString(com.sasa.box.R.string.library_layout_gallery)
+        composeRule.onNodeWithTag("aggregate_list").performScrollToNode(hasText(galleryLabel))
+        composeRule.onNodeWithText(galleryLabel).performClick()
         composeRule.waitUntil(5_000) { UiSettings.libraryLayout == "gallery" }
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithText("双模式封面作品").fetchSemanticsNodes().isEmpty() &&

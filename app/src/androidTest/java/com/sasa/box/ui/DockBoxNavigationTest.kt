@@ -106,8 +106,9 @@ class DockBoxNavigationTest {
         composeRule.waitUntil(10_000) {
             composeRule.onAllNodesWithTag("aggregate_list").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("aggregate_list").performScrollToNode(hasText("列表"))
-        composeRule.onNodeWithText("列表").performClick()
+        val listLabel = context.getString(com.sasa.box.R.string.library_layout_list)
+        composeRule.onNodeWithTag("aggregate_list").performScrollToNode(hasText(listLabel))
+        composeRule.onNodeWithText(listLabel).performClick()
         assertEquals("list", UiSettings.libraryLayout)
 
         composeRule.onNodeWithTag("aggregate_list").performScrollToNode(hasText("书架构图测试"))
