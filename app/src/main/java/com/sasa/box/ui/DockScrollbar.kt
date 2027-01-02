@@ -57,7 +57,7 @@ internal fun DockScrollbar(state: LazyListState, modifier: Modifier = Modifier) 
                     detectVerticalDragGestures { change, drag ->
                         change.consume()
                         val trackPx = (boxHeightPx - thumbHeightPx).coerceAtLeast(1f)
-                        val next = (ratio + drag.y / trackPx).coerceIn(0f, 1f)
+                        val next = (ratio + drag / trackPx).coerceIn(0f, 1f)
                         val target = (next * (total - 1)).toInt().coerceIn(0, total - 1)
                         scope.launch { state.scrollToItem(target) }
                     }
