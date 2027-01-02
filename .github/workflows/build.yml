@@ -177,8 +177,7 @@ jobs:
           fi
 
       - name: Record screenshot baselines (temporary)
-        run: ./gradlew :sasa-ui:testDebugUnitTest :app:testDebugUnitTest \
-          -Pscreenshots.record=true --tests '*ScreenshotTest*' --no-daemon --stacktrace
+        run: ./gradlew :sasa-ui:testDebugUnitTest :app:testDebugUnitTest -Pscreenshots.record=true --tests '*ScreenshotTest*' --no-daemon --stacktrace
 
       - name: Upload screenshot outputs (temporary)
         if: always()
