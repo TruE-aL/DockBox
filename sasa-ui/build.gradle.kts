@@ -43,6 +43,12 @@ android {
             withSourcesJar()
         }
     }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 kotlin {
@@ -61,8 +67,45 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.robolectric.nativeruntime)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+}
+
+// 截图测试与 Robolectric NATIVE 图形：预取 SDK 34 与 native runtime，离线运行避免测试时拉 Maven Central。
+val robolectricDeps by configurations.creating
+dependencies {
+    robolectricDeps("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    robolectricDeps(libs.robolectric.nativeruntime)
+}
+
+val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
+val copyRobolectricDeps = tasks.register<Copy>("copyRobolectricDeps") {
+    from(robolectricDeps)
+    into(robolectricDepsDir)
+}
+
+val screenshotsBaselineDir = layout.projectDirectory.dir("src/test/resources/screenshots")
+val screenshotsOutputDir = layout.buildDirectory.dir("outputs/screenshots")
+
+tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectricDeps)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricDepsDir.get().asFile.absolutePath)
+    systemProperty("screenshots.baselineDir", screenshotsBaselineDir.asFile.absolutePath)
+    systemProperty("screenshots.outputDir", screenshotsOutputDir.get().asFile.absolutePath)
+    systemProperty(
+        "screenshots.record",
+        providers.gradleProperty("screenshots.record").orNull ?: "false",
+    )
 }
 
 val sasaUiVersion: String = (findProperty("sasaUiVersion") as String?) ?: "0.1.0"

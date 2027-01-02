@@ -13,6 +13,15 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
+        // 仅 Robolectric / Roborazzi 走 Google 的 Maven Central 镜像，规避仓库 429 限流。
+        maven {
+            name = "GoogleMavenCentralMirror"
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+            content {
+                includeGroup("org.robolectric")
+                includeGroup("io.github.takahirom.roborazzi")
+            }
+        }
         google()
         mavenCentral()
         maven("https://maven.aliyun.com/repository/public")
