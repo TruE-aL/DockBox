@@ -47,3 +47,14 @@
 # Release androidTest 的 androidx.test runner 会经目标 App classloader 解析
 # androidx.tracing.Trace；R8 裁剪掉它会导致 instrumentation 启动即崩溃。
 -keep class androidx.tracing.** { *; }
+
+# Release 设备回归测试（MarketPluginRegressionTest）在 R8 下需要与宿主保持相同
+# 的类名/成员/调用形态；只保留测试实际调用的公开入口，不影响其他业务裁剪。
+-keep class com.sasa.box.plugin.PluginBootstrap { *; }
+-keep class com.sasa.box.plugin.PluginBootstrap$* { *; }
+-keep class com.sasa.box.plugin.PluginOperationException { *; }
+-keep class com.sasa.box.market.MarketRepository { *; }
+-keep class com.sasa.box.market.MarketRepository$* { *; }
+-keep class com.sasa.box.market.MarketPlugin { *; }
+-keep class com.sasa.box.market.MarketLoadResult { *; }
+-keep class com.sasa.box.BuildConfig { *; }
