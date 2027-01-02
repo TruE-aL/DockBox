@@ -257,11 +257,12 @@ class AppScreenshotTest {
         }
     }
 
-    /** 推进 Robolectric 主 Looper，等待异步加载后的真实内容出现。 */
+    /** 推进 Robolectric 主 Looper/Choreographer，等待异步加载后的真实内容出现。 */
     private fun awaitText(text: String, timeoutMs: Long = 10_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
+        val shadowLooper = Shadows.shadowOf(Looper.getMainLooper())
         while (System.currentTimeMillis() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            shadowLooper.idleFor(java.time.Duration.ofMillis(50))
             composeRule.waitForIdle()
             if (composeRule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()) {
                 return
