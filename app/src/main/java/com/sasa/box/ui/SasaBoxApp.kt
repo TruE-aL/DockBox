@@ -37,6 +37,7 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +68,7 @@ import kotlin.math.roundToInt
 
 /**
  * DockBox 主界面（Venera-Next 交互范式）：
- * - 手机（<600dp）：顶部下拉抽屉 + 底栏 + 整页 HorizontalPager 跟手翻页
+ * - 手机（<600dp）：顶部下拉抽屉 + 底部上拉抽屉/常驻手柄 + 整页 HorizontalPager 跟手翻页
  * - 中屏（600–1300dp）：收起 NavigationRail（仅图标）+ 顶栏搜索
  * - 宽屏（≥1300dp）：扩展 PermanentDrawerSheet + 顶栏搜索
  * - 顶栏 LargeTopAppBar 随页面滚动折叠；HOST 内子 Tab 在顶部
@@ -89,7 +90,13 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
     val pendingCrash by Diagnostics.pendingCrash.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val drawerState = remember { TopPullDrawerState() }
+    val drawerState = remember { PullDrawerState() }
+    val bottomDrawerState = remember { PullDrawerState() }
+    // 两个抽屉互斥：打开任一个前先关闭另一个（scrim 点击各自只关自己）。
+    SideEffect {
+        drawerState.beforeOpen = { bottomDrawerState.close(scope) }
+        bottomDrawerState.beforeOpen = { drawerState.close(scope) }
+    }
     val topBarState = rememberTopAppBarState()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(topBarState)
     val noticeSink = remember(viewModel) { { message: String -> viewModel.notify(message) } }
@@ -107,8 +114,11 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
     val currentDestination = remember(pagerState, destinations) {
         derivedStateOf { destinations.getOrNull(pagerState.currentPage) ?: destinations.first() }
     }
-    val drawerBlocking by remember(drawerState) {
-        derivedStateOf { drawerState.isOpen || drawerState.progress > 0.01f }
+    val drawerBlocking by remember(drawerState, bottomDrawerState) {
+        derivedStateOf {
+            drawerState.isOpen || drawerState.progress > 0.01f ||
+                bottomDrawerState.isOpen || bottomDrawerState.progress > 0.01f
+        }
     }
 
     LaunchedEffect(destinations.size) {
@@ -243,10 +253,13 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
                         snackbarHost = { SnackbarHost(snackbarHostState) },
                         topBar = topBar,
                         bottomBar = {
-                            PhoneNavigationBar(
-                                destinations = destinations,
-                                currentId = currentDestination.value.id,
-                                onSelect = { viewModel.selectDestination(it.id) },
+                            BottomNavHandle(
+                                currentTitle = currentDestination.value.title,
+                                onOpen = { bottomDrawerState.open(scope) },
+                                state = bottomDrawerState,
+                                scope = scope,
+                                drawerHeightPx = drawerHeightPx,
+                                openThresholdPx = openThresholdPx,
                             )
                         },
                         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -298,6 +311,19 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
                     onSelect = { dest ->
                         viewModel.selectDestination(dest.id)
                         drawerState.close(scope)
+                    },
+                    onToggleEditing = { viewModel.setEditingOrder(!ui.editingOrder) },
+                    onMove = moveDestination,
+                )
+                BottomPullDrawer(
+                    state = bottomDrawerState,
+                    destinations = destinations,
+                    currentId = currentDestination.value.id,
+                    editing = ui.editingOrder,
+                    drawerHeight = drawerHeight,
+                    onSelect = { dest ->
+                        viewModel.selectDestination(dest.id)
+                        bottomDrawerState.close(scope)
                     },
                     onToggleEditing = { viewModel.setEditingOrder(!ui.editingOrder) },
                     onMove = moveDestination,

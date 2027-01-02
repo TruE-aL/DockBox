@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -46,7 +48,18 @@ class AdaptiveNavigationTest {
             DockBoxTheme(themeSource = "custom", customAccent = "#2B8CEE", darkTheme = false) {
                 Box(Modifier.requiredSize(widthDp.dp, 600.dp)) {
                     when (navFormForWidth(widthDp)) {
-                        NavForm.PHONE -> PhoneNavigationBar(destinations, "a", {})
+                        NavForm.PHONE -> {
+                            val scope = rememberCoroutineScope()
+                            val state = remember { PullDrawerState() }
+                            BottomNavHandle(
+                                currentTitle = "通用",
+                                onOpen = { state.open(scope) },
+                                state = state,
+                                scope = scope,
+                                drawerHeightPx = 600f,
+                                openThresholdPx = 48f,
+                            )
+                        }
                         NavForm.MEDIUM -> DockNavigationRail(destinations, "a", {})
                         NavForm.EXPANDED -> Row { DockExpandedSidebar(destinations, "a", {}) }
                     }
@@ -56,9 +69,10 @@ class AdaptiveNavigationTest {
     }
 
     @Test
-    fun phoneWidth_411dp_rendersBottomNavigationBar() {
+    fun phoneWidth_411dp_rendersBottomHandleWithoutNavigationBar() {
         renderForWidth(411f)
-        composeRule.onNodeWithTag("nav_bar_phone").assertExists()
+        composeRule.onNodeWithTag("nav_handle").assertExists()
+        composeRule.onNodeWithTag("nav_bar_phone").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_rail_medium").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_drawer_expanded").assertDoesNotExist()
     }
@@ -68,6 +82,7 @@ class AdaptiveNavigationTest {
         renderForWidth(900f)
         composeRule.onNodeWithTag("nav_rail_medium").assertExists()
         composeRule.onNodeWithTag("nav_bar_phone").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_handle").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_drawer_expanded").assertDoesNotExist()
     }
 
@@ -77,6 +92,7 @@ class AdaptiveNavigationTest {
         composeRule.onNodeWithTag("nav_drawer_expanded").assertExists()
         composeRule.onNodeWithTag("sidebar_row_a").assertExists()
         composeRule.onNodeWithTag("nav_bar_phone").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_handle").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_rail_medium").assertDoesNotExist()
     }
 }

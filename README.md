@@ -1,7 +1,7 @@
 # DockBox
 
 > UI 使用 **Compose 原生 Material 3 + 动态取色**，交互范式参考 **Venera-Next（GPL-3.0）**：
-> 手机顶部下拉抽屉 + 底部导航、600/1300dp 三态自适应导航、滚动折叠顶栏、全屏搜索态、封面详情/画廊双模式；
+> 手机顶部下拉抽屉 + 底部上拉抽屉/常驻手柄、600/1300dp 三态自适应导航、滚动折叠顶栏、全屏搜索态、封面详情/画廊双模式；
 > 主题只保留「跟随壁纸 / 自定义颜色」，支持 AMOLED 纯黑。
 
 **Android 插件宿主。** 内核不认识任何具体内容类型 —— 视频、漫画、小说、音乐
@@ -40,7 +40,7 @@ app（宿主） ──→ sasa-kernel（内核）
 ## 界面与交互（Compose Material 3）
 
 - **主题**：`DockBoxTheme` 直接包 `MaterialTheme`；`wallpaper` 在 Android 12+ 用系统动态取色、低版本回落 M3 默认方案；`custom` 用 materialkolor 从用户色派生；「纯黑背景」走 AMOLED 方案。不再有自定义色板/形状/密度令牌，`Color(0x...)` 由 `tools/check-ui-colors.sh` 门禁拦截。
-- **导航**：`<600dp` 手机底部 `NavigationBar`，顶栏下拉或 ☰ 打开顶部下拉抽屉（目的地芯片网格，编辑态长按拖动排序）；`600–1300dp` 左侧收起 `NavigationRail`；`≥1300dp` 左侧展开导航。手机支持整页横向跟手翻页（可设仅边缘 24dp 切页），宽屏点击切换。
+- **导航**：`<600dp` 手机无底栏，底部常驻手柄 `BottomNavHandle`（点按或上拉打开底部抽屉），顶栏下拉或 ☰ 打开顶部下拉抽屉（两者共享同一套目的地芯片网格与编辑态长按拖动排序、互斥打开）；`600–1300dp` 左侧收起 `NavigationRail`；`≥1300dp` 左侧展开导航。手机支持整页横向跟手翻页（可设仅边缘 24dp 切页），宽屏点击切换。
 - **内容**：顶栏随滚动折叠；HOST 四子 Tab 位于顶部 `ScrollableTabRow`；搜索为全屏搜索态（返回键先收起搜索态）；书架/历史/发现/搜索结果统一 `DockBoxCover` 并提供「详细 / 画廊 / 列表」显示模式；长列表右侧有可拖拽滚动条。
 - **反馈**：全局 Snackbar（无 Toast），危险操作使用 `AlertDialog` 确认。
 - 设计参考：交互与信息架构借鉴 [Venera-Next](https://github.com/CyrilPeng/Venera-Next)（GPL-3.0），不复制其 Dart 源码。
@@ -49,7 +49,7 @@ app（宿主） ──→ sasa-kernel（内核）
 
 ## 主插件热插拔（HOST）
 
-外部 DEX 插件也可以声明 `kind: HOST`，安装后自动出现在导航入口（手机底栏 / 顶栏下拉抽屉，宽屏侧栏），卸载后即时消失：
+外部 DEX 插件也可以声明 `kind: HOST`，安装后自动出现在导航入口（手机底部抽屉 / 顶栏下拉抽屉，宽屏侧栏），卸载后即时消失：
 
 - 入口类必须无参构造，依赖通过 `onInstall(context)` 的 `PluginContext` 获取（如 `context.runtime("python")`）。
 - 内核记录 `Source` / `SourceFactory` 归属：卸载 HOST 时自动注销工厂、移除并 `close()` 名下所有源。

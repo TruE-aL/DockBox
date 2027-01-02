@@ -1,6 +1,7 @@
 package com.sasa.box.ui
 
 import android.content.Context
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -12,7 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -64,7 +65,9 @@ class DockBoxNavigationTest {
     fun sidebarClickAndSwipe_syncPagerSettledPageWithViewModel() {
         val viewModel = ViewModelProvider(composeRule.activity)[AppViewModel::class.java]
 
-        composeRule.onNodeWithTag("dock_top_bar").performTouchInput { swipeDown(durationMillis = 200) }
+        composeRule.onNodeWithTag("nav_handle").performTouchInput {
+            swipe(start = center, end = center + Offset(0f, -320f), durationMillis = 200)
+        }
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodesWithTag("sidebar_row___market").fetchSemanticsNodes().isNotEmpty()
         }
@@ -74,7 +77,7 @@ class DockBoxNavigationTest {
         }
         assertEquals("__market", viewModel.uiState.value.selectedId)
         composeRule.waitUntil(5_000) {
-            composeRule.onAllNodesWithTag("top_pull_drawer").fetchSemanticsNodes().isEmpty()
+            composeRule.onAllNodesWithTag("bottom_pull_drawer").fetchSemanticsNodes().isEmpty()
         }
 
         composeRule.onNodeWithTag("dock_pager").performTouchInput { swipeLeft() }

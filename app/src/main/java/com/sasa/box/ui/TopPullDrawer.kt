@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -38,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -67,9 +69,12 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** 顶部下拉抽屉状态：锚点 0f（关闭）与 1f（打开），动画 200–250ms FastOutSlowIn。 */
+/** 抽屉边缘：顶部（从顶栏下拉）与底部（从底部手柄上拉）。 */
+internal enum class DrawerEdge { TOP, BOTTOM }
+
+/** 通用上下拉抽屉状态：锚点 0f（关闭）与 1f（打开），动画 200–250ms FastOutSlowIn。 */
 @Stable
-internal class TopPullDrawerState {
+internal class PullDrawerState {
     private val anim = Animatable(0f)
     private var job: Job? = null
     private var dragProgress by mutableStateOf<Float?>(null)
@@ -77,9 +82,13 @@ internal class TopPullDrawerState {
     var isOpen by mutableStateOf(false)
         private set
 
+    /** 打开前回调：两个抽屉互斥时用于先关闭另一个。 */
+    var beforeOpen: (() -> Unit)? = null
+
     val progress: Float get() = dragProgress ?: anim.value
 
     fun open(scope: CoroutineScope) {
+        beforeOpen?.invoke()
         val start = progress
         isOpen = true
         job?.cancel()
@@ -108,25 +117,30 @@ internal class TopPullDrawerState {
 }
 
 /**
- * 仅在顶栏区域识别的下拉手势：纵向位移 > 横向位移 1.5 倍且超过触摸阈值才认定下拉；
+ * 上下拉抽屉手势：仅在挂载区域识别，纵向位移 > 横向位移 1.5 倍且超过触摸阈值才认定。
+ * - TOP：向下拉（totalY > 0），顶栏折叠后禁用；
+ * - BOTTOM：向上拉（totalY < 0），由调用方只挂在底部手柄区域。
  * 松手超过阈值打开抽屉，否则回弹关闭。横滑/斜滑不消费，交给子组件与 Pager。
  */
-internal fun Modifier.topPullGesture(
-    state: TopPullDrawerState,
+internal fun Modifier.pullDrawerGesture(
+    state: PullDrawerState,
     scope: CoroutineScope,
-    topBarState: androidx.compose.material3.TopAppBarState,
+    edge: DrawerEdge,
     drawerHeightPx: Float,
     openThresholdPx: Float,
+    topBarState: TopAppBarState? = null,
     enabled: Boolean = true,
 ): Modifier = if (!enabled) {
     this
 } else {
-    pointerInput(state, scope, topBarState, drawerHeightPx, openThresholdPx) {
+    pointerInput(state, scope, edge, topBarState, drawerHeightPx, openThresholdPx) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            val collapsed = topBarState.heightOffsetLimit != 0f &&
-                topBarState.heightOffset <= topBarState.heightOffsetLimit + 2f
-            if (collapsed) return@awaitEachGesture
+            if (edge == DrawerEdge.TOP && topBarState != null) {
+                val collapsed = topBarState.heightOffsetLimit != 0f &&
+                    topBarState.heightOffset <= topBarState.heightOffsetLimit + 2f
+                if (collapsed) return@awaitEachGesture
+            }
             val slop = viewConfiguration.touchSlop
             var totalX = 0f
             var totalY = 0f
@@ -142,15 +156,18 @@ internal fun Modifier.topPullGesture(
                 totalY += delta.y
                 if (!change.pressed) break
                 if (!vertical && !canceled && (abs(totalX) > slop || abs(totalY) > slop)) {
-                    vertical = totalY > 0f && totalY > abs(totalX) * 1.5f
+                    val along = if (edge == DrawerEdge.TOP) totalY else -totalY
+                    vertical = along > 0f && along > abs(totalX) * 1.5f
                     if (!vertical) canceled = true
                 }
                 if (vertical) {
                     change.consume()
-                    state.dragTo(totalY / drawerHeightPx.coerceAtLeast(1f))
+                    val along = if (edge == DrawerEdge.TOP) totalY else -totalY
+                    state.dragTo(along / drawerHeightPx.coerceAtLeast(1f))
                 }
             }
-            if (vertical && totalY >= openThresholdPx && totalY > abs(totalX) * 1.5f) {
+            val along = if (edge == DrawerEdge.TOP) totalY else -totalY
+            if (vertical && along >= openThresholdPx && along > abs(totalX) * 1.5f) {
                 state.open(scope)
             } else if (vertical) {
                 state.close(scope)
@@ -159,10 +176,17 @@ internal fun Modifier.topPullGesture(
     }
 }
 
+/**
+ * 通用抽屉面板：顶部/底部共用同一套内容（FlowRow 芯片、编辑顺序、长按拖动 + 上下移兜底）。
+ *
+ * @param edge TOP=从顶部滑入、圆角在底部两角、scrim 在下方；
+ *             BOTTOM=从底部滑入、圆角在顶部两角（24dp）、底部避开系统手势条。
+ */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-internal fun TopPullDrawer(
-    state: TopPullDrawerState,
+internal fun PullDrawerPanel(
+    state: PullDrawerState,
+    edge: DrawerEdge,
     destinations: List<Destination>,
     currentId: String,
     editing: Boolean,
@@ -177,10 +201,14 @@ internal fun TopPullDrawer(
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val heightPx = with(density) { drawerHeight.toPx() }
+    val isTop = edge == DrawerEdge.TOP
+    val rootTag = if (isTop) "top_pull_drawer_root" else "bottom_pull_drawer_root"
+    val scrimTag = if (isTop) "drawer_scrim" else "bottom_drawer_scrim"
+    val panelTag = if (isTop) "top_pull_drawer" else "bottom_pull_drawer"
     BackHandler(enabled = state.isOpen || progress > 0.01f) {
         state.close(scope)
     }
-    Box(Modifier.fillMaxSize().testTag("top_pull_drawer_root")) {
+    Box(Modifier.fillMaxSize().testTag(rootTag)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -190,16 +218,22 @@ internal fun TopPullDrawer(
                     indication = null,
                     onClick = { state.close(scope) },
                 )
-                .testTag("drawer_scrim"),
+                .testTag(scrimTag),
         )
         Surface(
             modifier = Modifier
-                .align(Alignment.TopCenter)
+                .align(if (isTop) Alignment.TopCenter else Alignment.BottomCenter)
                 .fillMaxWidth()
                 .height(drawerHeight)
-                .graphicsLayer { translationY = -(1f - progress) * heightPx }
-                .testTag("top_pull_drawer"),
-            shape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp),
+                .graphicsLayer {
+                    translationY = (if (isTop) -1f else 1f) * (1f - progress) * heightPx
+                }
+                .testTag(panelTag),
+            shape = if (isTop) {
+                RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
+            } else {
+                RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            },
             color = colors.surfaceContainer,
             tonalElevation = 3.dp,
             shadowElevation = 6.dp,
@@ -207,13 +241,13 @@ internal fun TopPullDrawer(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
+                    .then(if (isTop) Modifier.statusBarsPadding() else Modifier.navigationBarsPadding())
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = "DockBox",
+                            text = if (isTop) "DockBox" else stringResource(R.string.nav_bottom_drawer_title),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface,
@@ -283,6 +317,56 @@ internal fun TopPullDrawer(
             }
         }
     }
+}
+
+/** 顶部下拉抽屉（与底部抽屉共用 [PullDrawerPanel]）。 */
+@Composable
+internal fun TopPullDrawer(
+    state: PullDrawerState,
+    destinations: List<Destination>,
+    currentId: String,
+    editing: Boolean,
+    drawerHeight: Dp,
+    onSelect: (Destination) -> Unit,
+    onToggleEditing: () -> Unit,
+    onMove: (from: Int, to: Int) -> Unit,
+) {
+    PullDrawerPanel(
+        state = state,
+        edge = DrawerEdge.TOP,
+        destinations = destinations,
+        currentId = currentId,
+        editing = editing,
+        drawerHeight = drawerHeight,
+        onSelect = onSelect,
+        onToggleEditing = onToggleEditing,
+        onMove = onMove,
+    )
+}
+
+/** 底部上拉抽屉（手机形态由底部手柄上拉或点击打开）。 */
+@Composable
+internal fun BottomPullDrawer(
+    state: PullDrawerState,
+    destinations: List<Destination>,
+    currentId: String,
+    editing: Boolean,
+    drawerHeight: Dp,
+    onSelect: (Destination) -> Unit,
+    onToggleEditing: () -> Unit,
+    onMove: (from: Int, to: Int) -> Unit,
+) {
+    PullDrawerPanel(
+        state = state,
+        edge = DrawerEdge.BOTTOM,
+        destinations = destinations,
+        currentId = currentId,
+        editing = editing,
+        drawerHeight = drawerHeight,
+        onSelect = onSelect,
+        onToggleEditing = onToggleEditing,
+        onMove = onMove,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)

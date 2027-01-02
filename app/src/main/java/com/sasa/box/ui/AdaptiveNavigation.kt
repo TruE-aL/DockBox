@@ -8,8 +8,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -29,31 +27,6 @@ internal fun navFormForWidth(widthDp: Float): NavForm = when {
     widthDp < 600f -> NavForm.PHONE
     widthDp < 1300f -> NavForm.MEDIUM
     else -> NavForm.EXPANDED
-}
-
-@Composable
-internal fun PhoneNavigationBar(
-    destinations: List<Destination>,
-    currentId: String,
-    onSelect: (Destination) -> Unit,
-) {
-    NavigationBar(modifier = Modifier.testTag("nav_bar_phone")) {
-        destinations.forEach { destination ->
-            NavigationBarItem(
-                selected = destination.id == currentId,
-                onClick = { onSelect(destination) },
-                icon = { Icon(destination.icon, contentDescription = destination.title) },
-                label = {
-                    Text(
-                        text = destination.title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                modifier = Modifier.testTag("nav_item_${destination.id}"),
-            )
-        }
-    }
 }
 
 @Composable

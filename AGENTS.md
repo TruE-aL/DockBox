@@ -34,7 +34,9 @@
 - 主题源只有两项：`wallpaper`（跟随壁纸，Android 12+ 动态取色，低版本 M3 默认方案）与 `custom`（自定义颜色，materialkolor 派生）；
   旧六种子值在 `sanitizeThemeSource` 统一迁移为 `wallpaper`；`UiSettings` 保存 `themeSource` / `customAccent` / `libraryLayout` /
   `pureBlack` / `edgeOnlyPageSwipe`（无 density；旧备份中的 density 忽略，旧 themeSource/libraryLayout 可恢复）。
-- 导航：手机（<600dp）底部 `NavigationBar` + 顶栏下拉/☰ 打开的 `TopPullDrawer`（最高抽屉入口，仅顶栏区域下拉触发，纵向/横向 >1.5 且 >48dp）；
+- 导航：手机（<600dp）无底栏：底部常驻手柄 `BottomNavHandle`（44dp + 当前页标题，点击或上拉打开底部抽屉配置 `PullDrawerPanel(edge=BOTTOM)`），
+  与顶栏下拉/☰ 打开的顶部抽屉 `PullDrawerPanel(edge=TOP)` 共享同一套 `PullDrawerState` / 抽屉内容，两个抽屉互斥（打开一个先关另一个）；
+  底部手势只在手柄区域识别且系统手势条不参与，内容区上拉不打开。
   600–1300dp 左侧收起 `NavigationRail`；≥1300dp 左侧扩展导航；宽屏点击切页不翻页；☰ 在宽屏隐藏。
   `HorizontalPager` 参数（`beyondViewportPageCount=1`、`pageSpacing=56dp`、`PagerSnapDistance.atMost(1)`、`snapPositionalThreshold=0.12f`）
   与 `edgeOnlyPageSwipe` 只影响手机形态，不得改动。
@@ -554,7 +556,7 @@ CatVod 解析要点：`vod_play_from` / `vod_play_url` 用 `$$$` 分隔线路、
 | `plugin-test-filter`（APK 形态） | ✅ 产出，真机装载成功并挂载到 `host.comic/content.filter` |
 | 真机 DEX 插件链路 | ✅ Android 15 / SDK 35 上验证通过，详见下方 |
 | 清空 AVBox 业务代码 | ✅ 499 个 Kotlin 文件已删，备份在 `backup-avbox-full` |
-| UI 骨架 | ✅ Compose 原生 Material 3 + Venera 交互：手机底栏 + 顶栏下拉抽屉，600/1300dp 三态自适应导航，折叠顶栏，全屏搜索态，封面双模式，平滑滚动条，Snackbar |
+| UI 骨架 | ✅ Compose 原生 Material 3 + Venera 交互：手机底部手柄/上拉抽屉 + 顶栏下拉抽屉，600/1300dp 三态自适应导航，折叠顶栏，全屏搜索态，封面双模式，平滑滚动条，Snackbar |
 | 分仓库准备 | ✅ 内核可发 GitHub Packages，见 `docs/PluginRepo.md` |
 | 自动发 Release | ✅ tag `nightly`，已验证 |
 | ARM 本地构建 | ✅ `build-local.sh`，4m10s |

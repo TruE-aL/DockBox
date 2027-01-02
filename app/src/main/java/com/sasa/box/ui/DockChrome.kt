@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 internal fun DockTopAppBar(
     title: String,
     isPhone: Boolean,
-    drawerState: TopPullDrawerState,
+    drawerState: PullDrawerState,
     drawerHeightPx: Float,
     openThresholdPx: Float,
     ready: Boolean,
@@ -59,12 +59,13 @@ internal fun DockTopAppBar(
     LargeTopAppBar(
         modifier = Modifier
             .testTag("dock_top_bar")
-            .topPullGesture(
+            .pullDrawerGesture(
                 state = drawerState,
                 scope = scope,
-                topBarState = scrollBehavior.state,
+                edge = DrawerEdge.TOP,
                 drawerHeightPx = drawerHeightPx,
                 openThresholdPx = openThresholdPx,
+                topBarState = scrollBehavior.state,
                 enabled = isPhone,
             ),
         title = { Text(text = title, maxLines = 1, overflow = TextOverflow.Ellipsis) },

@@ -30,6 +30,8 @@
     <string name="drawer_edit_order">编辑顺序</string>
     <string name="drawer_edit_done">完成</string>
     <string name="drawer_drag_hint">长按并拖动可调整顺序</string>
+    <string name="nav_handle_desc">导航：%1$s</string>
+    <string name="nav_bottom_drawer_title">前往</string>
     <string name="search_back">收起搜索</string>
     <string name="cover_layout_toggle">切换显示模式</string>
     <string name="pure_black_title">AMOLED 纯黑</string>

@@ -30,6 +30,8 @@
     <string name="drawer_edit_order">Edit order</string>
     <string name="drawer_edit_done">Done</string>
     <string name="drawer_drag_hint">Long-press and drag to reorder</string>
+    <string name="nav_handle_desc">Navigation: %1$s</string>
+    <string name="nav_bottom_drawer_title">Go to</string>
     <string name="search_back">Close search</string>
     <string name="cover_layout_toggle">Toggle display mode</string>
     <string name="pure_black_title">AMOLED black</string>
