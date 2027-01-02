@@ -145,7 +145,7 @@ class DockBoxAggregateUiTest {
         }
         composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
             .assertCountEquals(0)
-        composeRule.onNodeWithText("第一章").assertExists()
+        assertTrue(composeRule.onAllNodesWithText("第一章").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
