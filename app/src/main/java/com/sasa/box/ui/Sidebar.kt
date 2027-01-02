@@ -1,5 +1,7 @@
 package com.sasa.box.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,29 +11,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.NavigationDrawerItemDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sasa.box.BuildConfig
+import com.sasa.box.ui.calm.Calm
+import com.sasa.box.ui.calm.CalmBadge
+import com.sasa.box.ui.calm.CalmDivider
+import com.sasa.box.ui.calm.CalmIconButton
+import com.sasa.box.ui.calm.CalmReorderButtons
+import com.sasa.box.ui.calm.CalmSurface
+import com.sasa.box.ui.calm.CalmTone
 
 @Composable
 internal fun SidebarContent(
@@ -43,38 +43,50 @@ internal fun SidebarContent(
     onToggleEditing: () -> Unit,
     onMove: (from: Int, to: Int) -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
+    val colors = Calm.colors
+    Column(Modifier.fillMaxSize().background(colors.bg)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 20.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 22.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "DOCK",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Black,
+                        color = colors.accent,
+                    )
+                    Text(
+                        text = "BOX",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Light,
+                        color = colors.text,
+                    )
+                }
                 Text(
-                    text = "DOCKBOX",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = if (editing) "调整顺序：↑ ↓" else "插件宿主",
+                    text = if (editing) "调整顺序：↑ ↓" else "Calm 插件宿主",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colors.text2,
                 )
             }
-            IconButton(onClick = onToggleEditing) {
-                Icon(
-                    imageVector = if (editing) Icons.Default.Done else Icons.Default.Edit,
-                    contentDescription = if (editing) "完成排序" else "调整侧边栏顺序",
-                )
-            }
+            CalmIconButton(
+                icon = if (editing) Icons.Default.Done else Icons.Default.Edit,
+                contentDescription = if (editing) "完成排序" else "调整侧边栏顺序",
+                onClick = onToggleEditing,
+            )
         }
 
-        Spacer(Modifier.height(12.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(Modifier.height(14.dp))
+        CalmDivider()
         Spacer(Modifier.height(8.dp))
 
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             items(count = destinations.size, key = { destinations[it].id }) { index ->
                 val dest = destinations[index]
                 SidebarRow(
@@ -90,14 +102,22 @@ internal fun SidebarContent(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Text(
-            text = "v${BuildConfig.VERSION_NAME} · 内核 ${kernelVersion ?: "-"} · " +
-                "${destinations.count { it.kind == DestinationKind.HOST }} 个主插件",
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        CalmDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "v${BuildConfig.VERSION_NAME} · 内核 ${kernelVersion ?: "-"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.text3,
+                modifier = Modifier.weight(1f),
+            )
+            CalmBadge(
+                text = "${destinations.count { it.kind == DestinationKind.HOST }} 个主插件",
+                tone = CalmTone.Neutral,
+            )
+        }
     }
 }
 
@@ -112,38 +132,66 @@ private fun SidebarRow(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
 ) {
+    val colors = Calm.colors
     if (editing) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-            shape = RoundedCornerShape(28.dp),
-            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        CalmSurface(
+            modifier = Modifier.fillMaxWidth(),
+            color = if (selected) colors.accentSoft else colors.surface,
+            border = selected,
+            shadow = false,
         ) {
             Row(
-                modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(destination.icon, contentDescription = null)
-                Spacer(Modifier.width(16.dp))
+                Icon(destination.icon, contentDescription = null, tint = colors.accent)
+                Spacer(Modifier.width(14.dp))
                 Text(
                     text = destination.title,
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelLarge,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                IconButton(onClick = onMoveUp, enabled = canMoveUp) {
-                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = "上移")
-                }
-                IconButton(onClick = onMoveDown, enabled = canMoveDown) {
-                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = "下移")
-                }
+                CalmReorderButtons(
+                    canMoveUp = canMoveUp,
+                    canMoveDown = canMoveDown,
+                    onMoveUp = onMoveUp,
+                    onMoveDown = onMoveDown,
+                )
             }
         }
     } else {
-        NavigationDrawerItem(
-            label = { Text(destination.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            selected = selected,
+        CalmSurface(
+            modifier = Modifier.fillMaxWidth(),
+            color = if (selected) colors.accentSoft else androidx.compose.ui.graphics.Color.Transparent,
+            border = selected,
+            shadow = false,
             onClick = onSelect,
-            icon = { Icon(destination.icon, contentDescription = null) },
-            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
-        )
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = destination.icon,
+                    contentDescription = null,
+                    tint = if (selected) colors.accent else colors.text2,
+                )
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    text = destination.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) colors.accent else colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (selected) {
+                    CalmBadge(text = "当前", tone = CalmTone.Accent)
+                }
+            }
+        }
     }
 }

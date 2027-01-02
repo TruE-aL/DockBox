@@ -113,6 +113,9 @@ object BackupManager {
                         edgeOnlyPageSwipe = UiSettings.edgeOnlyPageSwipe,
                         sidebarOrder = uiPrefs.getString("sidebar_order", null),
                         cleartextAllowedHosts = CleartextAllowlist.allowedHosts().sorted(),
+                        themeSeed = UiSettings.seed,
+                        customAccent = UiSettings.customAccent,
+                        density = UiSettings.density,
                     ),
                     trust = trust,
                 )
@@ -192,6 +195,9 @@ object BackupManager {
             val existingDynamicColor = UiSettings.dynamicColor
             val existingPureBlack = UiSettings.pureBlack
             val existingEdgeSwipe = UiSettings.edgeOnlyPageSwipe
+            val existingSeed = UiSettings.seed
+            val existingCustomAccent = UiSettings.customAccent
+            val existingDensity = UiSettings.density
             val uiPrefs = context.getSharedPreferences("dockbox_ui", Context.MODE_PRIVATE)
             val existingSidebarOrder = uiPrefs.getString("sidebar_order", null)
             val existingCleartextHosts = CleartextAllowlist.allowedHosts()
@@ -261,6 +267,9 @@ object BackupManager {
                     dynamicColor = bundle.settings.dynamicColor,
                     pureBlack = bundle.settings.pureBlack,
                     edgeOnlyPageSwipe = bundle.settings.edgeOnlyPageSwipe,
+                    seed = bundle.settings.themeSeed?.takeIf { it.isNotBlank() } ?: UiSettings.DEFAULT_SEED,
+                    customAccent = bundle.settings.customAccent.orEmpty(),
+                    density = bundle.settings.density?.takeIf { it.isNotBlank() } ?: UiSettings.DEFAULT_DENSITY,
                 )
                 val order = bundle.settings.sidebarOrder
                 uiPrefs.edit().apply {
@@ -326,7 +335,14 @@ object BackupManager {
                         existingTrust.forEach { (id, key) -> putString(KEY_TRUST_PREFIX + id, key) }
                     }.commit()
                     MarketSettings.setIndexUrls(context, existingMarketIndexes)
-                    UiSettings.applyBackup(existingDynamicColor, existingPureBlack, existingEdgeSwipe)
+                    UiSettings.applyBackup(
+                        existingDynamicColor,
+                        existingPureBlack,
+                        existingEdgeSwipe,
+                        existingSeed,
+                        existingCustomAccent,
+                        existingDensity,
+                    )
                     uiPrefs.edit().apply {
                         if (existingSidebarOrder.isNullOrBlank()) remove("sidebar_order")
                         else putString("sidebar_order", existingSidebarOrder)

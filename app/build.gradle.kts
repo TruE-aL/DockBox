@@ -7,7 +7,7 @@ plugins {
 }
 
 val appVersionName: String = providers.gradleProperty("appVersionName").orNull
-    ?.takeIf { it.isNotBlank() } ?: "0.2.2"
+    ?.takeIf { it.isNotBlank() } ?: "0.3.0"
 
 /**
  * 单调递增的 versionCode：major*1_000_000 + minor*10_000 + patch*100。
@@ -127,6 +127,7 @@ androidComponents {
 
 dependencies {
     implementation(project(":sasa-kernel"))
+    implementation(project(":sasa-ui"))
     // Python 运行时服务契约（AIDL + 接口），实际运行时在独立侧载 APK 中
     implementation(project(":runtime-python-api"))
     implementation(project(":plugin-video-zero"))

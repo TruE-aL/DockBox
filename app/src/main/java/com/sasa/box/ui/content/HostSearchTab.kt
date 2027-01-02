@@ -1,8 +1,5 @@
 package com.sasa.box.ui.content
 
-import com.sasa.box.diagnostics.Diagnostics
-import com.sasa.box.diagnostics.ExceptionFormatter
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,14 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,17 +28,29 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sasa.box.diagnostics.Diagnostics
+import com.sasa.box.diagnostics.ExceptionFormatter
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.Capability
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.source.ContentSource
+import com.sasa.box.ui.calm.Calm
+import com.sasa.box.ui.calm.CalmBadge
+import com.sasa.box.ui.calm.CalmButton
+import com.sasa.box.ui.calm.CalmButtonVariant
+import com.sasa.box.ui.calm.CalmCover
+import com.sasa.box.ui.calm.CalmEmptyState
+import com.sasa.box.ui.calm.CalmErrorState
+import com.sasa.box.ui.calm.CalmPullRefresh
+import com.sasa.box.ui.calm.CalmSearchBar
+import com.sasa.box.ui.calm.CalmSkeleton
+import com.sasa.box.ui.calm.CalmSurface
+import com.sasa.box.ui.calm.CalmTone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -75,6 +80,7 @@ fun HostSearchTab(
     var loading by remember(hostId) { mutableStateOf(false) }
     var error by remember(hostId) { mutableStateOf<String?>(null) }
     var detailTarget by remember { mutableStateOf<Pair<ContentSource, MediaItem>?>(null) }
+    var refreshing by remember(hostId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun runSearch() {
@@ -118,6 +124,7 @@ fun HostSearchTab(
             }
             results = found
             loading = false
+            refreshing = false
         }
     }
 
@@ -132,108 +139,114 @@ fun HostSearchTab(
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
+            CalmSearchBar(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.weight(1f),
-                label = { Text("搜索 $hostName") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { runSearch() }),
+                placeholder = "搜索 $hostName",
+                onSearch = { runSearch() },
+                enabled = !loading,
             )
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { runSearch() }, enabled = query.isNotBlank() && !loading) {
-                Text("搜索")
-            }
+            CalmButton(
+                text = "搜索",
+                onClick = { runSearch() },
+                enabled = query.isNotBlank() && !loading,
+                loading = loading,
+                variant = CalmButtonVariant.Primary,
+            )
         }
 
-        when {
-            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            error != null -> Box(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = error.orEmpty(),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            searched && results.isEmpty() -> Box(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = if (searchable.isEmpty()) "当前的内容源不支持搜索" else "没有搜索到结果",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                itemsIndexed(
-                    items = results,
-                    key = { idx, (source, item) -> "${source.id}:${item.id}#$idx" },
-                ) { _, (source, item) ->
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { detailTarget = source to item },
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(56.dp)
-                                    .height(78.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                            ) {
-                                val cover = item.cover
-                                if (!cover.isNullOrBlank()) {
-                                    CoverImage(
-                                        url = cover,
-                                        modifier = Modifier.fillMaxSize(),
-                                        headers = item.coverHeaders,
-                                    )
-                                }
-                            }
+        CalmPullRefresh(
+            refreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                runSearch()
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            when {
+                loading -> Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    repeat(4) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CalmSkeleton(Modifier.width(56.dp).height(78.dp))
                             Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = item.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                item.subtitle?.takeIf { it.isNotBlank() }?.let {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CalmSkeleton(Modifier.fillMaxWidth(0.7f).height(14.dp))
+                                CalmSkeleton(Modifier.fillMaxWidth(0.45f).height(11.dp))
+                            }
+                        }
+                    }
+                }
+                error != null -> CalmErrorState(
+                    message = error.orEmpty(),
+                    onRetry = { runSearch() },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                searched && results.isEmpty() -> CalmEmptyState(
+                    icon = Icons.Default.Search,
+                    title = if (searchable.isEmpty()) "当前的内容源不支持搜索" else "没有搜索到结果",
+                    description = "换个关键词，或确认内容源支持搜索",
+                    modifier = Modifier.fillMaxSize(),
+                )
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    itemsIndexed(
+                        items = results,
+                        key = { idx, (source, item) -> "${source.id}:${item.id}#$idx" },
+                    ) { _, (source, item) ->
+                        CalmSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { detailTarget = source to item },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CalmCover(modifier = Modifier.width(52.dp).height(70.dp)) {
+                                    val cover = item.cover
+                                    if (!cover.isNullOrBlank()) {
+                                        CoverImage(
+                                            url = cover,
+                                            modifier = Modifier.fillMaxSize(),
+                                            headers = item.coverHeaders,
+                                        )
+                                    } else {
+                                        androidx.compose.material3.Icon(
+                                            Icons.Default.MenuBook,
+                                            contentDescription = null,
+                                            tint = Calm.colors.text3,
+                                            modifier = Modifier.align(Alignment.Center),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
-                                        text = it,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
+                                        text = item.title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Calm.colors.text,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    item.subtitle?.takeIf { it.isNotBlank() }?.let {
+                                        Text(
+                                            text = it,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Calm.colors.text2,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    CalmBadge(text = source.name, tone = CalmTone.Accent)
                                 }
-                                Text(
-                                    text = source.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             }
                         }
                     }

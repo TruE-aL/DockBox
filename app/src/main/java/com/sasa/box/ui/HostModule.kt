@@ -41,6 +41,10 @@ import com.sasa.box.kernel.plugin.HostUiProvider
 import com.sasa.box.kernel.plugin.PluginContext
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.HostViewPolicy
+import com.sasa.box.ui.calm.Calm
+import com.sasa.box.ui.calm.CalmCard
+import com.sasa.box.ui.calm.CalmNavBar
+import com.sasa.box.ui.calm.CalmNavItem
 import com.sasa.box.ui.content.HostDiscoverTab
 import com.sasa.box.ui.content.HostSearchTab
 import com.sasa.box.ui.content.HostSourcesTab
@@ -198,25 +202,12 @@ private fun HostBottomBar(
     }
     val safeSelected = selected.coerceIn(0, (tabs.size - 1).coerceAtLeast(0))
     val accent = parseAccentColor(accentColor)
-    NavigationBar {
-        tabs.forEachIndexed { index, tab ->
-            NavigationBarItem(
-                selected = index == safeSelected,
-                onClick = { onSelect(index) },
-                icon = { Icon(tab.icon, contentDescription = tab.title) },
-                label = { Text(tab.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                colors = if (accent != null) {
-                    NavigationBarItemDefaults.colors(
-                        selectedIconColor = accent,
-                        selectedTextColor = accent,
-                        indicatorColor = accent.copy(alpha = 0.18f),
-                    )
-                } else {
-                    NavigationBarItemDefaults.colors()
-                },
-            )
-        }
-    }
+    CalmNavBar(
+        items = tabs.map { CalmNavItem(title = it.title, icon = it.icon) },
+        selectedIndex = safeSelected,
+        onSelect = onSelect,
+        accentColor = accent,
+    )
 }
 
 @Composable
@@ -307,16 +298,12 @@ private fun HostSettingsTab(
             item { HintCard("没有子插件挂在这个主插件上") }
         } else {
             items(children, key = { it }) { id ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
+                CalmCard(padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
                     Text(
                         text = id,
-                        modifier = Modifier.padding(16.dp),
                         fontFamily = FontFamily.Monospace,
                         style = MaterialTheme.typography.bodyMedium,
+                        color = Calm.colors.text,
                     )
                 }
             }

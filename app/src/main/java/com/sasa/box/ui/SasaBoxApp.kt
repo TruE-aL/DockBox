@@ -60,6 +60,12 @@ import com.sasa.box.diagnostics.Diagnostics
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
+import com.sasa.box.ui.calm.Calm
+import com.sasa.box.ui.calm.CalmBadge
+import com.sasa.box.ui.calm.CalmIconButton
+import com.sasa.box.ui.calm.CalmSnackbarHost
+import com.sasa.box.ui.calm.CalmTopBar
+import com.sasa.box.ui.calm.CalmTone
 import com.sasa.box.ui.theme.UiSettings
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
@@ -181,7 +187,10 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
         // 第一页（无上一页）从边缘右滑打开抽屉；其余页面把横向手势留给顶层翻页
         gesturesEnabled = pagerState.currentPage == 0,
         drawerContent = {
-            ModalDrawerSheet {
+            ModalDrawerSheet(
+                drawerContainerColor = Calm.colors.bg,
+                drawerContentColor = Calm.colors.text,
+            ) {
                 SidebarContent(
                     destinations = destinations,
                     currentId = currentDestination.value.id,
@@ -205,20 +214,24 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
         },
     ) {
         Scaffold(
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            containerColor = Calm.colors.bg,
+            contentColor = Calm.colors.text,
+            snackbarHost = { CalmSnackbarHost(snackbarHostState) },
             topBar = {
                 val accent = parseAccentColor(previewDestination.accentColor)
-                TopAppBar(
+                CalmTopBar(
                     navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Icon(Icons.Default.Menu, contentDescription = "打开侧边栏")
-                        }
+                        CalmIconButton(
+                            icon = Icons.Default.Menu,
+                            contentDescription = "打开侧边栏",
+                            onClick = { scope.launch { drawerState.open() } },
+                        )
                     },
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "DOCK",
-                                color = MaterialTheme.colorScheme.primary,
+                                color = Calm.colors.accent,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Black,
                             )
@@ -226,23 +239,23 @@ fun SasaBoxApp(viewModel: AppViewModel = viewModel()) {
                                 text = "BOX",
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Light,
+                                color = Calm.colors.text,
                             )
                             Spacer(Modifier.width(12.dp))
-                            Text(
+                            CalmBadge(
                                 text = previewDestination.title,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = accent ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                                tone = if (accent != null) CalmTone.Accent else CalmTone.Neutral,
                             )
                         }
                     },
                     actions = {
-                        IconButton(onClick = openImport, enabled = ready != null && !busyImporting) {
-                            if (busyImporting) {
-                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Default.Add, contentDescription = "导入插件包")
-                            }
-                        }
+                        CalmIconButton(
+                            icon = Icons.Default.Add,
+                            contentDescription = "导入插件包",
+                            onClick = openImport,
+                            enabled = ready != null && !busyImporting,
+                            tint = Calm.colors.accent,
+                        )
                     },
                 )
             },

@@ -76,6 +76,12 @@ import com.sasa.box.kernel.plugin.HostContentViewCallbacks
 import com.sasa.box.kernel.plugin.HostContentViewProvider
 import com.sasa.box.kernel.plugin.HostContentViewRequest
 import com.sasa.box.kernel.source.ContentSource
+import com.sasa.box.ui.calm.Calm
+import com.sasa.box.ui.calm.CalmDivider
+import com.sasa.box.ui.calm.CalmErrorState
+import com.sasa.box.ui.calm.CalmIconButton
+import com.sasa.box.ui.calm.CalmSkeleton
+import com.sasa.box.ui.calm.CalmTopBar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -140,14 +146,12 @@ fun CoverImage(
         }
     }
     when (val current = state) {
-        BitmapState.Loading -> Box(modifier, contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        }
+        BitmapState.Loading -> CalmSkeleton(modifier)
         BitmapState.Failed -> Box(modifier, contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = Icons.Default.MenuBook,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = Calm.colors.text3,
             )
         }
         is BitmapState.Ready -> Image(
@@ -261,83 +265,82 @@ fun ContentViewerDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(modifier = Modifier.fillMaxSize(), color = Calm.colors.bg) {
             if (pluginView != null) {
                 AndroidView(
                     factory = { pluginView },
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                Column(Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "返回")
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        chapter?.let {
-                            Text(
-                                text = it.title,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                    CalmTopBar(
+                        navigationIcon = {
+                            CalmIconButton(
+                                icon = Icons.Default.ArrowBack,
+                                contentDescription = "返回",
+                                onClick = onDismiss,
                             )
-                        }
-                    }
-                    if (chapters.size > 1) {
-                        IconButton(onClick = { index -= 1 }, enabled = index > 0) {
-                            Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "上一章")
-                        }
-                        Text(
-                            text = "${index + 1}/${chapters.size}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        IconButton(
-                            onClick = { index += 1 },
-                            enabled = index < chapters.lastIndex,
-                        ) {
-                            Icon(Icons.Default.KeyboardArrowRight, contentDescription = "下一章")
-                        }
-                    }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .navigationBarsPadding(),
-                ) {
-                    when {
-                        loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                        error != null -> Column(
-                            modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text("加载失败", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = error.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
+                        },
+                        title = {
+                            Column {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Calm.colors.text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                chapter?.let {
+                                    Text(
+                                        text = it.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Calm.colors.text3,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            if (chapters.size > 1) {
+                                CalmIconButton(
+                                    icon = Icons.Default.KeyboardArrowLeft,
+                                    contentDescription = "上一章",
+                                    onClick = { index -= 1 },
+                                    enabled = index > 0,
+                                )
+                                Text(
+                                    text = "${index + 1}/${chapters.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Calm.colors.text2,
+                                )
+                                CalmIconButton(
+                                    icon = Icons.Default.KeyboardArrowRight,
+                                    contentDescription = "下一章",
+                                    onClick = { index += 1 },
+                                    enabled = index < chapters.lastIndex,
+                                )
+                            }
+                        },
+                    )
+                    CalmDivider()
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .navigationBarsPadding(),
+                    ) {
+                        when {
+                            loading -> CalmSkeleton(Modifier.fillMaxSize().padding(16.dp))
+                            error != null -> CalmErrorState(
+                                message = error.orEmpty(),
+                                onRetry = { reload += 1 },
+                                modifier = Modifier.align(Alignment.Center),
                             )
-                            Button(onClick = { reload += 1 }) { Text("重试") }
+                            else -> PayloadView(payload ?: ContentPayload.Empty)
                         }
-                        else -> PayloadView(payload ?: ContentPayload.Empty)
                     }
-                }
                 }
             }
         }

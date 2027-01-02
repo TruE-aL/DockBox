@@ -124,14 +124,17 @@ jobs:
           set -euo pipefail
           if [ "$STABLE" = "true" ]; then
             VERSION="${RELEASE_TAG#v}"
-            ./gradlew :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest \
+            ./gradlew :sasa-kernel:testDebugUnitTest :sasa-ui:testDebugUnitTest :app:testDebugUnitTest \
               :app:assembleRelease :app:assembleDebugAndroidTest :runtime-python:assembleRelease \
               -PappVersionName="$VERSION" --no-daemon --stacktrace
           else
-            ./gradlew :sasa-kernel:testDebugUnitTest :app:testDebugUnitTest \
+            ./gradlew :sasa-kernel:testDebugUnitTest :sasa-ui:testDebugUnitTest :app:testDebugUnitTest \
               :app:assembleDebug :app:assembleDebugAndroidTest :runtime-python:assembleDebug \
               --no-daemon --stacktrace
           fi
+
+      - name: UI color hardcode gate
+        run: bash tools/check-ui-colors.sh
 
       - name: Check Release ABI descriptors
         if: steps.mode.outputs.stable == 'true'

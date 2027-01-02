@@ -13,18 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,13 +28,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.sasa.box.kernel.plugin.HostDockProvider
 import com.sasa.box.kernel.plugin.PluginKind
 import com.sasa.box.kernel.plugin.PluginManifest
 import com.sasa.box.plugin.PluginBootstrap
 import com.sasa.box.runtime.python.PythonRuntimeProbe
 import com.sasa.box.runtime.python.PythonRuntimeService
+import com.sasa.box.ui.calm.Calm
+import com.sasa.box.ui.calm.CalmBadge
+import com.sasa.box.ui.calm.CalmBanner
+import com.sasa.box.ui.calm.CalmButton
+import com.sasa.box.ui.calm.CalmButtonVariant
+import com.sasa.box.ui.calm.CalmCard
+import com.sasa.box.ui.calm.CalmDivider
+import com.sasa.box.ui.calm.CalmEmptyState
+import com.sasa.box.ui.calm.CalmSectionHeader
+import com.sasa.box.ui.calm.CalmTextButton
+import com.sasa.box.ui.calm.CalmTone
 
 @Composable
 internal fun PluginDashboard(
@@ -63,7 +67,7 @@ internal fun PluginDashboard(
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
             HeroCard(
@@ -73,125 +77,93 @@ internal fun PluginDashboard(
             )
         }
         item {
-            Button(
+            CalmButton(
+                text = if (importing) "正在导入…" else "导入 .sasap / .zip 插件包",
                 onClick = onImport,
                 enabled = !importing,
+                loading = importing,
+                icon = Icons.Default.Add,
+                variant = CalmButtonVariant.Primary,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (importing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                    Spacer(Modifier.size(10.dp))
-                    Text("正在导入…")
-                } else {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(Modifier.size(10.dp))
-                    Text("导入 .sasap / .zip 插件包")
-                }
-            }
+            )
         }
         if (ready.warnings.isNotEmpty()) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                    ),
-                    shape = RoundedCornerShape(18.dp),
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Warning, contentDescription = null)
-                            Spacer(Modifier.size(8.dp))
-                            Text("启动警告", fontWeight = FontWeight.SemiBold)
-                        }
-                        ready.warnings.forEach { warning ->
-                            Text(warning, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
+                CalmBanner(
+                    text = "启动警告：" + ready.warnings.joinToString("；"),
+                    tone = CalmTone.Danger,
+                    icon = Icons.Default.Warning,
+                )
             }
         }
-        item { SectionTitle("内置运行时服务") }
+        item { CalmSectionHeader(title = "内置运行时服务", countText = "${runtimes.size}") }
         if (runtimes.isEmpty()) {
-            item { HintCard("没有注册内置运行时服务") }
+            item { CalmEmptyState(title = "没有注册内置运行时服务", description = "插件运行所需的内置服务会显示在这里") }
         } else {
             item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        runtimes.forEach { runtime ->
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = runtime.name,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = if (runtime.builtin) "内置 · 不可卸载" else "可更新",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontFamily = FontFamily.Monospace,
-                                    )
-                                }
+                CalmCard {
+                    runtimes.forEachIndexed { index, runtime ->
+                        if (index > 0) CalmDivider(Modifier.padding(vertical = 10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "${runtime.id} · ${runtime.version}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = runtime.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = Calm.colors.text,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                runtime.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                                    Text(
-                                        text = desc,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                CalmBadge(
+                                    text = if (runtime.builtin) "内置 · 不可卸载" else "可更新",
+                                    tone = if (runtime.builtin) CalmTone.Neutral else CalmTone.Accent,
+                                )
+                            }
+                            Text(
+                                text = "${runtime.id} · ${runtime.version}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = Calm.colors.text3,
+                            )
+                            runtime.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                                Text(
+                                    text = desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Calm.colors.text2,
+                                )
+                            }
+                            if (runtime.id == PythonRuntimeService.RUNTIME_ID) {
+                                CalmBanner(
+                                    text = if (pythonRuntimeStatus.compatible) {
+                                        "外部组件：已安装 ${pythonRuntimeStatus.versionName ?: ""} (${pythonRuntimeStatus.versionCode})"
+                                    } else {
+                                        "外部组件：${pythonRuntimeStatus.message}"
+                                    },
+                                    tone = if (pythonRuntimeStatus.compatible) CalmTone.Success else CalmTone.Warning,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CalmButton(
+                                        text = "重新检测",
+                                        onClick = { runtimeProbeTick += 1 },
+                                        variant = CalmButtonVariant.Ghost,
                                     )
-                                }
-                                if (runtime.id == PythonRuntimeService.RUNTIME_ID) {
-                                    Text(
-                                        text = if (pythonRuntimeStatus.compatible) {
-                                            "外部组件：已安装 ${pythonRuntimeStatus.versionName ?: ""} (${pythonRuntimeStatus.versionCode})"
-                                        } else {
-                                            "外部组件：${pythonRuntimeStatus.message}"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (pythonRuntimeStatus.compatible) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.error
-                                        },
-                                    )
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        TextButton(onClick = { runtimeProbeTick += 1 }) {
-                                            Text("重新检测")
-                                        }
-                                        if (!pythonRuntimeStatus.compatible) {
-                                            TextButton(
-                                                onClick = {
-                                                    runCatching {
-                                                        context.startActivity(
-                                                            Intent(
-                                                                Intent.ACTION_VIEW,
-                                                                Uri.parse(DOCKBOX_RELEASE_URL),
-                                                            ),
-                                                        )
-                                                    }
-                                                },
-                                            ) { Text("打开下载页") }
-                                        }
+                                    if (!pythonRuntimeStatus.compatible) {
+                                        CalmButton(
+                                            text = "打开下载页",
+                                            onClick = {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(
+                                                            Intent.ACTION_VIEW,
+                                                            Uri.parse(DOCKBOX_RELEASE_URL),
+                                                        ),
+                                                    )
+                                                }
+                                            },
+                                            variant = CalmButtonVariant.Tonal,
+                                        )
                                     }
                                 }
                             }
@@ -200,35 +172,19 @@ internal fun PluginDashboard(
                 }
             }
         }
-        item { SectionTitle("插件依赖树") }
+        item { CalmSectionHeader(title = "插件依赖树", countText = "${manifests.size}") }
         item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ),
-            ) {
+            CalmCard {
                 if (tree.isEmpty()) {
-                    Box(
-                        Modifier.fillMaxWidth().padding(24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "还没有安装插件",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    CalmEmptyState(title = "还没有安装插件", description = "从市场安装或用右上角导入插件包")
                 } else {
-                    Column(Modifier.padding(vertical = 12.dp, horizontal = 12.dp)) {
-                        tree.forEach { row -> TreeRowView(row) }
-                    }
+                    tree.forEach { row -> TreeRowView(row) }
                 }
             }
         }
-        item { SectionTitle("已安装插件") }
+        item { CalmSectionHeader(title = "已安装插件", countText = "${manifests.size}") }
         if (manifests.isEmpty()) {
-            item { HintCard("还没有安装任何插件") }
+            item { CalmEmptyState(title = "还没有安装任何插件") }
         } else {
             items(manifests, key = { it.id }) { manifest ->
                 val enabled = ready.kernel.isEnabled(manifest.id)
@@ -242,7 +198,6 @@ internal fun PluginDashboard(
                     } else {
                         null
                     },
-                    // 自定义 Dock 会隐藏默认四 Tab，宿主在控制台提供源管理兜底入口
                     onManageSources = if (manifest.kind == PluginKind.HOST && enabled) {
                         { onOpenSources(manifest) }
                     } else {
@@ -293,27 +248,32 @@ internal fun buildTreeRows(manifests: List<PluginManifest>): List<TreeRow> {
 @Composable
 internal fun TreeRowView(row: TreeRow) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = row.prefix,
             fontFamily = FontFamily.Monospace,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = Calm.colors.text3,
         )
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = row.manifest.name,
                 style = MaterialTheme.typography.bodyMedium,
+                color = Calm.colors.text,
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = row.manifest.id +
                     (row.manifest.extensionPointId?.let { " · $it" } ?: ""),
                 fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                color = Calm.colors.text3,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         PluginKindBadge(row.manifest.kind)

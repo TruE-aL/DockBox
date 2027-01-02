@@ -87,6 +87,12 @@ data class BackupSettings(
     val edgeOnlyPageSwipe: Boolean = false,
     val sidebarOrder: String? = null,
     val cleartextAllowedHosts: List<String> = emptyList(),
+    /** Calm 主题种子；旧备份缺省为 sky。 */
+    val themeSeed: String? = null,
+    /** 自定义主色 #RRGGBB；仅 seed=custom 使用。 */
+    val customAccent: String? = null,
+    /** 信息密度：compact / comfortable；旧备份缺省 compact。 */
+    val density: String? = null,
 )
 
 data class BackupBundle(

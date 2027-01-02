@@ -1,8 +1,5 @@
 package com.sasa.box.ui.content
 
-import com.sasa.box.diagnostics.Diagnostics
-import com.sasa.box.diagnostics.ExceptionFormatter
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,15 +17,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items as listItems
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,15 +31,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sasa.box.diagnostics.ExceptionFormatter
 import com.sasa.box.kernel.SasaKernel
 import com.sasa.box.kernel.model.ContentType
 import com.sasa.box.kernel.model.MediaItem
 import com.sasa.box.kernel.source.ContentSource
+import com.sasa.box.ui.calm.Calm
+import com.sasa.box.ui.calm.CalmBadge
+import com.sasa.box.ui.calm.CalmChip
+import com.sasa.box.ui.calm.CalmCover
+import com.sasa.box.ui.calm.CalmEmptyState
+import com.sasa.box.ui.calm.CalmErrorState
+import com.sasa.box.ui.calm.CalmIconButton
+import com.sasa.box.ui.calm.CalmPullRefresh
+import com.sasa.box.ui.calm.CalmSkeletonGrid
+import com.sasa.box.ui.calm.CalmTone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -77,6 +79,7 @@ fun HostDiscoverTab(
     }
 
     var reload by remember(selectedSource?.id) { mutableStateOf(0) }
+    var refreshing by remember(selectedSource?.id) { mutableStateOf(false) }
     var items by remember(selectedSource?.id) { mutableStateOf<List<MediaItem>>(emptyList()) }
     var loading by remember(selectedSource?.id) { mutableStateOf(false) }
     var error by remember(selectedSource?.id) { mutableStateOf<String?>(null) }
@@ -89,6 +92,7 @@ fun HostDiscoverTab(
         try {
             items = withContext(Dispatchers.IO) { source.home() }
             loading = false
+            refreshing = false
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -101,6 +105,7 @@ fun HostDiscoverTab(
             error = SourceErrors.userMessage(t)
             items = emptyList()
             loading = false
+            refreshing = false
         }
     }
 
@@ -113,20 +118,14 @@ fun HostDiscoverTab(
     } else {
         Column(Modifier.fillMaxSize()) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listItems(sources, key = { it.id }) { source ->
-                    FilterChip(
+                    CalmChip(
+                        text = source.name,
                         selected = source.id == selectedSource?.id,
                         onClick = { selectedSourceId = source.id },
-                        label = {
-                            Text(
-                                text = source.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
                     )
                 }
             }
@@ -138,63 +137,65 @@ fun HostDiscoverTab(
                 Text(
                     text = hostDescription ?: "来自 ${selectedSource?.name ?: hostName} 的发现",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Calm.colors.text2,
                     modifier = Modifier.weight(1f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                IconButton(onClick = { reload += 1 }) {
-                    Icon(Icons.Default.Refresh, contentDescription = "刷新")
-                }
+                CalmIconButton(
+                    icon = Icons.Default.Refresh,
+                    contentDescription = "刷新",
+                    onClick = {
+                        refreshing = true
+                        reload += 1
+                    },
+                )
             }
 
-            when {
-                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                error != null -> Box(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("加载失败", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = error.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = { reload += 1 }) { Text("重试") }
+            CalmPullRefresh(
+                refreshing = refreshing,
+                onRefresh = {
+                    refreshing = true
+                    reload += 1
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                when {
+                    loading && items.isEmpty() -> Column(
+                        Modifier.fillMaxSize().padding(16.dp),
+                    ) {
+                        CalmSkeletonGrid()
                     }
-                }
-                items.isEmpty() -> Box(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "这个源暂时没有返回内容",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    error != null -> CalmErrorState(
+                        message = error.orEmpty(),
+                        onRetry = { reload += 1 },
+                        modifier = Modifier.fillMaxSize(),
                     )
-                }
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 118.dp),
-                    contentPadding = PaddingValues(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    gridItemsIndexed(
-                        items = items,
-                        key = { idx, item -> "${selectedSource?.id.orEmpty()}:${item.id}#$idx" },
-                    ) { _, item ->
-                        MediaCard(
-                            item = item,
-                            sourceName = selectedSource?.name,
-                            onClick = {
-                                selectedSource?.let { detailTarget = it to item }
-                            },
-                        )
+                    items.isEmpty() -> CalmEmptyState(
+                        icon = Icons.Default.MenuBook,
+                        title = "这个源暂时没有返回内容",
+                        description = "下拉刷新或切换其他源试试",
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    else -> LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 112.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        gridItemsIndexed(
+                            items = items,
+                            key = { idx, item -> "${selectedSource?.id.orEmpty()}:${item.id}#$idx" },
+                        ) { _, item ->
+                            MediaCard(
+                                item = item,
+                                sourceName = selectedSource?.name,
+                                onClick = {
+                                    selectedSource?.let { detailTarget = it to item }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -217,13 +218,10 @@ internal fun MediaCard(
     sourceName: String?,
     onClick: () -> Unit,
 ) {
+    val colors = Calm.colors
     Column(Modifier.clickable(onClick = onClick)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        CalmCover(
+            modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f),
         ) {
             val cover = item.cover
             if (!cover.isNullOrBlank()) {
@@ -236,28 +234,24 @@ internal fun MediaCard(
                 Icon(
                     imageVector = Icons.Default.MenuBook,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = colors.text3,
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(7.dp))
         Text(
             text = item.title,
             style = MaterialTheme.typography.bodyMedium,
+            color = colors.text,
             fontWeight = FontWeight.Medium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         val subtitle = item.subtitle ?: sourceName
         if (!subtitle.isNullOrBlank()) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Spacer(Modifier.height(3.dp))
+            CalmBadge(text = subtitle, tone = CalmTone.Neutral)
         }
     }
 }
