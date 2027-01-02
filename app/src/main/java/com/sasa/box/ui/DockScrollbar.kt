@@ -1,7 +1,7 @@
 package com.sasa.box.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -54,7 +54,7 @@ internal fun DockScrollbar(state: LazyListState, modifier: Modifier = Modifier) 
                 .width(20.dp)
                 .fillMaxHeight()
                 .pointerInput(total) {
-                    detectDragGestures { change, drag ->
+                    detectVerticalDragGestures { change, drag ->
                         change.consume()
                         val trackPx = (boxHeightPx - thumbHeightPx).coerceAtLeast(1f)
                         val next = (ratio + drag.y / trackPx).coerceIn(0f, 1f)
