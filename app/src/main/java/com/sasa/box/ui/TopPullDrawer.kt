@@ -126,10 +126,6 @@ internal fun Modifier.topPullGesture(
             val down = awaitFirstDown(requireUnconsumed = false)
             val collapsed = topBarState.heightOffsetLimit != 0f &&
                 topBarState.heightOffset <= topBarState.heightOffsetLimit + 2f
-            android.util.Log.i(
-                "DockBox/Pull",
-                "down y=${down.position.y} collapsed=$collapsed offset=${topBarState.heightOffset} limit=${topBarState.heightOffsetLimit} h=$drawerHeightPx threshold=$openThresholdPx",
-            )
             if (collapsed) return@awaitEachGesture
             val slop = viewConfiguration.touchSlop
             var totalX = 0f
@@ -154,10 +150,6 @@ internal fun Modifier.topPullGesture(
                     state.dragTo(totalY / drawerHeightPx.coerceAtLeast(1f))
                 }
             }
-            android.util.Log.i(
-                "DockBox/Pull",
-                "end vertical=$vertical canceled=$canceled totalY=$totalY totalX=$totalX",
-            )
             if (vertical && totalY >= openThresholdPx && totalY > abs(totalX) * 1.5f) {
                 state.open(scope)
             } else if (vertical) {

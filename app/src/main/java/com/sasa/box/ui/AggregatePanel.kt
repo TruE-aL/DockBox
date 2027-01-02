@@ -115,11 +115,7 @@ internal fun AggregatePanel(
     }
 
     fun openRecord(record: LibraryItem, chapterId: String? = null) {
-        val source = SourceRepository.sourceById(record.sourceId) ?: run {
-            android.util.Log.w("DockBox/Detail", "openRecord missing source=${record.sourceId}")
-            return
-        }
-        android.util.Log.i("DockBox/Detail", "openRecord item=${record.itemId} chapter=$chapterId source=${source.id}")
+        val source = SourceRepository.sourceById(record.sourceId) ?: return
         detailTarget = Triple(
             source,
             MediaItem(

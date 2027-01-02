@@ -73,6 +73,9 @@ class DockBoxNavigationTest {
             composeRule.onAllNodesWithTag("dock_pager_state_2___market").fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals("__market", viewModel.uiState.value.selectedId)
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("top_pull_drawer").fetchSemanticsNodes().isEmpty()
+        }
 
         composeRule.onNodeWithTag("dock_pager").performTouchInput { swipeLeft() }
         composeRule.waitUntil(10_000) {

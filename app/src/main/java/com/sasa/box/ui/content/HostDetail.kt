@@ -111,14 +111,12 @@ fun ContentDetailDialog(
             restoredInitial = true
             val index = chapters.indexOfFirst { it.id == initialChapterId }
             if (index >= 0) viewerIndex = index
-            android.util.Log.i("DockBox/Detail", "restore initial=$initialChapterId index=$index")
         }
     }
 
     LaunchedEffect(source.id, item.id, reload) {
         loading = true
         error = null
-        android.util.Log.i("DockBox/Detail", "load detail source=${source.id} item=${item.id} initial=$initialChapterId")
         try {
             val (loadedDetail, loadedChapters) = withContext(Dispatchers.IO) {
                 val detailResult = source.detail(item.id)
@@ -129,7 +127,6 @@ fun ContentDetailDialog(
             detail = loadedDetail
             chapters = loadedChapters
             loading = false
-            android.util.Log.i("DockBox/Detail", "loaded detail chapters=${loadedChapters.size}")
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
