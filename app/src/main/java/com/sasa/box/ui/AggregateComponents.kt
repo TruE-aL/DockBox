@@ -155,6 +155,10 @@ internal fun ShelfCoverCard(
     sourceLang: String? = null,
     onClick: () -> Unit,
 ) {
+    val downloadedLabel = stringResource(R.string.badge_downloaded, downloadedCount)
+    val sourceLangLabel = sourceLang?.takeIf { it.isNotBlank() }?.let {
+        stringResource(R.string.badge_source_lang, it)
+    }
     CalmSurface(
         modifier = modifier,
         shadow = true,
@@ -167,12 +171,12 @@ internal fun ShelfCoverCard(
                 headers = emptyMap(),
                 contentDescription = record.item.title,
                 badgeStart = if (downloadedCount > 0) {
-                    { CalmBadge(text = "已下载 $downloadedCount", tone = CalmTone.Success) }
+                    { CalmBadge(text = downloadedLabel, tone = CalmTone.Success) }
                 } else {
                     null
                 },
-                badgeEnd = sourceLang?.takeIf { it.isNotBlank() }?.let { lang ->
-                    { CalmBadge(text = "源·$lang", tone = CalmTone.Neutral) }
+                badgeEnd = sourceLangLabel?.let { label ->
+                    { CalmBadge(text = label, tone = CalmTone.Neutral) }
                 },
             )
             if (showTitle) {
@@ -197,6 +201,10 @@ internal fun ShelfListRow(
     onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val downloadedLabel = stringResource(R.string.badge_downloaded, downloadedCount)
+    val sourceLangLabel = sourceLang?.takeIf { it.isNotBlank() }?.let {
+        stringResource(R.string.badge_source_lang, it)
+    }
     CalmSurface(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -208,12 +216,12 @@ internal fun ShelfListRow(
                 headers = emptyMap(),
                 contentDescription = record.item.title,
                 badgeStart = if (downloadedCount > 0) {
-                    { CalmBadge(text = "已下载 $downloadedCount", tone = CalmTone.Success) }
+                    { CalmBadge(text = downloadedLabel, tone = CalmTone.Success) }
                 } else {
                     null
                 },
-                badgeEnd = sourceLang?.takeIf { it.isNotBlank() }?.let { lang ->
-                    { CalmBadge(text = "源·$lang", tone = CalmTone.Neutral) }
+                badgeEnd = sourceLangLabel?.let { label ->
+                    { CalmBadge(text = label, tone = CalmTone.Neutral) }
                 },
             )
             Spacer(Modifier.width(12.dp))

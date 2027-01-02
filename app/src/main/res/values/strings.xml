@@ -14,6 +14,8 @@
     <string name="ui_search_host">搜索 %1$s</string>
     <string name="ui_move_up">上移</string>
     <string name="ui_move_down">下移</string>
+    <string name="badge_downloaded">已下载 %1$d</string>
+    <string name="badge_source_lang">源·%1$s</string>
     <string name="theme_seed_sky">晴空</string>
     <string name="theme_seed_mint">薄荷</string>
     <string name="theme_seed_coral">珊瑚</string>
