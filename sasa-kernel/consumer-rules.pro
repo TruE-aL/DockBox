@@ -20,6 +20,7 @@
 # - Continuation / CoroutineContext / jvm.internal.SuspendLambda：suspend 契约与状态机
 # - FunctionN：HostCustomScreen / ContentPayload 回调 lambda
 # - Result / Pair / Unit：内核公开 API 签名
+-keep public class kotlin.** { public *; }
 -keep class kotlin.jvm.internal.** { *; }
 -keep class kotlin.coroutines.** { *; }
 -keep class kotlin.jvm.functions.** { *; }
