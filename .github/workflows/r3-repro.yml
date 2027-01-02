@@ -1,6 +1,8 @@
 name: R3 Repro (temporary)
 
 on:
+  push:
+    branches: [ r3-repro ]
   workflow_dispatch:
 
 permissions:
