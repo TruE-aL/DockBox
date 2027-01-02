@@ -98,6 +98,8 @@ data class CalmColors(
     val shadowColor: Color,
     val density: CalmDensity,
     val isDark: Boolean,
+    /** 危险色按钮上的文字色：浅色用白，深色按与 danger 的对比度选择深墨/白。 */
+    val onDanger: Color = Color.White,
     /** 视频/图片阅读画布底色（命名令牌，替代主 UI 中直接写 Color.Black/White）。 */
     val mediaCanvas: Color = Color.Black,
     val onMediaCanvas: Color = Color.White,
@@ -156,6 +158,7 @@ data class CalmColors(
                     shadowColor = Color.Black,
                     density = density,
                     isDark = true,
+                    onDanger = onDangerColor(Color(0xFFFB7185), dark = true),
                 )
             }
             return CalmColors(
@@ -181,6 +184,7 @@ data class CalmColors(
                 shadowColor = Color(0xFF0F172A),
                 density = density,
                 isDark = false,
+                onDanger = onDangerColor(Color(0xFFE11D48), dark = false),
             )
         }
 
@@ -256,6 +260,19 @@ data class CalmColors(
             )
         }
     }
+}
+
+/** 浅色固定白字；深色按 WCAG 对比度在深墨与白之间选择更清晰的一个。 */
+internal fun onDangerColor(danger: Color, dark: Boolean): Color {
+    if (!dark) return Color.White
+    val darkInk = Color(0xFF2A0B12)
+    val lightInk = Color.White
+    fun contrast(a: Color, b: Color): Float {
+        val l1 = maxOf(a.luminance(), b.luminance())
+        val l2 = minOf(a.luminance(), b.luminance())
+        return (l1 + 0.05f) / (l2 + 0.05f)
+    }
+    return if (contrast(danger, darkInk) >= contrast(danger, lightInk)) darkInk else lightInk
 }
 
 /** sRGB ↔ HSL（与 Flutter HSLColor 语义一致）。 */

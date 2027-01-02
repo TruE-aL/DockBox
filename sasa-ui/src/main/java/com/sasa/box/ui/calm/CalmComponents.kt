@@ -208,7 +208,7 @@ fun CalmButton(
         CalmButtonVariant.Tonal -> colors.accent
         CalmButtonVariant.Secondary -> colors.text
         CalmButtonVariant.Ghost -> colors.text2
-        CalmButtonVariant.Danger -> Color.White
+        CalmButtonVariant.Danger -> colors.onDanger
     }
     val alpha = if (enabled) 1f else 0.45f
     val border = when (variant) {
