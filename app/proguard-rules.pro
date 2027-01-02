@@ -22,6 +22,13 @@
 -keep class kotlinx.serialization.** { *; }
 -dontwarn kotlinx.serialization.**
 
+# Kotlin 标准库公开 API 与协程 continuation 内部类由宿主父加载器提供给 Mihon 扩展。
+# Release 若裁剪/重命名这些类，扩展里的 g3 extends ContinuationImpl 等会触发 VerifyError。
+-keep class kotlin.Metadata { *; }
+-keep public class kotlin.** { public *; }
+-keep class kotlin.coroutines.jvm.internal.** { *; }
+-keep class kotlin.jvm.internal.** { *; }
+
 # QuickJS 封装（Venera JS 源引擎）由漫画插件按类名反射/父加载器使用，不能被裁剪
 -keep class com.whl.quickjs.** { *; }
 
