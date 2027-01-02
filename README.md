@@ -332,7 +332,7 @@ DockBox/
 - **权限声明式软隔离**：`PermissionScopedPluginContext` 对 `http()`（需 `network`）与 `runtime("python")`（需 `runtime.python`）抛 `SecurityException`；`HostViewPolicy` 校验自定义 View 中的 WebView（需 `webview`）。不是安全沙箱，DEX 插件同进程可直接绕过。
 - **备份与恢复**：通用页导出/导入单个 `.dockbox-backup`（zip），含书架/历史/进度、源配置密文、插件清单与启停、索引源、UI 设置、TOFU 信任库；导入预览后可选合并/覆盖。不导出私钥与 Cookie/登录态明文。
 - **downloader 扩展点消费**：书架条目的章节可离线缓存（漫画图片 / 小说文本）到所属 HOST 插件数据目录 `downloads/`，离线阅读优先命中本地缓存；聚合页与详情页展示占用、提供单章/全部删除。
-- **国际化**：主要界面与确认/市场/备份/离线/权限文案抽至 `values/strings.xml` 与 `values-en/strings.xml`；市场索引支持 `i18n.en` 或 `userTitleEn` 等可选英文覆盖（向后兼容）。
+- **国际化**：通用设置、市场、安装/卸载确认、备份、离线缓存、权限说明等主要界面及 R2 新增界面已抽至 `values/strings.xml` 与 `values-en/strings.xml`；市场索引支持 `i18n.<lang>` 或 `userTitleEn` 等可选英文覆盖（向后兼容，缺省回退中文）；内核权限/签名状态使用 `KernelStrings` 按 Locale 输出中/英文。部分 P0 内容页（源导入/发现/搜索/详情/插件控制台等）尚未完成英文抽取，见 R2 未完成项说明。
 - **R1 审查修正**：zip 重复条目拒绝；明文桥接失败日志/UI/instrumented 断言；加密降级文件在通用页可见并可重试；TOFU 首用引导文案。
 
 ---
